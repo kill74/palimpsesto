@@ -144,13 +144,10 @@ class TemporalRetriever:
         if not version_ids:
             return []
 
-        # Build version IDs clause
-        version_clause = ", ".join([str(vid) for vid in version_ids])
-
         # Convert query to tsquery
         tsquery = self._build_tsquery(query)
 
-        query_sql = text(f"""
+        query_sql = text("""
             SELECT
                 c.id,
                 c.version_id,
@@ -160,7 +157,7 @@ class TemporalRetriever:
                 c.text,
                 ts_rank(c.tsv, to_tsquery('portuguese', :tsquery)) AS rank
             FROM chunks c
-            WHERE c.version_id IN ({version_clause})
+            WHERE c.version_id = ANY(:version_ids)
               AND c.tsv @@ to_tsquery('portuguese', :tsquery)
             ORDER BY rank DESC
             LIMIT :limit
@@ -205,10 +202,7 @@ class TemporalRetriever:
         if not query_embedding:
             return []
 
-        # Build version IDs clause
-        version_clause = ", ".join([str(vid) for vid in version_ids])
-
-        query_sql = text(f"""
+        query_sql = text("""
             SELECT
                 c.id,
                 c.version_id,
@@ -218,7 +212,7 @@ class TemporalRetriever:
                 c.text,
                 1 - (c.embedding <=> :query_embedding::vector) AS similarity
             FROM chunks c
-            WHERE c.version_id IN ({version_clause})
+            WHERE c.version_id = ANY(:version_ids)
               AND c.embedding IS NOT NULL
             ORDER BY c.embedding <=> :query_embedding::vector
             LIMIT :limit
@@ -228,6 +222,7 @@ class TemporalRetriever:
             query_sql,
             {
                 "query_embedding": str(query_embedding),
+                "version_ids": version_ids,
                 "limit": top_k,
             },
         )
@@ -268,15 +263,12 @@ class TemporalRetriever:
         # Get query embedding from Ollama
         query_embedding = await self._get_embedding(query)
 
-        # Build version IDs clause
-        version_clause = ", ".join([str(vid) for vid in version_ids])
-
         # Convert query to tsquery
         tsquery = self._build_tsquery(query)
 
         if query_embedding:
             # Hybrid search with both BM25 and vector
-            query_sql = text(f"""
+            query_sql = text("""
                 SELECT
                     c.id,
                     c.version_id,
@@ -287,7 +279,7 @@ class TemporalRetriever:
                     (1 - (c.embedding <=> :query_embedding::vector)) * :alpha +
                     ts_rank(c.tsv, to_tsquery('portuguese', :tsquery)) * (1 - :alpha) AS score
                 FROM chunks c
-                WHERE c.version_id IN ({version_clause})
+                WHERE c.version_id = ANY(:version_ids)
                   AND (c.tsv @@ to_tsquery('portuguese', :tsquery) OR c.embedding IS NOT NULL)
                 ORDER BY score DESC
                 LIMIT :limit
@@ -298,6 +290,7 @@ class TemporalRetriever:
                 {
                     "query_embedding": str(query_embedding),
                     "tsquery": tsquery,
+                    "version_ids": version_ids,
                     "alpha": alpha,
                     "limit": top_k,
                 },

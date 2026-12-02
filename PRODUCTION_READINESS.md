@@ -10,6 +10,7 @@ Strong senior-grade **v0.1.0** baseline. This audit adds **safe, minimal hardeni
 
 ## Hardening applied (this pass)
 
+- **Bandit (`bandit -r src/ -ll`, `B101`/`B615`/`B608`)**: **`version_clause IN`→`= ANY(:version_ids)`** bound array (not f-string); `Medium:0`,`High:0`. 
 - **Bandit (`bandit -r src/ -ll`, `B101`/`B615`)**: `assert→raise` (nli + NLIClassifier); **`from_pretrained` `revision` pinning + `local_files_only`**. **0 Medium+ severity.**
 - **`pip-audit` gating + `bandit` CI, no `||true`.** 
 - **`/docs` `/redoc` `/openapi.json` disabled in `PALIMPSESTO_ENVIRONMENT=production`.** 
