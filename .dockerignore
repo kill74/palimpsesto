@@ -15,7 +15,6 @@ data/
 *.sqlite3
 *.db
 docs/
-tests/
 benchmark/__pycache__
 Dockerfile
 docker-compose.yml
