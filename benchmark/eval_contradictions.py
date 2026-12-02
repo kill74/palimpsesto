@@ -191,7 +191,11 @@ async def _score_pair(
     )
     nli_ok = not res.error and res.nli_status == "ok"
     # predicted label for accuracy-per-label (NLI label if available; else contradiction/neutral)
-    pred_label = res.nli_ab if res.nli_ab in LABELS else ("contradiction" if res.is_contradiction else "neutral")
+    pred_label = (
+        res.nli_ab
+        if res.nli_ab in LABELS
+        else ("contradiction" if res.is_contradiction else "neutral")
+    )
     return res.is_contradiction, res.score, pred_label, nli_ok
 
 

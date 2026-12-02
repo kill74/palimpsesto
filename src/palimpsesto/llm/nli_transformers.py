@@ -62,7 +62,7 @@ class TransformersNLIClassifier:
             self._model.to(self.device)
             self._model.eval()  # eval mode: no dropout; argmax classification
             try:
-                import torch as _torch  # type: ignore[import-untyped]
+                import torch as _torch
 
                 _torch.manual_seed(0)  # fixed seed; inference is deterministic
             except Exception:  # noqa: BLE001

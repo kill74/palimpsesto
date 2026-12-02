@@ -144,6 +144,10 @@ module = [
     "sqlalchemy.*",
     "fastapi.*",
     "uvicorn.*",
+    "transformers",
+    "transformers.*",
+    "torch",
+    "torch.*",
     "typer.*",
     "httpx.*",
 ]

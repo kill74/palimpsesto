@@ -160,7 +160,7 @@ async def ask(
         )
 
 
-async def _contradiction_warnings(db, chunk_ids: list[int]) -> list[WarningResponse]:
+async def _contradiction_warnings(db: AsyncSession, chunk_ids: list[int]) -> list[WarningResponse]:
     """Warnings for pendente/confirmada contradictions on used chunks."""
     if not chunk_ids:
         return []

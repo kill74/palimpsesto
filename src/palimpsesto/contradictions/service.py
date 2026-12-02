@@ -13,6 +13,7 @@ import logging
 import time
 from dataclasses import dataclass, field
 from datetime import date
+from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -127,7 +128,7 @@ class ContradictionService:
                 nli_pairs_to_eval.append((ta, tb))
                 nli_pairs_to_eval.append((tb, ta))
 
-        batch_results: list = []
+        batch_results: list[Any] = []
         if needs_nli and nli_pairs_to_eval:
             assert self.nli is not None
             batch_results = await self.nli.predict_batch(nli_pairs_to_eval)
