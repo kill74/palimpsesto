@@ -93,6 +93,10 @@ class Settings(BaseSettings):
 
     environment: str = Field(default="development", description="development | production")
 
+    require_auth: bool = Field(default=False, description="Require API key auth")
+    api_key: str | None = Field(default=None, description="API key when require_auth")
+    local_files_only: bool = Field(default=False, description="Offline NLI HF cache")
+
     # Logging
     log_level: str = Field(
         default="INFO",

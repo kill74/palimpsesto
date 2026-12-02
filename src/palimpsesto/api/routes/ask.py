@@ -47,7 +47,9 @@ async def ask(
 ) -> AskResponse:
     """Answer a question with sources and temporal filtering."""
     as_of = request.as_of or date.today()
-    confidence_threshold = request.confidence_threshold if request.confidence_threshold is not None else 0.3
+    confidence_threshold = (
+        request.confidence_threshold if request.confidence_threshold is not None else 0.3
+    )
 
     try:
         # Retrieve relevant chunks

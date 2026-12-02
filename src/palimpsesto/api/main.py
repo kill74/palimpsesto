@@ -7,10 +7,11 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
+from palimpsesto.api.auth import require_auth as _require_auth
 from palimpsesto.api.routes import api_router
 from palimpsesto.config import settings
 from palimpsesto.db.session import db
@@ -27,6 +28,9 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
         async with db.session() as session:
             await session.execute(text("SELECT 1"))
         logger.info("Database connection established")
+        from palimpsesto.api.auth import fail_fast_if_insecure_production
+
+        fail_fast_if_insecure_production()
     except Exception:
         logger.exception("Failed to connect to database")
         raise
@@ -61,7 +65,7 @@ app.add_middleware(
 )
 
 # Include API routes
-app.include_router(api_router)
+app.include_router(api_router, dependencies=[Depends(_require_auth)])
 
 
 @app.get("/health")

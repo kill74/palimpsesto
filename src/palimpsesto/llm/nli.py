@@ -356,9 +356,13 @@ def build_nli_classifier(
     if backend == "ollama":
         return OllamaNLIClassifier(client=client, model=model)
     # default: transformers mDeBERTa-v3 xnli multilingual
+    from palimpsesto.config import settings as _s
     from palimpsesto.llm.nli_transformers import DEFAULT_NLI_MODEL, TransformersNLIClassifier
 
-    return TransformersNLIClassifier(model=model or DEFAULT_NLI_MODEL)
+    return TransformersNLIClassifier(
+        model=model or DEFAULT_NLI_MODEL,
+        local_files_only=bool(getattr(_s, "local_files_only", False)),
+    )
 
 
 __all__ = [

@@ -1,28 +1,52 @@
-FROM python:3.12-slim
+# syntax=docker/dockerfile:1
+FROM python:3.12-slim-bookworm AS builder
 
 WORKDIR /app
 
-# Install system dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential \
-    curl \
-    libpq-dev \
+    build-essential libpq-dev \
     && rm -rf /var/lib/apt/lists/*
 
-# Install Python dependencies (needs README/LICENSE + src for editable build)
 COPY pyproject.toml README.md LICENSE ./
 COPY src/ src/
 RUN pip install --no-cache-dir --upgrade pip && \
     pip install --no-cache-dir -e ".[dev]"
+
+# ---- runtime ----
+FROM python:3.12-slim-bookworm AS runtime
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PALIMPSESTO_DATA_DIR=/data
+
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    curl libpq5 \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --create-home --uid 1000 app \
+    && mkdir -p /data /app \
+    && chown -R app:app /data /app
+
+# Copy installed environment + sources
+COPY --from=builder /usr/local/lib/python3.12/site-packages /usr/local/lib/python3.12/site-packages
+COPY --from=builder /usr/local/bin /usr/local/bin
+COPY --from=builder /app/src /app/src
+
 COPY alembic/ alembic/
 COPY alembic.ini .
 COPY benchmark/ benchmark/
 COPY examples/ examples/
 COPY tests/ tests/
+COPY README.md LICENSE pyproject.toml ./
 
-# Create data directory
-RUN mkdir -p /data
+RUN chown -R app:app /app
+
+USER app
 
 EXPOSE 8000
+
+HEALTHCHECK --interval=10s --timeout=5s --retries=10 CMD curl -f http://localhost:8000/health || exit 1
 
 CMD ["uvicorn", "palimpsesto.api.main:app", "--host", "0.0.0.0", "--port", "8000"]
