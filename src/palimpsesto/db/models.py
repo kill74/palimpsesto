@@ -7,6 +7,7 @@ from datetime import date, datetime
 
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
+    JSON,
     BigInteger,
     CheckConstraint,
     DateTime,
@@ -187,6 +188,13 @@ class Contradiction(Base):
     )
     reviewed_by: Mapped[str | None] = mapped_column(String(255))
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Phase 3 (additive; Fase 2.5 Q-B1 approved)
+    nli_status: Mapped[str | None] = mapped_column(String(20))
+    mode: Mapped[str | None] = mapped_column(String(20))
+    nli_score_ab: Mapped[float | None] = mapped_column(Float)
+    nli_score_ba: Mapped[float | None] = mapped_column(Float)
+    as_of: Mapped[date | None] = mapped_column(nullable=True)
+    signals: Mapped[object | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

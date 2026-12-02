@@ -9,13 +9,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libpq-dev \
     && rm -rf /var/lib/apt/lists/*
 
-# Install Python dependencies
-COPY pyproject.toml .
+# Install Python dependencies (needs README/LICENSE + src for editable build)
+COPY pyproject.toml README.md LICENSE ./
+COPY src/ src/
 RUN pip install --no-cache-dir --upgrade pip && \
     pip install --no-cache-dir -e ".[dev]"
-
-# Copy application code
-COPY src/ src/
 COPY alembic/ alembic/
 COPY alembic.ini .
 COPY benchmark/ benchmark/

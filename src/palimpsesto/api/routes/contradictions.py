@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import UTC
+from datetime import UTC, date
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
@@ -25,6 +25,7 @@ router = APIRouter(prefix="/contradictions", tags=["contradictions"])
 @router.get("", response_model=ContradictionListResponse)
 async def list_contradictions(
     status: str | None = Query(None, description="Filter by status"),
+    as_of: date | None = Query(None, description="Filter contradictions at a date (as_of)"),
     skip: int = Query(0, ge=0, description="Skip count"),
     limit: int = Query(100, ge=1, le=1000, description="Limit count"),
     db: AsyncSession = Depends(get_db),
@@ -41,6 +42,9 @@ async def list_contradictions(
                 status_code=400,
                 detail=f"Invalid status: {status}",
             )
+
+    if as_of is not None:
+        query = query.where((Contradiction.as_of.is_(None)) | (Contradiction.as_of == as_of))
 
     # Get total count
     from sqlalchemy import func
@@ -88,7 +92,7 @@ async def update_contradiction(
     if not contradiction:
         raise HTTPException(status_code=404, detail="Contradiction not found")
 
-    # Update status
+    # Update status with state-machine validation (invalid transition = error)
     try:
         new_status = ContradictionStatus(update.status)
     except ValueError:
@@ -96,6 +100,13 @@ async def update_contradiction(
             status_code=400,
             detail=f"Invalid status: {update.status}",
         )
+
+    from palimpsesto.contradictions.states import InvalidTransitionError, assert_transition
+
+    try:
+        assert_transition(contradiction.status, new_status)
+    except InvalidTransitionError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
 
     contradiction.status = new_status
     contradiction.reviewed_by = update.reviewed_by

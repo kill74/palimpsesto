@@ -23,7 +23,7 @@ class TestSettings:
         assert settings.ollama_base_url == "http://localhost:11434"
         assert settings.embedding_model == "bge-m3"
         assert settings.llm_model == "qwen2.5:14b"
-        assert settings.nli_model == "mDeBERTa-v3-base-xnli"
+        assert settings.nli_model == "MoritzLaurer/mDeBERTa-v3-base-mnli-xnli"
         assert settings.embedding_dim == 1024
         assert settings.retrieval_top_k == 10
         assert settings.retrieval_min_score == 0.3

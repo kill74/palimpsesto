@@ -131,6 +131,11 @@ async def ask(
                 )
             )
 
+        # Phase 3: warn if used chunks participate in pendente/confirmada contradictions
+        used_chunk_ids = [r.chunk_id for r in results]
+        contra_warnings = await _contradiction_warnings(db, used_chunk_ids)
+        warnings.extend(contra_warnings)
+
         return AskResponse(
             answer=answer,
             as_of=as_of,
@@ -153,3 +158,35 @@ async def ask(
             warnings=[WarningResponse(type="error", message=str(e))],
             metadata={"error": str(e)},
         )
+
+
+async def _contradiction_warnings(db, chunk_ids: list[int]) -> list[WarningResponse]:
+    """Warnings for pendente/confirmada contradictions on used chunks."""
+    if not chunk_ids:
+        return []
+    from sqlalchemy import or_, select
+
+    from palimpsesto.db.models import Contradiction, ContradictionStatus
+
+    try:
+        result = await db.execute(
+            select(Contradiction).where(
+                or_(
+                    Contradiction.chunk_a_id.in_(chunk_ids), Contradiction.chunk_b_id.in_(chunk_ids)
+                ),
+                Contradiction.status.in_(
+                    [ContradictionStatus.PENDENTE, ContradictionStatus.CONFIRMADA]
+                ),
+            )
+        )
+        rows = result.scalars().all()
+    except Exception:  # noqa: BLE001 - never break /ask on contradiction check
+        return []
+    return [
+        WarningResponse(
+            type="possible_contradiction",
+            message=f"Possível contradição ({c.status.value}) em contradiction_id={c.id}",
+            contradiction_id=c.id,
+        )
+        for c in rows
+    ]

@@ -192,6 +192,9 @@ def contradictions(
     action: str = typer.Argument(..., help="Action: list, confirm, reject"),
     contradiction_id: int | None = typer.Option(None, "--id", help="Contradiction ID"),
     status: str | None = typer.Option(None, "--status", help="Filter by status"),
+    verbose: bool = typer.Option(
+        False, "--verbose", "-v", help="Show nli_score, mode, signals, nli_status"
+    ),
 ) -> None:
     """Manage contradictions."""
     from palimpsesto.api.schemas import ContradictionUpdate
@@ -209,7 +212,7 @@ def contradictions(
                         status=status,
                         db=session,
                     )
-                    display_contradictions(response)
+                    display_contradictions(response, verbose=verbose)
                 except Exception as e:
                     console.print(f"[red]✗[/red] List failed: {e}")
                     raise typer.Exit(1)
@@ -376,7 +379,7 @@ def _show_verbose(response: Any) -> None:
         console.print(f"    summary={change.summary or 'None'}")
 
 
-def display_contradictions(response: Any) -> None:
+def display_contradictions(response: Any, verbose: bool = False) -> None:
     """Display contradictions in a nice format."""
     console.print(f"\n[bold]Found {response.total} contradictions[/bold]")
 
@@ -399,6 +402,15 @@ def display_contradictions(response: Any) -> None:
         )
 
     console.print(table)
+
+    if verbose:
+        console.print("\n[bold]Sinais:[/bold]")
+        for c in response.contradictions:
+            console.print(
+                f"  • id={c.id} nli_score={c.nli_score} mode={c.nli_status or '—'}/{getattr(c, 'mode', None) or '—'} "
+                f"nli_status={getattr(c, 'nli_status', None) or '—'} as_of={getattr(c, 'as_of', None) or '—'} "
+                f"signals={getattr(c, 'signals', None)}"
+            )
 
 
 if __name__ == "__main__":

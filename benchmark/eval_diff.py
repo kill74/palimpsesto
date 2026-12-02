@@ -175,7 +175,10 @@ def load_gold_yaml(path) -> list[AnnotatedPair]:
     return out
 
 
-def _prf(tp: int, fp: int, fn: int) -> tuple[float, float, float]:
+def _prf(tp: int, fp: int, fn: int) -> tuple[float | None, float | None, float | None]:
+    """Precision/recall/F1; N/A (None) when no cases for a type (not 0.0)."""
+    if tp + fp == 0 and tp + fn == 0:
+        return None, None, None
     p = tp / (tp + fp) if (tp + fp) else 0.0
     r = tp / (tp + fn) if (tp + fn) else 0.0
     f1 = 2 * p * r / (p + r) if (p + r) else 0.0
@@ -184,8 +187,8 @@ def _prf(tp: int, fp: int, fn: int) -> tuple[float, float, float]:
 
 async def evaluate_classification(pairs: list[AnnotatedPair]) -> dict:
     """Per-type precision/recall/F1 + accuracy."""
-    # Deterministic NLI for reformulation cases.
-    nli = FakeNLI(default=NLIResult(label="entailment", score=0.95))
+    # NLI backend selection (--nli real|fake). fake default for offline CI.
+    nli = _nli_for_eval
 
     tp: dict[str, int] = defaultdict(int)
     fp: dict[str, int] = defaultdict(int)
@@ -251,40 +254,77 @@ def evaluate_alignment(pairs: list[AnnotatedVersionPair]) -> dict:
         added_pred += len(pred_added & set(vp.gold_added))
         removed_pred += len(pred_removed & set(vp.gold_removed))
 
-    def acc(c: int, total: int) -> float:
-        return round(c / total, 4) if total else 1.0
+    def acc(c: int, total: int) -> float | None:
+        """Accuracy; N/A (None) when no cases (not 0.0, not 1.0)."""
+        return round(c / total, 4) if total else None
 
     return {
         "aligned_accuracy": acc(aligned_correct, max(gold_aligned, aligned_pred, 1)),
-        "added_accuracy": acc(added_pred, max(gold_added, 1)),
-        "removed_accuracy": acc(removed_pred, max(gold_removed, 1)),
+        "added_accuracy": acc(added_pred, gold_added),
+        "removed_accuracy": acc(removed_pred, gold_removed),
         "n": len(pairs),
     }
 
 
-async def run_eval(gold_path: str | None = None) -> dict:
+async def run_eval(gold_path: str | None = None, nli_mode: str = "fake") -> dict:
     random.seed(SEED)
+    global _nli_for_eval
+    _nli_for_eval, nli_label = _build_nli(nli_mode)
     pairs = load_gold_yaml(gold_path) if gold_path else synthetic_classification_pairs()
     cls = await evaluate_classification(pairs)
     align = evaluate_alignment(synthetic_version_pairs())
     return {
         "seed": SEED,
+        "nli": nli_label,
         "classification": cls,
         "alignment": align,
         "gold": gold_path or "synthetic",
     }
 
 
+def _build_nli(nli_mode: str):
+    """--nli real|fake (default fake for offline CI)."""
+    if nli_mode == "real":
+        from palimpsesto.config import settings
+        from palimpsesto.llm.nli import build_nli_classifier
+
+        nli = build_nli_classifier(backend=settings.nli_backend, model=settings.nli_model)
+        return nli, f"real({settings.nli_backend}/{nli.model})"
+    return FakeNLI(default=NLIResult(label="entailment", score=0.95)), "fake"
+
+
+_nli_for_eval: object = FakeNLI(default=NLIResult(label="entailment", score=0.95))
+
+
+def _fmt_f1(t: str, m: dict) -> None:
+    def fmt(v):
+        return "N/A" if v is None else f"{v:.3f}"
+
+    print(f"  {t:32s} F1={fmt(m['f1'])} P={fmt(m['precision'])} R={fmt(m['recall'])}")
+
+
 def main() -> None:
     import sys
 
-    gold = sys.argv[1] if len(sys.argv) > 1 else None
-    metrics = asyncio.run(run_eval(gold))
+    gold = None
+    nli_mode = "fake"
+    args = sys.argv[1:]
+    positional = []
+    i = 0
+    while i < len(args):
+        if args[i] == "--nli" and i + 1 < len(args):
+            nli_mode = args[i + 1]
+            i += 2
+            continue
+        positional.append(args[i])
+        i += 1
+    gold = positional[0] if positional else None
+    metrics = asyncio.run(run_eval(gold, nli_mode))
     print(json.dumps(metrics, ensure_ascii=False, indent=2))
 
     print("\nPer-type F1:")
     for t, m in metrics["classification"]["per_type"].items():
-        print(f"  {t:32s} F1={m['f1']:.3f} P={m['precision']:.3f} R={m['recall']:.3f}")
+        _fmt_f1(t, m)
     print(f"\nClassification accuracy: {metrics['classification']['accuracy']:.3f}")
     print(f"Alignment accuracy:      {metrics['alignment']['aligned_accuracy']:.3f}")
 

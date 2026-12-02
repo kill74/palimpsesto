@@ -40,7 +40,7 @@ class Settings(BaseSettings):
         description="LLM model name for generation",
     )
     nli_model: str = Field(
-        default="mDeBERTa-v3-base-xnli",
+        default="MoritzLaurer/mDeBERTa-v3-base-mnli-xnli",
         description="NLI model name for contradiction detection",
     )
 
