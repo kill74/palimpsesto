@@ -1,0 +1,155 @@
+"""Fase 2 tests: section alignment."""
+
+from __future__ import annotations
+
+from palimpsesto.temporal.align import (
+    Section,
+    align_sections,
+    cosine_similarity,
+    extract_sections,
+)
+
+
+def _sec(title, text, index, embedding=None, chunk_ids=None, page=None):
+    return Section(
+        title=title,
+        text=text,
+        index=index,
+        embedding=embedding,
+        chunk_ids=chunk_ids or [],
+        page=page,
+    )
+
+
+class TestCosineSimilarity:
+    def test_identical(self) -> None:
+        assert cosine_similarity([1.0, 0.0], [1.0, 0.0]) == 1.0
+
+    def test_orthogonal(self) -> None:
+        assert cosine_similarity([1.0, 0.0], [0.0, 1.0]) == 0.0
+
+    def test_opposite(self) -> None:
+        assert cosine_similarity([1.0, 0.0], [-1.0, 0.0]) == -1.0
+
+    def test_similar(self) -> None:
+        sim = cosine_similarity([1.0, 1.0], [1.0, 0.9])
+        assert sim is not None and sim > 0.99
+
+    def test_zero_norm_none(self) -> None:
+        assert cosine_similarity([0.0, 0.0], [1.0, 1.0]) is None
+
+    def test_mismatched_shape_none(self) -> None:
+        assert cosine_similarity([1.0, 2.0], [1.0]) is None
+
+    def test_empty_none(self) -> None:
+        assert cosine_similarity([], [1.0]) is None
+
+
+class TestAlignSections:
+    def test_no_sections(self) -> None:
+        assert align_sections([], []) == []
+
+    def test_added_and_removed(self) -> None:
+        old = [_sec("A", "text a", 0, [1.0, 0.0])]
+        new = [_sec("A", "text a", 0, [1.0, 0.0]), _sec("B", "text b", 1, [0.0, 1.0])]
+        matches = align_sections(old, new, min_similarity=0.3)
+        types = {m.status for m in matches}
+        assert "added" in types  # B added
+        # A should align
+        assert any(m.status == "aligned" and (m.section_a.title == "A") for m in matches)
+
+    def test_removed(self) -> None:
+        old = [_sec("A", "a", 0, [1.0, 0.0]), _sec("B", "b", 1, [0.0, 1.0])]
+        new = [_sec("A", "a", 0, [1.0, 0.0])]
+        matches = align_sections(old, new, min_similarity=0.3)
+        assert any(m.status == "removed" and m.section_a.title == "B" for m in matches)
+
+    def test_optimal_assignment_one_to_one(self) -> None:
+        # Two old, two new, matching embeddings swapped.
+        old = [_sec("S1", "x", 0, [1.0, 0.0]), _sec("S2", "y", 1, [0.0, 1.0])]
+        new = [_sec("S2", "y", 0, [0.0, 1.0]), _sec("S1", "x", 1, [1.0, 0.0])]
+        matches = align_sections(old, new, min_similarity=0.3)
+        aligned = [m for m in matches if m.status == "aligned"]
+        assert len(aligned) == 2
+        # each section_a used once
+        a_titles = sorted(m.section_a.title for m in aligned)
+        assert a_titles == ["S1", "S2"]
+
+    def test_min_similarity_rejects(self) -> None:
+        old = [_sec("A", "x", 0, [1.0, 0.0])]
+        new = [_sec("B", "y", 0, [-1.0, 0.0])]  # orthogonal-ish, sim<=0
+        matches = align_sections(old, new, min_similarity=0.9)
+        statuses = {m.status for m in matches}
+        assert "added" in statuses and "removed" in statuses
+        assert not any(m.status == "aligned" for m in matches)
+
+    def test_positional_fallback_no_embeddings(self) -> None:
+        old = [_sec("A", "a", 0), _sec("B", "b", 1)]
+        new = [_sec("A", "a2", 0), _sec("B", "b2", 1), _sec("C", "c", 2)]
+        matches = align_sections(old, new)
+        aligned = [m for m in matches if m.status == "aligned"]
+        assert len(aligned) == 2
+        assert any(m.status == "added" for m in matches)
+
+    def test_similarity_populated(self) -> None:
+        old = [_sec("A", "x", 0, [1.0, 0.0])]
+        new = [_sec("A", "x", 0, [1.0, 0.0])]
+        m = [m for m in align_sections(old, new) if m.status == "aligned"][0]
+        assert m.similarity is not None and m.similarity > 0.99
+
+    def test_split_one_to_many_documented_limitation(self) -> None:
+        # 1 old section, N new: extras become `added` (not tracked as split).
+        old = [_sec("A", "combined text here", 0, [1.0, 0.0])]
+        new = [
+            _sec("A", "combined", 0, [1.0, 0.0]),
+            _sec("A2", "text here", 1, [0.9, 0.1]),
+        ]
+        matches = align_sections(old, new, min_similarity=0.3)
+        # one-to-one: at most one aligned; extra new -> added
+        assert sum(1 for m in matches if m.section_a and m.section_b) <= 1
+
+
+class TestExtractSections:
+    def test_reconstruct_from_chunks(self) -> None:
+        # Reconstructed sections need a Chunk-like object. Build lightweight stubs.
+        class C:
+            def __init__(self, chunk_id, section, position, text, embedding=None, page=None):
+                self.id = chunk_id
+                self.section = section
+                self.position = position
+                self.text = text
+                self.embedding = embedding
+                self.page = page
+
+        chunks = [
+            C(1, "Sec 1", 0, "part a", [1.0, 0.0], 1),
+            C(2, "Sec 1", 1, "part b", [0.0, 1.0], 1),  # same section split
+            C(3, "Sec 2", 2, "other", None, 2),
+        ]
+        sections = extract_sections(chunks)  # type: ignore[arg-type]
+        assert len(sections) == 2
+        sec1 = sections[0]
+        assert sec1.title == "Sec 1"
+        assert "part a" in sec1.text and "part b" in sec1.text
+        # embedding = mean of chunk embeddings
+        assert sec1.embedding is not None
+        assert abs(sec1.embedding[0] - 0.5) < 1e-9
+        assert sec1.chunk_ids == [1, 2]
+        assert sec1.page == 1
+        assert sections[1].title == "Sec 2"
+        assert sections[1].embedding is None  # NULL -> no invented embedding
+
+    def test_section_none_orders_by_position(self) -> None:
+        class C:
+            def __init__(self, chunk_id, position, text):
+                self.id = chunk_id
+                self.section = None
+                self.position = position
+                self.text = text
+                self.embedding = None
+                self.page = None
+
+        chunks = [C(2, 5, "b"), C(1, 1, "a")]
+        sections = extract_sections(chunks)  # type: ignore[arg-type]
+        assert sections[0].text == "a"
+        assert sections[1].text == "b"

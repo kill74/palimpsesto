@@ -1,0 +1,82 @@
+version: '3.8'
+
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    container_name: palimpsesto-db
+    environment:
+      POSTGRES_USER: palimpsesto
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-palimpsesto_dev}
+      POSTGRES_DB: palimpsesto
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./docker-init.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U palimpsesto -d palimpsesto"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - palimpsesto
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: palimpsesto-ollama
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - palimpsesto
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: palimpsesto-api
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: postgresql+asyncpg://palimpsesto:palimpsesto_dev@db:5432/palimpsesto
+      OLLAMA_BASE_URL: http://ollama:11434
+      EMBEDDING_MODEL: bge-m3
+      LLM_MODEL: qwen2.5:14b
+      NLI_MODEL: mDeBERTa-v3-base-xnli
+      DATA_DIR: /data
+      LOG_LEVEL: INFO
+    volumes:
+      - ./data:/data
+    depends_on:
+      db:
+        condition: service_healthy
+      ollama:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - palimpsesto
+
+volumes:
+  postgres_data:
+  ollama_data:
+
+networks:
+  palimpsesto:
+    driver: bridge

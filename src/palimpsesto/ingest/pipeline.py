@@ -1,0 +1,231 @@
+"""Main ingestion pipeline for document versioning."""
+
+from __future__ import annotations
+
+import logging
+from datetime import date
+from pathlib import Path
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from palimpsesto.db.models import Chunk, Document, DocumentVersion, VersionStatus
+from palimpsesto.ingest.chunking import chunk_document
+from palimpsesto.ingest.hash import compute_file_hash
+from palimpsesto.ingest.parsing import parse_document
+from palimpsesto.ingest.snapshot import Snapshot
+from palimpsesto.llm.client import OllamaClient
+
+logger = logging.getLogger(__name__)
+
+
+class IngestionError(Exception):
+    """Error during document ingestion."""
+
+
+class IngestionPipeline:
+    """Pipeline for ingesting document versions."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self.session = session
+        self.snapshot = Snapshot()
+        self._embedding_client = OllamaClient()
+
+    async def ingest_document(
+        self,
+        file_path: Path,
+        title: str,
+        valid_from: date,
+        valid_to: date | None = None,
+        source_uri: str | None = None,
+        version_no: int | None = None,
+    ) -> DocumentVersion:
+        """Ingest a document version.
+
+        Args:
+            file_path: Path to the document file.
+            title: Document title (e.g., 'Regulamento de Férias').
+            valid_from: Date when this version becomes valid.
+            valid_to: Date when this version stops being valid (optional).
+            source_uri: URI where the document originated.
+
+        Returns:
+            The created DocumentVersion.
+
+        Raises:
+            IngestionError: If ingestion fails.
+        """
+        try:
+            # Parse the document
+            logger.info(f"Parsing document: {file_path}")
+            parsed_doc = parse_document(file_path)
+
+            # Compute content hash
+            content_hash = compute_file_hash(file_path)
+
+            # Get or create document
+            document = await self._get_or_create_document(title, source_uri)
+
+            # Determine version number
+            version_no = version_no or await self._get_next_version_no(document.id)
+
+            # Check if version already exists with same hash
+            existing_version = await self._find_version_by_hash(document.id, content_hash)
+            if existing_version:
+                logger.info(f"Version already exists: {existing_version.id}")
+                return existing_version
+
+            # Create snapshot
+            logger.info(f"Creating snapshot for {title} v{version_no}")
+            _, snapshot_path = self.snapshot.create_snapshot(file_path, document.id, version_no)
+
+            # Create document version
+            version = DocumentVersion(
+                document_id=document.id,
+                version_no=version_no,
+                content_hash=content_hash,
+                valid_from=valid_from,
+                valid_to=valid_to,
+                status=VersionStatus.AGENDADA
+                if valid_from > date.today()
+                else VersionStatus.VIGENTE,
+                raw_path=snapshot_path,
+            )
+            self.session.add(version)
+            await self.session.flush()
+
+            # Update status based on validity
+            await self._update_version_status(version)
+
+            # Chunk the document
+            logger.info(f"Chunking document {title} v{version_no}")
+            chunks = chunk_document(parsed_doc)
+
+            # Create chunks in database
+            for chunk_data in chunks:
+                embedding = await self._embed_chunk(chunk_data.text)
+                chunk = Chunk(
+                    version_id=version.id,
+                    section=chunk_data.section,
+                    position=chunk_data.position,
+                    page=chunk_data.page,
+                    text=chunk_data.text,
+                    embedding=embedding,
+                )
+                self.session.add(chunk)
+
+            await self.session.flush()
+            logger.info(f"Ingested {title} v{version_no} with {len(chunks)} chunks")
+
+            return version
+
+        except Exception as e:
+            logger.exception(f"Ingestion failed for {file_path}")
+            raise IngestionError(f"Failed to ingest document: {e}") from e
+
+    async def _get_or_create_document(
+        self,
+        title: str,
+        source_uri: str | None,
+    ) -> Document:
+        """Get existing document or create a new one."""
+        from sqlalchemy import select
+
+        result = await self.session.execute(select(Document).where(Document.title == title))
+        document = result.scalar_one_or_none()
+
+        if document is None:
+            document = Document(title=title, source_uri=source_uri)
+            self.session.add(document)
+            await self.session.flush()
+
+        return document
+
+    async def _get_next_version_no(self, document_id: int) -> int:
+        """Get the next version number for a document."""
+        from sqlalchemy import func, select
+
+        result = await self.session.execute(
+            select(func.max(DocumentVersion.version_no)).where(
+                DocumentVersion.document_id == document_id
+            )
+        )
+        max_version = result.scalar_one_or_none()
+        return (max_version or 0) + 1
+
+    async def _find_version_by_hash(
+        self,
+        document_id: int,
+        content_hash: str,
+    ) -> DocumentVersion | None:
+        """Find a version with the same content hash."""
+        from sqlalchemy import select
+
+        result = await self.session.execute(
+            select(DocumentVersion).where(
+                DocumentVersion.document_id == document_id,
+                DocumentVersion.content_hash == content_hash,
+            )
+        )
+        return result.scalar_one_or_none()
+
+    async def _update_version_status(self, version: DocumentVersion) -> None:
+        """Update version status based on validity dates."""
+        today = date.today()
+
+        if version.valid_from > today:
+            version.status = VersionStatus.AGENDADA
+        elif version.valid_to is not None and today >= version.valid_to:
+            version.status = VersionStatus.SUBSTITUIDA
+        else:
+            version.status = VersionStatus.VIGENTE
+
+    async def ingest_folder(
+        self,
+        folder_path: Path,
+        title: str,
+        valid_from: date,
+        valid_to: date | None = None,
+        source_uri: str | None = None,
+    ) -> list[DocumentVersion]:
+        """Ingest all supported documents from a folder.
+
+        Args:
+            folder_path: Path to folder containing documents.
+            title: Document title (applied to all files).
+            valid_from: Date when this version becomes valid.
+            valid_to: Date when this version stops being valid.
+            source_uri: URI where the documents originated.
+
+        Returns:
+            List of created DocumentVersions.
+        """
+        supported_extensions = {".pdf", ".docx", ".md", ".txt"}
+        versions = []
+
+        if not folder_path.exists():
+            raise IngestionError(f"Folder not found: {folder_path}")
+
+        for file_path in folder_path.rglob("*"):
+            if file_path.is_file() and file_path.suffix.lower() in supported_extensions:
+                try:
+                    version = await self.ingest_document(
+                        file_path=file_path,
+                        title=title,
+                        valid_from=valid_from,
+                        valid_to=valid_to,
+                        source_uri=source_uri,
+                    )
+                    versions.append(version)
+                except IngestionError as e:
+                    logger.warning(f"Failed to ingest {file_path}: {e}")
+
+        return versions
+
+    async def _embed_chunk(self, text: str) -> list[float] | None:
+        """Compute + store embedding for a chunk (graceful if backend down)."""
+        try:
+            vec = await self._embedding_client.embed(text)
+        except Exception as e:  # noqa: BLE001 - embeddings optional
+            logger.warning("Embedding unavailable for chunk, storing NULL: %s", e)
+            return None
+        return vec or None
