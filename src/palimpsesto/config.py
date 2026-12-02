@@ -86,6 +86,11 @@ class Settings(BaseSettings):
         description="Data directory for storing files",
     )
 
+    cors_origins: list[str] = Field(
+        default=["*"],
+        description="CORS allowed origins; restrict in production",
+    )
+
     # Logging
     log_level: str = Field(
         default="INFO",

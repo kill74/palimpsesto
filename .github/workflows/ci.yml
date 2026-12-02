@@ -34,6 +34,11 @@ jobs:
       run: |
         mypy src/palimpsesto/
 
+    - name: Dependency audit (pip-audit)
+      run: |
+        pip install pip-audit
+        pip-audit || true  # advisory; not gating
+
     - name: Run tests
       run: |
         pytest tests/ -v --tb=short
