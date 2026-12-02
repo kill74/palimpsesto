@@ -143,6 +143,10 @@ eval-diff: ## Run semantic diff evaluation
 	python benchmark/eval_diff.py benchmark/data/diff_gold.yaml
 
 
+contradiction-draft: ## Generate annotation draft (NOT gold; NOT invented)
+	@echo "$(YELLOW)Generating contradiction draft...$(NC)"
+	python benchmark/make_contradiction_draft.py benchmark/data/contradiction_gold.draft.yaml --docs-dir examples
+
 eval-contradictions: ## Phase 3 contradiction eval + calibration (needs contradiction_gold.yaml >=40)
 	@echo "$(YELLOW)Running contradiction evaluation...$(NC)"
 	python benchmark/eval_contradictions.py benchmark/data/contradiction_gold.yaml
@@ -158,3 +162,11 @@ seed: ## Seed database with example data
 	palimpsesto ingest ./examples/ --doc "Regulamento de Férias" --valid-from 2023-01-01
 	palimpsesto ingest ./examples/ --doc "Manual do Colaborador" --valid-from 2024-01-01
 	@echo "$(GREEN)Seed complete$(NC)"
+
+contradiction-synthetic-smoke: ## SYNTHETIC smoke test (NOT B8; NOT real accuracy; NOT production)
+	@echo "$(YELLOW)Synthetic contradiction smoke (NOT real calibration)...$(NC)"
+	python benchmark/eval_contradictions.py benchmark/data/contradiction_gold.synthetic.yaml --nli real
+
+benchmark-draft: ## Scaffold Fase4 question draft (NOT gold; NOT invented)
+	@echo "$(YELLOW)Scaffolding benchmark draft...$(NC)"
+	python benchmark/make_benchmark_draft.py benchmark/data/questions.draft.yaml examples
