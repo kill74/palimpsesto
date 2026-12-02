@@ -1,0 +1,151 @@
+.PHONY: help up down test lint eval clean install setup-db migrate seed
+
+.DEFAULT_GOAL := help
+
+# Colors
+RED := \033[0;31m
+GREEN := \033[0;32m
+YELLOW := \033[1;33m
+NC := \033[0m # No Color
+
+help: ## Show this help message
+	@echo "$(GREEN)Palimpsesto - Base de Conhecimento com Memória Temporal$(NC)"
+	@echo ""
+	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-20s\033[0m %s\n", $$1, $$2}'
+	@echo ""
+
+# Setup
+install: ## Install dependencies
+	@echo "$(YELLOW)Installing dependencies...$(NC)"
+	pip install -e ".[dev]"
+
+setup-db: ## Setup database
+	@echo "$(YELLOW)Setting up database...$(NC)"
+	alembic upgrade head
+	@echo "$(GREEN)Database setup complete$(NC)"
+
+# Docker
+up: ## Start all services
+	@echo "$(YELLOW)Starting services...$(NC)"
+	docker compose up -d
+	@echo "$(GREEN)Services started$(NC)"
+	@echo "API: http://localhost:8000"
+	@echo "Docs: http://localhost:8000/docs"
+	@echo "Postgres: localhost:5432"
+	@echo "Ollama: http://localhost:11434"
+
+down: ## Stop all services
+	@echo "$(YELLOW)Stopping services...$(NC)"
+	docker compose down
+
+down-volumes: ## Stop all services and remove volumes
+	@echo "$(YELLOW)Stopping services and removing volumes...$(NC)"
+	docker compose down -v
+
+logs: ## Show logs from all services
+	docker compose logs -f
+
+# Testing
+test: ## Run tests
+	@echo "$(YELLOW)Running tests...$(NC)"
+	pytest tests/ -v --tb=short
+	@echo "$(GREEN)Tests passed$(NC)"
+
+test-unit: ## Run unit tests only
+	@echo "$(YELLOW)Running unit tests...$(NC)"
+	pytest tests/ -v --tb=short -m "not integration"
+	@echo "$(GREEN)Unit tests passed$(NC)"
+
+test-integration: ## Run integration tests only
+	@echo "$(YELLOW)Running integration tests...$(NC)"
+	pytest tests/ -v --tb=short -m "integration"
+	@echo "$(GREEN)Integration tests passed$(NC)"
+
+test-cov: ## Run tests with coverage
+	@echo "$(YELLOW)Running tests with coverage...$(NC)"
+	pytest tests/ -v --tb=short --cov=palimpsesto --cov-report=term-missing --cov-report=html
+	@echo "$(GREEN)Coverage report generated$(NC)"
+
+# Linting
+lint: ## Run linters
+	@echo "$(YELLOW)Running linters...$(NC)"
+	ruff check src/ tests/ benchmark/
+	@echo "$(GREEN)Lint passed$(NC)"
+
+format: ## Format code
+	@echo "$(YELLOW)Formatting code...$(NC)"
+	ruff check --fix src/ tests/ benchmark/
+	ruff format src/ tests/ benchmark/
+	@echo "$(GREEN)Format complete$(NC)"
+
+typecheck: ## Run type checking
+	@echo "$(YELLOW)Running type checking...$(NC)"
+	mypy src/palimpsesto/
+	@echo "$(GREEN)Typecheck passed$(NC)"
+
+# Evaluation
+eval: ## Run benchmark evaluation
+	@echo "$(YELLOW)Running evaluation...$(NC)"
+	python benchmark/run_eval.py
+	@echo "$(GREEN)Evaluation complete$(NC)"
+
+eval-baseline: ## Run baseline comparison
+	@echo "$(YELLOW)Running baseline comparison...$(NC)"
+	python benchmark/run_eval.py --baseline
+	@echo "$(GREEN)Baseline comparison complete$(NC)"
+
+# CLI
+ingest: ## Ingest documents
+	@echo "$(YELLOW)Ingesting documents...$(NC)"
+	palimpsesto ingest ./examples/ --doc "Regulamento de Férias" --valid-from 2023-01-01
+	@echo "$(GREEN)Ingestion complete$(NC)"
+
+ask: ## Ask a question
+	@echo "$(YELLOW)Asking question...$(NC)"
+	palimpsesto ask "Quantos dias de férias tem um trabalhador?" --as-of 2025-03-01
+
+# Cleanup
+clean: ## Clean up generated files
+	@echo "$(YELLOW)Cleaning up...$(NC)"
+	find . -type f -name "*.pyc" -delete
+	find . -type d -name "__pycache__" -delete
+	find . -type d -name ".pytest_cache" -exec rm -rf {} +
+	find . -type d -name ".mypy_cache" -exec rm -rf {} +
+	find . -type d -name ".ruff_cache" -exec rm -rf {} +
+	rm -rf .coverage htmlcov
+	@echo "$(GREEN)Cleanup complete$(NC)"
+
+# Development
+pre-commit: ## Install pre-commit hooks
+	@echo "$(YELLOW)Installing pre-commit hooks...$(NC)"
+	pre-commit install
+	@echo "$(GREEN)Pre-commit hooks installed$(NC)"
+
+# Database migrations
+migrate: ## Run database migrations
+	@echo "$(YELLOW)Running migrations...$(NC)"
+	alembic upgrade head
+	@echo "$(GREEN}Migrations complete$(NC)"
+
+migrate-down: ## Rollback database migrations
+	@echo "$(YELLOW}Rolling back migrations...$(NC)"
+	alembic downgrade -1
+	@echo "$(GREEN}Rollback complete$(NC)"
+
+migrate-revision: ## Create new migration
+	@echo "$(YELLOW}Creating new migration...$(NC)"
+	alembic revision --autogenerate -m "$(msg)"
+	@echo "$(GREEN)Migration created$(NC)"
+
+# Fase 2 diff evaluation
+eval-diff: ## Run semantic diff evaluation
+	@echo "$(YELLOW)Running diff evaluation...$(NC)"
+	python benchmark/eval_diff.py
+	@echo "$(GREEN)Diff evaluation complete$(NC)"
+
+# Seed
+seed: ## Seed database with example data
+	@echo "$(YELLOW)Seeding database...$(NC)"
+	palimpsesto ingest ./examples/ --doc "Regulamento de Férias" --valid-from 2023-01-01
+	palimpsesto ingest ./examples/ --doc "Manual do Colaborador" --valid-from 2024-01-01
+	@echo "$(GREEN)Seed complete$(NC)"

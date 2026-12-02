@@ -1,0 +1,152 @@
+"""Tests for CLI commands."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner
+
+from palimpsesto.cli.main import app
+
+
+@pytest.fixture
+def runner() -> CliRunner:
+    """Create CLI test runner."""
+    return CliRunner()
+
+
+class TestCLI:
+    """Tests for CLI commands."""
+
+    def test_help(self, runner: CliRunner) -> None:
+        """Test help command."""
+        result = runner.invoke(app, ["--help"])
+
+        assert result.exit_code == 0
+        assert "palimpsesto" in result.output
+        assert "memória temporal" in result.output
+
+    def test_ingest_help(self, runner: CliRunner) -> None:
+        """Test ingest command help."""
+        result = runner.invoke(app, ["ingest", "--help"])
+
+        assert result.exit_code == 0
+        assert "Ingest" in result.output
+
+    def test_ask_help(self, runner: CliRunner) -> None:
+        """Test ask command help."""
+        result = runner.invoke(app, ["ask", "--help"])
+
+        assert result.exit_code == 0
+        assert "Ask" in result.output
+
+    def test_search_help(self, runner: CliRunner) -> None:
+        """Test search command help."""
+        result = runner.invoke(app, ["search", "--help"])
+
+        assert result.exit_code == 0
+        assert "Search" in result.output
+
+    def test_diff_help(self, runner: CliRunner) -> None:
+        """Test diff command help."""
+        result = runner.invoke(app, ["diff", "--help"])
+
+        assert result.exit_code == 0
+        assert "Compare two document versions" in result.output
+
+    def test_contradictions_help(self, runner: CliRunner) -> None:
+        """Test contradictions command help."""
+        result = runner.invoke(app, ["contradictions", "--help"])
+
+        assert result.exit_code == 0
+        assert "Manage contradictions" in result.output
+
+    def test_health_help(self, runner: CliRunner) -> None:
+        """Test health command help."""
+        result = runner.invoke(app, ["health", "--help"])
+
+        assert result.exit_code == 0
+        assert "Check system health" in result.output
+
+    def test_ingest_missing_arguments(self, runner: CliRunner) -> None:
+        """Test ingest with missing arguments."""
+        result = runner.invoke(app, ["ingest"])
+
+        # Should fail due to missing required arguments
+        assert result.exit_code != 0
+
+    def test_ask_missing_question(self, runner: CliRunner) -> None:
+        """Test ask with missing question."""
+        result = runner.invoke(app, ["ask"])
+
+        # Should fail due to missing required argument
+        assert result.exit_code != 0
+
+    def test_search_missing_query(self, runner: CliRunner) -> None:
+        """Test search with missing query."""
+        result = runner.invoke(app, ["search"])
+
+        # Should fail due to missing required argument
+        assert result.exit_code != 0
+
+    def test_diff_missing_arguments(self, runner: CliRunner) -> None:
+        """Test diff with missing arguments."""
+        result = runner.invoke(app, ["diff"])
+
+        # Should fail due to missing required arguments
+        assert result.exit_code != 0
+
+    def test_contradictions_missing_action(self, runner: CliRunner) -> None:
+        """Test contradictions with missing action."""
+        result = runner.invoke(app, ["contradictions"])
+
+        # Should fail due to missing required argument
+        assert result.exit_code != 0
+
+    @pytest.mark.skipif(
+        True,  # Skip these tests as they require database
+        reason="Requires database connection",
+    )
+    def test_health_command(self, runner: CliRunner) -> None:
+        """Test health command."""
+        result = runner.invoke(app, ["health"])
+
+        assert result.exit_code == 0
+
+    @pytest.mark.skipif(
+        True,  # Skip these tests as they require database
+        reason="Requires database connection",
+    )
+    def test_ingest_command(self, runner: CliRunner, tmp_path: Path) -> None:
+        """Test ingest command."""
+        # Create a test file
+        test_file = tmp_path / "test.md"
+        test_file.write_text("# Test\n\nContent")
+
+        result = runner.invoke(
+            app,
+            [
+                "ingest",
+                str(test_file),
+                "--doc",
+                "Test Document",
+                "--valid-from",
+                "2024-01-01",
+            ],
+        )
+
+        assert result.exit_code == 0
+
+    @pytest.mark.skipif(
+        True,  # Skip these tests as they require database
+        reason="Requires database connection",
+    )
+    def test_ask_command(self, runner: CliRunner) -> None:
+        """Test ask command."""
+        result = runner.invoke(
+            app,
+            ["ask", "What is the vacation policy?", "--as-of", "2025-03-01"],
+        )
+
+        assert result.exit_code == 0
