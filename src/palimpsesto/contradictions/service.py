@@ -133,12 +133,14 @@ class ContradictionService:
             batch_results = await self.nli.predict_batch(nli_pairs_to_eval)
             result.n_pairs_evaluated += len(nli_pairs_to_eval)
             # check NLI availability
-            if mode != "rules_only" and any(getattr(r, "nli_status", "ok") != "ok" for r in batch_results):
+            if mode != "rules_only" and any(
+                getattr(r, "nli_status", "ok") != "ok" for r in batch_results
+            ):
                 # NLI unavailable in nli_only/hybrid = EXPLICIT ERROR, never 0
                 result.error = True
                 result.nli_status = UNAVAILABLE
                 result.error_message = "NLI unavailable for some pairs (nli_status=unavailable)."
-                    # in rules_only we wouldn't be here
+                # in rules_only we wouldn't be here
         # process pairs in order
         bi = 0
         for pair, sim in pair_meta:

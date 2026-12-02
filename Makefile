@@ -143,6 +143,10 @@ eval-diff: ## Run semantic diff evaluation
 	python benchmark/eval_diff.py benchmark/data/diff_gold.yaml
 
 
+eval-contradictions: ## Phase 3 contradiction eval + calibration (needs contradiction_gold.yaml >=40)
+	@echo "$(YELLOW)Running contradiction evaluation...$(NC)"
+	python benchmark/eval_contradictions.py benchmark/data/contradiction_gold.yaml
+
 eval-nli: ## Benchmark NLI backends (transformers vs Ollama)
 	@echo "$(YELLOW)Running NLI backend benchmark...$(NC)"
 	PALIMPSESTO_LLM_MODEL=qwen2.5:0.5b python benchmark/eval_nli_backends.py
