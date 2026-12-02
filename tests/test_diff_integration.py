@@ -11,7 +11,6 @@ from palimpsesto.llm.nli import FakeNLI
 from palimpsesto.temporal.analyzer import TemporalAnalyzer
 
 
-
 @pytest_asyncio.fixture
 async def pg_session():
     """Real Postgres session; skip if unavailable."""

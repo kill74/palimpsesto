@@ -112,7 +112,7 @@ class TransformersNLIClassifier:
                 score=scores[best],
                 raw_label=id2label.get(probs.index(max(probs)), None),
                 nli_status=OK,
-)
+            )
         except Exception as e:  # noqa: BLE001 - fail visible
             logger.warning("Transformers NLI classify error (not neutral): %s", e)
             return NLIResult(label=DEFAULT_FALLBACK_LABEL, score=0.0, nli_status=UNAVAILABLE)
