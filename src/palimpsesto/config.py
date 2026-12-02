@@ -65,6 +65,10 @@ class Settings(BaseSettings):
     )
 
     # Contradictions
+    nli_backend: str = Field(
+        default="transformers",
+        description="NLI backend: transformers | ollama | fake",
+    )
     contradiction_threshold: float = Field(
         default=0.7,
         description="NLI score threshold for contradiction detection",

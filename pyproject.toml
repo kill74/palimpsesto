@@ -40,6 +40,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+nli = [
+    "transformers>=4.40.0",
+    "torch>=2.2.0",
+]
 dev = [
     "pytest>=8.2.0",
     "pytest-asyncio>=0.23.0",

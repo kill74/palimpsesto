@@ -58,7 +58,6 @@ def ingest(
                         valid_from=valid_from,
                         valid_to=valid_to,
                         source_uri=source_uri,
-                        version_no=version_no,
                     )
                     console.print(f"[green]✓[/green] Ingested {len(versions)} version(s)")
                 else:
@@ -150,6 +149,9 @@ def diff(
     doc: str = typer.Argument(..., help="Document title"),
     from_version: int = typer.Option(..., "--from", help="From version number"),
     to_version: int = typer.Option(..., "--to", help="To version number"),
+    verbose: bool = typer.Option(
+        False, "--verbose", "-v", help="Show nli_ab/nli_ba/nli_score/similarity/summary"
+    ),
 ) -> None:
     """Compare two document versions."""
     console.print(f"[bold]Document:[/bold] {doc}")
@@ -177,7 +179,7 @@ def diff(
                     to_version=to_version,
                     db=session,
                 )
-                display_diff_response(response)
+                display_diff_response(response, verbose=verbose)
             except Exception as e:
                 console.print(f"[red]✗[/red] Diff failed: {e}")
                 raise typer.Exit(1)
@@ -331,7 +333,7 @@ def display_search_response(response: Any) -> None:
     console.print(table)
 
 
-def display_diff_response(response: Any) -> None:
+def display_diff_response(response: Any, verbose: bool = False) -> None:
     """Display diff response in a nice format."""
     console.print(
         f"\n[bold]Diff: v{response.version_a.version_no} → v{response.version_b.version_no}[/bold]"
@@ -356,6 +358,22 @@ def display_diff_response(response: Any) -> None:
         )
 
     console.print(table)
+    if verbose:
+        _show_verbose(response)
+
+
+def _show_verbose(response: Any) -> None:
+    console.print("\n[bold]Sinais (nli_ab, nli_ba, nli_score, similarity, summary):[/bold]")
+    for change in response.changes:
+        sim = change.similarity
+        sc = change.nli_score
+        console.print(
+            f"  • [cyan]{change.section_b or change.section_a}[/cyan] {change.change_type} "
+            f"nli_ab={change.nli_ab} nli_ba={change.nli_ba} "
+            f"nli_score={sc if sc is not None else '—'} similarity={sim if sim is not None else '—'} "
+            f"nli_available={change.nli_available} nli_status={change.nli_status} alignment={change.alignment_mode}"
+        )
+        console.print(f"    summary={change.summary or 'None'}")
 
 
 def display_contradictions(response: Any) -> None:

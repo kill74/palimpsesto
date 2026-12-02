@@ -140,7 +140,12 @@ migrate-revision: ## Create new migration
 # Fase 2 diff evaluation
 eval-diff: ## Run semantic diff evaluation
 	@echo "$(YELLOW)Running diff evaluation...$(NC)"
-	python benchmark/eval_diff.py
+	python benchmark/eval_diff.py benchmark/data/diff_gold.yaml
+
+
+eval-nli: ## Benchmark NLI backends (transformers vs Ollama)
+	@echo "$(YELLOW)Running NLI backend benchmark...$(NC)"
+	PALIMPSESTO_LLM_MODEL=qwen2.5:0.5b python benchmark/eval_nli_backends.py
 	@echo "$(GREEN)Diff evaluation complete$(NC)"
 
 # Seed

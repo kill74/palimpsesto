@@ -26,6 +26,11 @@ from palimpsesto.llm.client import LLMError, OllamaClient
 logger = logging.getLogger(__name__)
 
 NLILabel = Literal["entailment", "contradiction", "neutral"]
+NLIStatus = Literal["ok", "unavailable"]
+
+# Explicit state when a backend cannot answer. NEVER silently neutral.
+UNAVAILABLE: NLIStatus = "unavailable"
+OK: NLIStatus = "ok"
 
 # Conservative default when we cannot determine a label.
 DEFAULT_FALLBACK_LABEL: NLILabel = "neutral"
@@ -113,10 +118,15 @@ def aggregate_labels(results: list[NLIResult]) -> NLIResult:
     - any CONTRADICTION -> contradiction
     - else if at least one and all ENTAILMENT -> entailment
     - else -> neutral
+    - if results is empty OR any chunk is `unavailable` -> `unavailable`
+      (we cannot confidently aggregate; fail visible).
     Confidence = max score seen for the winning label.
     """
     if not results:
-        return NLIResult(label=DEFAULT_FALLBACK_LABEL, score=0.0)
+        return NLIResult(label=DEFAULT_FALLBACK_LABEL, score=0.0, nli_status=UNAVAILABLE)
+
+    if any(r.nli_status == UNAVAILABLE for r in results):
+        return NLIResult(label=DEFAULT_FALLBACK_LABEL, score=0.0, nli_status=UNAVAILABLE)
 
     contradictions = [r for r in results if r.label == "contradiction"]
     if contradictions:
@@ -146,11 +156,17 @@ class NLIError(Exception):
 
 @dataclass(frozen=True)
 class NLIResult:
-    """Result of a single NLI classification."""
+    """Result of a single NLI classification.
+
+    `nli_status` is `unavailable` when the backend could not answer. In
+    that case `label` MUST NOT be treated as a real `neutral`; callers
+    fail visibly (conservative classification / explicit error).
+    """
 
     label: NLILabel
     score: float
     raw_label: str | None = None
+    nli_status: NLIStatus = "ok"
 
     def __post_init__(self) -> None:
         if not 0.0 <= self.score <= 1.0:
@@ -255,11 +271,11 @@ class OllamaNLIClassifier:
             )
             return _parse_nli_json(resp.text)
         except LLMError as e:
-            logger.warning("NLI backend unavailable, defaulting to neutral: %s", e)
-            return NLIResult(label=DEFAULT_FALLBACK_LABEL, score=0.0)
-        except Exception as e:  # noqa: BLE001 - never crash classification
-            logger.warning("NLI classification error, defaulting to neutral: %s", e)
-            return NLIResult(label=DEFAULT_FALLBACK_LABEL, score=0.0)
+            logger.warning("NLI backend unavailable (not neutral): %s", e)
+            return NLIResult(label=DEFAULT_FALLBACK_LABEL, score=0.0, nli_status=UNAVAILABLE)
+        except Exception as e:  # noqa: BLE001 - never crash, but fail VISIBLE
+            logger.warning("NLI classification error (not neutral): %s", e)
+            return NLIResult(label=DEFAULT_FALLBACK_LABEL, score=0.0, nli_status=UNAVAILABLE)
 
 
 def _parse_nli_json(text: str) -> NLIResult:
@@ -275,11 +291,16 @@ def _parse_nli_json(text: str) -> NLIResult:
     try:
         data = json.loads(candidate)
     except (json.JSONDecodeError, ValueError):
-        # Fall back: scan for a known label word.
-        label = normalize_label(candidate)
-        return NLIResult(label=label, score=1.0 if label != "neutral" else 0.0, raw_label=text[:64])
+        # Can't parse -> backend unreliable -> UNAVAILABLE (not silent neutral).
+        return NLIResult(
+            label=DEFAULT_FALLBACK_LABEL, score=0.0, raw_label=text[:64], nli_status=UNAVAILABLE
+        )
 
     raw_label = data.get("label") or data.get("prediction") or data.get("class")
+    if raw_label is None:
+        return NLIResult(
+            label=DEFAULT_FALLBACK_LABEL, score=0.0, raw_label=None, nli_status=UNAVAILABLE
+        )
     score = data.get("score", data.get("confidence", 0.5))
     try:
         score_f = float(score)
@@ -315,15 +336,25 @@ class FakeNLI:
 
 
 def build_nli_classifier(
-    backend: str = "ollama",
+    backend: str = "transformers",
     model: str | None = None,
     client: OllamaClient | None = None,
 ) -> NLIClassifier:
-    """Factory for a configurable NLIClassifier (models not hard-coded)."""
+    """Factory for a configurable NLIClassifier (models not hard-coded).
+
+    backend:
+      - "transformers": dedicated multilingual XNLI (CPU; optional `[nli]` extra).
+      - "ollama": configured Ollama LLM.
+      - "fake": deterministic tests.
+    """
     if backend == "fake":
         return FakeNLI()
-    # Default: Ollama-backed; `model` selects the NLI model if available.
-    return OllamaNLIClassifier(client=client, model=model)
+    if backend == "ollama":
+        return OllamaNLIClassifier(client=client, model=model)
+    # default: transformers mDeBERTa-v3 xnli multilingual
+    from palimpsesto.llm.nli_transformers import DEFAULT_NLI_MODEL, TransformersNLIClassifier
+
+    return TransformersNLIClassifier(model=model or DEFAULT_NLI_MODEL)
 
 
 __all__ = [
@@ -331,7 +362,10 @@ __all__ = [
     "DEFAULT_MAX_INPUT_CHARS",
     "FakeNLI",
     "NLIClassifier",
+    "NLIStatus",
     "NLIError",
+    "OK",
+    "UNAVAILABLE",
     "NLILabel",
     "NLIResult",
     "OllamaNLIClassifier",

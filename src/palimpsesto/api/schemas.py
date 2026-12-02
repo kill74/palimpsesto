@@ -148,11 +148,24 @@ class ChangeResponse(BaseModel):
     """Schema for change in diff response."""
 
     change_type: str
-    section_a: str | None
-    section_b: str | None
-    text_a: str | None
-    text_b: str | None
-    description: str
+    section_a: str | None = None
+    section_b: str | None = None
+    text_a: str | None = None
+    text_b: str | None = None
+    description: str = ""
+    similarity: float | None = None
+    nli_ab: str | None = None
+    nli_ba: str | None = None
+    summary: str | None = None
+    excerpt_before: str | None = None
+    excerpt_after: str | None = None
+    nli_score: float | None = None
+    nli_score_ab: float | None = None
+    nli_score_ba: float | None = None
+    nli_available: bool = True
+    nli_status: str = "ok"
+    alignment_mode: str = "semantic"
+    is_metadata: bool = False
 
 
 class DiffResponse(BaseModel):
@@ -162,6 +175,7 @@ class DiffResponse(BaseModel):
     version_b: VersionResponse
     changes: list[ChangeResponse]
     summary: str
+    alignment_mode: str = "semantic"
 
 
 # Contradiction schemas

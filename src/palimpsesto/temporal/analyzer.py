@@ -42,6 +42,13 @@ class Change:
     summary: str | None = None
     excerpt_before: str | None = None
     excerpt_after: str | None = None
+    nli_score: float | None = None
+    nli_score_ab: float | None = None
+    nli_score_ba: float | None = None
+    nli_available: bool = True
+    nli_status: str = "ok"
+    alignment_mode: str = "semantic"
+    is_metadata: bool = False
 
 
 class TemporalError(Exception):
@@ -60,9 +67,10 @@ class TemporalAnalyzer:
     def nli(self) -> object:
         """Lazily build a shared NLIClassifier."""
         if self._nli is None:
+            from palimpsesto.config import settings
             from palimpsesto.llm.nli import build_nli_classifier
 
-            self._nli = build_nli_classifier()
+            self._nli = build_nli_classifier(backend=settings.nli_backend)
         return self._nli
 
     async def diff_versions(
@@ -195,14 +203,22 @@ class TemporalAnalyzer:
     async def _diff_sections(self, chunks_a: list[Chunk], chunks_b: list[Chunk]) -> list[Change]:
         """Fase 2 semantic diff: reconstruct sections, align, classify, summarize."""
         from palimpsesto.llm.nli import NLIClassifier
-        from palimpsesto.temporal.align import align_sections, extract_sections
+        from palimpsesto.temporal.align import align_sections, content_sections, extract_sections
         from palimpsesto.temporal.classify import ChangeType, classify_change
         from palimpsesto.temporal.summarize import summarize_change
 
         sections_a = extract_sections(chunks_a)
         sections_b = extract_sections(chunks_b)
 
-        matches = align_sections(sections_a, sections_b)
+        # Metadata sections (title/version) are NOT aligned or counted.
+        align_a = content_sections(sections_a)
+        align_b = content_sections(sections_b)
+
+        # alignment_mode: semantic if any embeddings to score, else positional.
+        has_embeddings = any(s.embedding for s in align_a) or any(s.embedding for s in align_b)
+        alignment_mode = "semantic" if has_embeddings else "positional"
+
+        matches = align_sections(align_a, align_b)
 
         nli = self.nli
         assert isinstance(nli, NLIClassifier) or hasattr(nli, "predict"), (
@@ -225,10 +241,16 @@ class TemporalAnalyzer:
                 text_a=old_text,
                 text_b=new_text,
                 similarity=match.similarity,
-                nli_ab=classification.nli_ab,
-                nli_ba=classification.nli_ba,
                 excerpt_before=old_text,
                 excerpt_after=new_text,
+                nli_ab=classification.nli_ab,
+                nli_ba=classification.nli_ba,
+                nli_score_ab=classification.nli_ab_score,
+                nli_score_ba=classification.nli_ba_score,
+                nli_score=_max_score(classification.nli_ab_score, classification.nli_ba_score),
+                nli_available=classification.nli_available,
+                nli_status=classification.nli_status,
+                alignment_mode=alignment_mode,
                 description=_describe(classification.change_type, section_a, section_b),
             )
 
@@ -379,6 +401,7 @@ class TemporalAnalyzer:
         version_b: DocumentVersion,
     ) -> str:
         """Generate a human-readable summary of changes."""
+        changes = [c for c in changes if not c.is_metadata]
         if not changes:
             return f"No changes between v{version_a.version_no} and v{version_b.version_no}"
 
@@ -419,3 +442,8 @@ def _describe(change_type: object, section_a: str | None, section_b: str | None)
         "reformulada_mesmo_significado": f"Section '{section}' reformulated (same meaning)",
     }
     return labels.get(value, f"Section '{section}' {value}")
+
+
+def _max_score(a: float | None, b: float | None) -> float | None:
+    vals = [v for v in (a, b) if v is not None]
+    return max(vals) if vals else None
