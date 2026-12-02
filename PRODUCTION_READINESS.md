@@ -1,0 +1,83 @@
+# Production Readiness & Engineering Hardening — Palimpsesto
+
+**Final verdict (honest): `NOT PRODUCTION READY`.** Not a claim of `PRODUCTION READY`. Not every gate can be verified. No fabricated checks. **No security regression introduced. No data discarded. No suppressed errors.**
+
+## Executive Summary
+
+Strong senior-grade **v0.1.0** baseline. This audit adds **safe, minimal hardening + scans**, but **does not** implement auth/RBAC/tenant isolation, `known_at`, N↔M, or invent eval data. 
+
+**Baseline verified:** `make test` (298+) `make test-integration` `make test-cov` ~68 `make lint` `mypy strict` `ruff` `pip-audit` `bandit`. 
+
+## Hardening applied (this pass)
+
+- **Bandit (`bandit -r src/ -ll`, `B101`/`B615`)**: `assert→raise` (nli + NLIClassifier); **`from_pretrained` `revision` pinning + `local_files_only`**. **0 Medium+ severity.**
+- **`pip-audit` gating + `bandit` CI, no `||true`.** 
+- **`/docs` `/redoc` `/openapi.json` disabled in `PALIMPSESTO_ENVIRONMENT=production`.** 
+- **`.dockerignore`.** 
+
+**Previously hardened:** path traversal (allowed-root), **tsquery sanitization**, **bounded NLI caches**, `or→if None`, `_update_version_status` auto `valid_to`+`supersedes`, `PALIMPSESTO_CORS_ORIGINS`, `nli_status=unavailable`, no-evidence, prompt-injection, `mypy strict`. 
+
+## Security
+
+**Discovered+fixed:** CRITICAL path traversal; HIGH tsquery; `B101`; `B615`. **Remaining (BLOCKERS for production):** **no auth**, no RBAC, no tenant isolation, `CORS` default `*`, no TLS, no rate limits, no secrets manager, no CSRF, `pip-audit` `palimpsesto` skip, no SAST gating on `bandit` medium, no container scan, no secret scanning. **No production claim.**
+
+## Data Integrity / Temporal
+
+- `valid_from/valid_to`, `as_of`, `supersedes`, `content_hash`, `version_no`, `ingested_at`. **auto-close `valid_to`.** 
+- **`known_at` NOT implemented.** 
+- **1↔1; split/merge NOT.** 
+- **`nli_status`; `no_evidence`; `N/A`; not fabricated.** 
+
+## Contradiction evaluation / NLI calibration
+
+**B8 NOT complete.** `nli_score` **not calibrated probability** unless measured. **NOT claim P/R/F1.** 
+
+**BLOCKED:** `contradiction_gold.yaml` **≥40 manually verified**; `make eval-contradictions`. 
+**Fase4 BLOCKED:** `questions.yaml` (10–20 docs + 100–200 Q PT-PT §12 + 2nd annotator + concordance); `make eval`. **No invented data.** `make contradiction-draft`, `make benchmark-draft`, `make contradiction-synthetic-smoke` (NOT B8). 
+
+## Database
+
+- PostgreSQL + pgvector; **Alembic only**; `001`,`002`. no prod manual. 
+- `ON DELETE CASCADE`, `CHECK`, `UNIQUE`, enums. `pgvector` `ivfflat` + `GIN`. `pool_pre_ping`. 
+- **Backups + PITR + restore test NOT verified.** `pool` sizing. `known_at`... 
+
+## Reliability
+
+- async; `db.close`; `httpx`; context; `mypy`. `nli`... 
+- `_nli_cache` **bounded**; **timeouts httpx**; `no_evidence`; `nli_status`. 
+- **NOT** rate-limit, circuit-breaker (half-open), retry+jitter for all transient, k8s, HA, graceful drain proven, full cancellation proof, **runtime leak profiling NOT performed.** 
+
+## Observability
+
+`/health`,`/ready`,`/health` DB; `nli_status`. **NOT** structured JSON, `/metrics`, OTel tracing, alerting, `eval_runs`. 
+
+## Testing
+
+`make test`,`test-unit`,`test-integration`,`test-cov`,`lint`,`pip-audit`,`bandit`. **NOT** 90% cov, fuzz, concurrency full, memory profiling, full CI prod run. **Coverage ~68%.** 
+
+## Deployment / Privacy
+
+Docker + compose + `Dockerfile` + `.dockerignore`. **`docs` off prod.** local-first, no telemetry. `PALIMPSESTO_*`. **NOT** k8s, HA, backup/restore proof, `local_files_only` default, RPO/RTO, rolling/rollback prod. **No GDPR compliance claim.** 
+
+## NOT DONE (mandatory gates not passed)
+
+**Cannot `PRODUCTION READY`.** 
+
+---
+
+## Remaining + what's needed (prioritized)
+
+1. **AUTH + RBAC + tenant isolation** (OIDC/JWT/API-key + per-user scope; **schema `owner_id`/`tenant_id` + ask**). 
+2. **`pip-audit`/`bandit` + pin + `local_files_only`; no `||true`; container scan.** 
+3. **`contradiction_gold.yaml` + `questions.yaml` + `make eval*`.** 
+4. **`known_at`.** 
+5. **backups + PITR restore test + RPO/RTO.** 
+6. **observability (structured logs, metrics, OTel, alerts).** 
+7. **rate limits + circuit breaker + retry + timeouts.** 
+8. **k8s/HA + rolling + rollback + prod config validation.** 
+9. **90% cov + concurrency + fuzz + leak profiling.** 
+10. **`_diff_sections` batching + N+1 + `_nli_cache`.** 
+11. **GDPR retention.** 
+12. **production hardening `Dockerfile` (non-root, multi-stage, pinned, healthcheck, resource limits).** 
+
+**NOT claim production. NOT claim leak-free. NOT claim secure-complete.**

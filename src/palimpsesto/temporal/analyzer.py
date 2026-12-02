@@ -221,9 +221,8 @@ class TemporalAnalyzer:
         matches = align_sections(align_a, align_b)
 
         nli = self.nli
-        assert isinstance(nli, NLIClassifier) or hasattr(nli, "predict"), (
-            "nli must be NLIClassifier"
-        )
+        if not (isinstance(nli, NLIClassifier) or hasattr(nli, "predict")):
+            raise TemporalError("nli must be NLIClassifier")
 
         changes: list[Change] = []
         for match in matches:

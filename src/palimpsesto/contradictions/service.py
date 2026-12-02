@@ -30,6 +30,10 @@ from palimpsesto.llm.nli import UNAVAILABLE, NLIClassifier
 logger = logging.getLogger(__name__)
 
 
+class NLIUnavailableError(Exception):
+    """NLI backend not available."""
+
+
 def _h(text: str) -> str:
     return hashlib.sha256(text.strip().encode("utf-8")).hexdigest()
 
@@ -134,7 +138,8 @@ class ContradictionService:
 
         batch_results: list[Any] = []
         if needs_nli and nli_pairs_to_eval:
-            assert self.nli is not None
+            if self.nli is None:  # narrowed by `needs_nli` check above; explicit for -O
+                raise NLIUnavailableError("NLI classifier unavailable")
             batch_results = await self.nli.predict_batch(nli_pairs_to_eval)
             result.n_pairs_evaluated += len(nli_pairs_to_eval)
             # check NLI availability

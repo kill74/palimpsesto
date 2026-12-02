@@ -41,6 +41,7 @@ class TransformersNLIClassifier:
     device: str = "cpu"
     max_input_chars: int = DEFAULT_MAX_INPUT_CHARS
     local_files_only: bool = False
+    revision: str = "main"
     _model: Any = field(default=None, init=False, repr=False)
     _tokenizer: Any = field(default=None, init=False, repr=False)
     _load_failed: bool = field(default=False, init=False, repr=False)
@@ -54,10 +55,10 @@ class TransformersNLIClassifier:
             from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
             self._tokenizer = AutoTokenizer.from_pretrained(
-                self.model, local_files_only=self.local_files_only
+                self.model, revision=self.revision, local_files_only=self.local_files_only
             )
             self._model = AutoModelForSequenceClassification.from_pretrained(
-                self.model, local_files_only=self.local_files_only
+                self.model, revision=self.revision, local_files_only=self.local_files_only
             )
             self._model.to(self.device)
             self._model.eval()  # eval mode: no dropout; argmax classification

@@ -38,11 +38,17 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
 
 
 # Create FastAPI app
+_is_production = settings.environment.lower() == "production"
+
 app = FastAPI(
     title="Palimpsesto",
     description="Base de conhecimento com memória temporal para documentos versionados",
     version="0.1.0",
     lifespan=lifespan,
+    # Disable interactive docs/openapi in production
+    docs_url=None if _is_production else "/docs",
+    redoc_url=None if _is_production else "/redoc",
+    openapi_url=None if _is_production else "/openapi.json",
 )
 
 # Add CORS middleware

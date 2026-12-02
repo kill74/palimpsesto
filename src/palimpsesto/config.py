@@ -91,6 +91,8 @@ class Settings(BaseSettings):
         description="CORS allowed origins; restrict in production",
     )
 
+    environment: str = Field(default="development", description="development | production")
+
     # Logging
     log_level: str = Field(
         default="INFO",

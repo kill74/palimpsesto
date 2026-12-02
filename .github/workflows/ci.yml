@@ -34,10 +34,15 @@ jobs:
       run: |
         mypy src/palimpsesto/
 
+    - name: Security scan (bandit)
+      run: |
+        pip install bandit
+        bandit -r src/ -ll
+
     - name: Dependency audit (pip-audit)
       run: |
         pip install pip-audit
-        pip-audit || true  # advisory; not gating
+        pip-audit --skip-editable
 
     - name: Run tests
       run: |
