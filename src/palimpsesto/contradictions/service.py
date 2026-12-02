@@ -19,7 +19,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from palimpsesto.contradictions.candidates import CandidatePair, find_candidates
 from palimpsesto.contradictions.detection import (
-    DEFAULT_CONTRADICTION_THRESHOLD,
     DEFAULT_DETECTION_MODE,
     ContradictionResult,
     DetectionMode,
@@ -77,7 +76,7 @@ class ContradictionService:
         self,
         as_of: date | None = None,
         mode: DetectionMode = DEFAULT_DETECTION_MODE,
-        threshold: float = DEFAULT_CONTRADICTION_THRESHOLD,
+        threshold: float | None = None,
         min_similarity: float = 0.4,
         max_pairs: int = 1000,
         persist: bool = True,
@@ -86,6 +85,10 @@ class ContradictionService:
         t0 = time.perf_counter()
         as_of = as_of or date.today()
         result = ScanResult(mode=mode)
+        if threshold is None:
+            from palimpsesto.config import settings
+
+            threshold = settings.contradiction_threshold
 
         cand = await find_candidates(
             self.session, as_of=as_of, min_similarity=min_similarity, max_pairs=max_pairs

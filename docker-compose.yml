@@ -51,13 +51,13 @@ services:
     ports:
       - "8000:8000"
     environment:
-      DATABASE_URL: postgresql+asyncpg://palimpsesto:palimpsesto_dev@db:5432/palimpsesto
-      OLLAMA_BASE_URL: http://ollama:11434
-      EMBEDDING_MODEL: bge-m3
-      LLM_MODEL: qwen2.5:14b
+      PALIMPSESTO_DATABASE_URL: postgresql+asyncpg://palimpsesto:palimpsesto_dev@db:5432/palimpsesto
+      PALIMPSESTO_OLLAMA_BASE_URL: http://ollama:11434
+      PALIMPSESTO_EMBEDDING_MODEL: bge-m3
+      PALIMPSESTO_LLM_MODEL: qwen2.5:0.5b
       NLI_MODEL: mDeBERTa-v3-base-xnli
-      DATA_DIR: /data
-      LOG_LEVEL: INFO
+      PALIMPSESTO_DATA_DIR: /data
+      PALIMPSESTO_LOG_LEVEL: INFO
     volumes:
       - ./data:/data
     depends_on:
