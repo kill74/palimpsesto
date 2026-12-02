@@ -169,7 +169,13 @@ class IngestionPipeline:
         return result.scalar_one_or_none()
 
     async def _update_version_status(self, version: DocumentVersion) -> None:
-        """Update version status based on validity dates."""
+        """Update version status based on validity dates + close previous version.
+
+        PALIMPSESTO §6: a version with later `valid_from` closes the previous
+        version's `valid_to` to that date (unless explicitly set) + sets
+        `supersedes_id`, and marks the previous version `substituida`.
+        Non-schema; does not override explicit values.
+        """
         today = date.today()
 
         if version.valid_from > today:
@@ -178,6 +184,32 @@ class IngestionPipeline:
             version.status = VersionStatus.SUBSTITUIDA
         else:
             version.status = VersionStatus.VIGENTE
+
+        await self._close_previous_version(version)
+
+    async def _close_previous_version(self, version: DocumentVersion) -> None:
+        """Close previous version `valid_to` + `supersedes_id` (unless explicit)."""
+        from sqlalchemy import select
+
+        try:
+            result = await self.session.execute(
+                select(DocumentVersion).where(
+                    DocumentVersion.document_id == version.document_id,
+                    DocumentVersion.id != version.id,
+                    DocumentVersion.valid_from < version.valid_from,
+                )
+            )
+            previous_versions = list(result.scalars().all())
+        except Exception:  # noqa: BLE001 - never break ingestion on close
+            return
+
+        for previous in previous_versions:
+            if previous.valid_to is not None:
+                continue  # explicitly indicated; don't override
+            previous.valid_to = version.valid_from
+            previous.status = VersionStatus.SUBSTITUIDA
+            if version.supersedes_id is None and previous.id is not None:
+                version.supersedes_id = previous.id
 
     async def ingest_folder(
         self,

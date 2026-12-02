@@ -71,6 +71,7 @@ class ContradictionService:
         self.session = session
         self.nli = nli
         self._nli_cache: dict[tuple[str, str, str], ContradictionResult] = {}
+        self._cache_maxsize = 4096
 
     async def scan(
         self,
@@ -216,6 +217,8 @@ class ContradictionService:
                         signals=signals,
                     )
                 cache.store[key] = res
+                if len(self._nli_cache) >= self._cache_maxsize:
+                    self._nli_cache.pop(next(iter(self._nli_cache)))
                 self._nli_cache[key] = res
 
             result.results.append(res)

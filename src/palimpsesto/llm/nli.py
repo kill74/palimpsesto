@@ -37,6 +37,8 @@ DEFAULT_FALLBACK_LABEL: NLILabel = "neutral"
 
 # Default max input size (chars) per side before splitting into sentences.
 DEFAULT_MAX_INPUT_CHARS = 1000
+# Bounded cache size (prevent unbounded memory growth).
+_CACHE_MAXSIZE = 4096
 
 # Map raw backend labels (EN + PT-PT + variants) to canonical labels.
 _LABEL_ALIASES: dict[str, NLILabel] = {
@@ -214,7 +216,7 @@ class OllamaNLIClassifier:
         enable_cache: bool = True,
     ) -> None:
         self._client = client or OllamaClient()
-        self.model = model or self._client.model
+        self.model = model if model is not None else self._client.model
         self.max_input_chars = max_input_chars
         self.enable_cache = enable_cache
         self._cache: dict[tuple[str, str, str], NLIResult] = {}
@@ -229,6 +231,8 @@ class OllamaNLIClassifier:
         aggregated = aggregate_labels(results)
 
         if self.enable_cache:
+            if len(self._cache) >= _CACHE_MAXSIZE:
+                self._cache.pop(next(iter(self._cache)))  # simple FIFO evict
             self._cache[cache_key] = aggregated
         return aggregated
 
