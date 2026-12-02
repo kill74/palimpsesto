@@ -10,7 +10,6 @@ from palimpsesto.config import settings
 from palimpsesto.llm.nli import FakeNLI
 from palimpsesto.temporal.analyzer import TemporalAnalyzer
 
-pytestmark = pytest.mark.integration
 
 
 @pytest_asyncio.fixture

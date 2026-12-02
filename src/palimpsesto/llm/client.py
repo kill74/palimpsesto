@@ -42,9 +42,9 @@ class OllamaClient:
         max_tokens: int | None = None,
     ) -> None:
         self.base_url = base_url or settings.ollama_base_url
-        self.model = model or settings.llm_model
-        self.temperature = temperature or settings.llm_temperature
-        self.max_tokens = max_tokens or settings.llm_max_tokens
+        self.model = model if model is not None else settings.llm_model
+        self.temperature = temperature if temperature is not None else settings.llm_temperature
+        self.max_tokens = max_tokens if max_tokens is not None else settings.llm_max_tokens
 
     async def generate(
         self,
@@ -71,9 +71,9 @@ class OllamaClient:
         Raises:
             LLMError: If generation fails.
         """
-        model = model or self.model
-        temperature = temperature or self.temperature
-        max_tokens = max_tokens or self.max_tokens
+        model = model if model is not None else self.model
+        temperature = temperature if temperature is not None else self.temperature
+        max_tokens = max_tokens if max_tokens is not None else self.max_tokens
 
         # Build the full prompt
         full_prompt = prompt

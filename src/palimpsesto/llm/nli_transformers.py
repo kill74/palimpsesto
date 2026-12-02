@@ -60,7 +60,13 @@ class TransformersNLIClassifier:
                 self.model, local_files_only=self.local_files_only
             )
             self._model.to(self.device)
-            self._model.eval()
+            self._model.eval()  # eval mode: no dropout; argmax classification
+            try:
+                import torch as _torch  # type: ignore[import-untyped]
+
+                _torch.manual_seed(0)  # fixed seed; inference is deterministic
+            except Exception:  # noqa: BLE001
+                pass
             self._available = True
         except Exception as e:  # noqa: BLE001 - missing extra / no model / no net
             logger.warning("Transformers NLI unavailable (%s): %s", self.model, e)
