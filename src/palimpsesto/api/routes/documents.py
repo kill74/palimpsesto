@@ -107,8 +107,17 @@ async def create_version(
         )
 
     # Ingest the file
-    file_path = Path(version.file_path)
-    if not file_path.exists():
+    # Path traversal protection: resolve + require file under an allowed root.
+    from palimpsesto.config import settings as _settings
+
+    file_path = Path(version.file_path).resolve()
+    allowed_root = Path(_settings.data_dir).resolve()
+    if not _is_within_root(file_path, allowed_root):
+        raise HTTPException(
+            status_code=400,
+            detail="file_path must be within the configured ingest data directory",
+        )
+    if not file_path.exists() or not file_path.is_file():
         raise HTTPException(
             status_code=400,
             detail=f"File not found: {version.file_path}",
@@ -178,3 +187,12 @@ async def delete_document(
 
     await db.delete(document)
     await db.flush()
+
+
+def _is_within_root(file_path: Path, root: Path) -> bool:
+    """True if file_path is `root` itself or inside it (no `..` escape)."""
+    try:
+        file_path.relative_to(root)
+    except ValueError:
+        return False
+    return True

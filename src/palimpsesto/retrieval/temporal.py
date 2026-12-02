@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, cast
@@ -11,6 +12,8 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from palimpsesto.config import settings
+
+_TSQUERY_SAFE_RE = re.compile(r"[^\w\-]", re.UNICODE)
 
 logger = logging.getLogger(__name__)
 
@@ -391,7 +394,12 @@ class TemporalRetriever:
         if not filtered_words:
             filtered_words = words  # Fall back to all words if everything was filtered
 
-        return " | ".join(filtered_words)
+        # Sanitize: strip tsquery operators/metachars to prevent tsquery injection / malformed query.
+        safe = [_TSQUERY_SAFE_RE.sub("", w) for w in filtered_words]
+        safe = [w for w in safe if w]
+        if not safe:
+            safe = ["placeholder_no_match"]  # never produce empty/invalid tsquery
+        return " | ".join(safe)
 
     async def _enrich_results(
         self,

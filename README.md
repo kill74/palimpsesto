@@ -309,7 +309,8 @@ erDiagram
 ### Security
 
 - **Local-first privacy:** local models, no telemetry, no calls beyond configured services. 
-- **Prompt-injection resistance:** documents delimited as data, never instructions; LLM no tools; cannot override NLI status/grounding. 
+- **Prompt-injection resistance:** documents delimited as data, never instructions; LLM no tools; cannot override NLI status/grounding. **tsquery sanitization.** 
+- **Path traversal protection:** `POST /documents/{id}/versions` `file_path` resolved + must be within ingest data directory. 
 - **Numeric grounding:** generated summary numbers checked against source excerpts. 
 - **Secrets:** `.env`/keys not committed; `PALIMPSESTO_*`; secure DB creds; `.gitignore`. 
 - **DB safety:** Alembic; `002` additive; `valid_to>valid_from`. 
