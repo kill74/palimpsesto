@@ -1,0 +1,429 @@
+"""Temporal retrieval engine with hybrid search (BM25 + vectors)."""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass, field
+from datetime import date
+from typing import Any, cast
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from palimpsesto.config import settings
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass
+class SearchResult:
+    """Result from retrieval search."""
+
+    chunk_id: int
+    document_id: int
+    document_title: str
+    version_id: int
+    version_no: int
+    valid_from: date
+    valid_to: date | None
+    section: str | None
+    position: int
+    page: int | None
+    text: str
+    score: float
+    metadata: dict[str, Any] = field(default_factory=dict)
+
+
+class RetrievalError(Exception):
+    """Error during retrieval."""
+
+
+class TemporalRetriever:
+    """Retrieval engine with temporal filtering and hybrid search."""
+
+    def __init__(
+        self,
+        session: AsyncSession,
+        embedding_dim: int | None = None,
+        top_k: int | None = None,
+        min_score: float | None = None,
+        hybrid_alpha: float | None = None,
+    ) -> None:
+        self.session = session
+        self.embedding_dim = embedding_dim or settings.embedding_dim
+        self.top_k = top_k or settings.retrieval_top_k
+        self.min_score = min_score or settings.retrieval_min_score
+        self.hybrid_alpha = hybrid_alpha or settings.hybrid_alpha
+
+    async def search(
+        self,
+        query: str,
+        as_of: date | None = None,
+        top_k: int | None = None,
+        min_score: float | None = None,
+        hybrid_alpha: float | None = None,
+    ) -> list[SearchResult]:
+        """Search for relevant chunks.
+
+        Args:
+            query: Search query.
+            as_of: Date for temporal filtering (if None, uses current date).
+            top_k: Number of results to return.
+            min_score: Minimum similarity score.
+            hybrid_alpha: Weight for hybrid search (0=BM25, 1=vector).
+
+        Returns:
+            List of search results.
+        """
+        top_k = top_k if top_k is not None else self.top_k
+        min_score = min_score if min_score is not None else self.min_score
+        hybrid_alpha = hybrid_alpha if hybrid_alpha is not None else self.hybrid_alpha
+        as_of = as_of or date.today()
+
+        try:
+            # Get valid versions at as_of date
+            valid_versions = await self._get_valid_versions(as_of)
+            if not valid_versions:
+                logger.info(f"No valid versions at {as_of}")
+                return []
+
+            version_ids = [v[0] for v in valid_versions]  # Extract version IDs
+
+            # Perform hybrid search
+            if hybrid_alpha == 0:
+                # Pure BM25 search
+                results = await self._bm25_search(query, version_ids, top_k, min_score)
+            elif hybrid_alpha == 1:
+                # Pure vector search
+                results = await self._vector_search(query, version_ids, top_k, min_score)
+            else:
+                # Hybrid search
+                results = await self._hybrid_search(
+                    query, version_ids, top_k, min_score, hybrid_alpha
+                )
+
+            # Enrich results with document information
+            return await self._enrich_results(results, valid_versions)
+
+        except Exception as e:
+            logger.exception("Search failed")
+            raise RetrievalError(f"Search failed: {e}") from e
+
+    async def _get_valid_versions(self, as_of: date) -> list[tuple[Any, ...]]:
+        """Get all document versions valid at the given date."""
+        query = text("""
+            SELECT
+                dv.id,
+                dv.document_id,
+                dv.version_no,
+                dv.valid_from,
+                dv.valid_to,
+                dv.status,
+                d.title
+            FROM document_versions dv
+            JOIN documents d ON d.id = dv.document_id
+            WHERE dv.valid_from <= :as_of
+              AND (dv.valid_to IS NULL OR :as_of < dv.valid_to)
+              AND dv.status != 'revogada'
+            ORDER BY dv.document_id, dv.version_no
+        """)
+        result = await self.session.execute(query, {"as_of": as_of})
+        return [tuple(r) for r in result.fetchall()]
+
+    async def _bm25_search(
+        self,
+        query: str,
+        version_ids: list[int],
+        top_k: int,
+        min_score: float,
+    ) -> list[dict[str, Any]]:
+        """Perform BM25 (full-text) search."""
+        if not version_ids:
+            return []
+
+        # Build version IDs clause
+        version_clause = ", ".join([str(vid) for vid in version_ids])
+
+        # Convert query to tsquery
+        tsquery = self._build_tsquery(query)
+
+        query_sql = text(f"""
+            SELECT
+                c.id,
+                c.version_id,
+                c.section,
+                c.position,
+                c.page,
+                c.text,
+                ts_rank(c.tsv, to_tsquery('portuguese', :tsquery)) AS rank
+            FROM chunks c
+            WHERE c.version_id IN ({version_clause})
+              AND c.tsv @@ to_tsquery('portuguese', :tsquery)
+            ORDER BY rank DESC
+            LIMIT :limit
+        """)
+
+        result = await self.session.execute(query_sql, {"tsquery": tsquery, "limit": top_k})
+        rows = result.fetchall()
+
+        # Filter by minimum score
+        results = []
+        for row in rows:
+            score = row[6]  # rank is the 7th column (0-indexed: 6)
+            if score >= min_score:
+                results.append(
+                    {
+                        "chunk_id": row[0],
+                        "version_id": row[1],
+                        "section": row[2],
+                        "position": row[3],
+                        "page": row[4],
+                        "text": row[5],
+                        "score": float(score),
+                        "type": "bm25",
+                    }
+                )
+
+        return results
+
+    async def _vector_search(
+        self,
+        query: str,
+        version_ids: list[int],
+        top_k: int,
+        min_score: float,
+    ) -> list[dict[str, Any]]:
+        """Perform vector (cosine similarity) search."""
+        if not version_ids:
+            return []
+
+        # Get query embedding from Ollama
+        query_embedding = await self._get_embedding(query)
+        if not query_embedding:
+            return []
+
+        # Build version IDs clause
+        version_clause = ", ".join([str(vid) for vid in version_ids])
+
+        query_sql = text(f"""
+            SELECT
+                c.id,
+                c.version_id,
+                c.section,
+                c.position,
+                c.page,
+                c.text,
+                1 - (c.embedding <=> :query_embedding::vector) AS similarity
+            FROM chunks c
+            WHERE c.version_id IN ({version_clause})
+              AND c.embedding IS NOT NULL
+            ORDER BY c.embedding <=> :query_embedding::vector
+            LIMIT :limit
+        """)
+
+        result = await self.session.execute(
+            query_sql,
+            {
+                "query_embedding": str(query_embedding),
+                "limit": top_k,
+            },
+        )
+        rows = result.fetchall()
+
+        # Filter by minimum score
+        results = []
+        for row in rows:
+            score = float(row[6])  # similarity is the 7th column
+            if score >= min_score:
+                results.append(
+                    {
+                        "chunk_id": row[0],
+                        "version_id": row[1],
+                        "section": row[2],
+                        "position": row[3],
+                        "page": row[4],
+                        "text": row[5],
+                        "score": score,
+                        "type": "vector",
+                    }
+                )
+
+        return results
+
+    async def _hybrid_search(
+        self,
+        query: str,
+        version_ids: list[int],
+        top_k: int,
+        min_score: float,
+        alpha: float,
+    ) -> list[dict[str, Any]]:
+        """Perform hybrid search combining BM25 and vector search."""
+        if not version_ids:
+            return []
+
+        # Get query embedding from Ollama
+        query_embedding = await self._get_embedding(query)
+
+        # Build version IDs clause
+        version_clause = ", ".join([str(vid) for vid in version_ids])
+
+        # Convert query to tsquery
+        tsquery = self._build_tsquery(query)
+
+        if query_embedding:
+            # Hybrid search with both BM25 and vector
+            query_sql = text(f"""
+                SELECT
+                    c.id,
+                    c.version_id,
+                    c.section,
+                    c.position,
+                    c.page,
+                    c.text,
+                    (1 - (c.embedding <=> :query_embedding::vector)) * :alpha +
+                    ts_rank(c.tsv, to_tsquery('portuguese', :tsquery)) * (1 - :alpha) AS score
+                FROM chunks c
+                WHERE c.version_id IN ({version_clause})
+                  AND (c.tsv @@ to_tsquery('portuguese', :tsquery) OR c.embedding IS NOT NULL)
+                ORDER BY score DESC
+                LIMIT :limit
+            """)
+
+            result = await self.session.execute(
+                query_sql,
+                {
+                    "query_embedding": str(query_embedding),
+                    "tsquery": tsquery,
+                    "alpha": alpha,
+                    "limit": top_k,
+                },
+            )
+        else:
+            # Fall back to BM25 only
+            return await self._bm25_search(query, version_ids, top_k, min_score)
+
+        rows = result.fetchall()
+
+        # Filter by minimum score
+        results = []
+        for row in rows:
+            score = float(row[6])  # score is the 7th column
+            if score >= min_score:
+                results.append(
+                    {
+                        "chunk_id": row[0],
+                        "version_id": row[1],
+                        "section": row[2],
+                        "position": row[3],
+                        "page": row[4],
+                        "text": row[5],
+                        "score": score,
+                        "type": "hybrid",
+                    }
+                )
+
+        return results
+
+    async def _get_embedding(self, text_content: str) -> list[float] | None:
+        """Get embedding vector from Ollama."""
+        import httpx
+
+        try:
+            async with httpx.AsyncClient() as client:
+                response = await client.post(
+                    f"{settings.ollama_base_url}/api/embeddings",
+                    json={
+                        "model": settings.embedding_model,
+                        "prompt": text_content,
+                    },
+                    timeout=30.0,
+                )
+                response.raise_for_status()
+                data = response.json()
+                return cast("list[float] | None", data.get("embedding"))
+        except Exception as e:
+            logger.warning(f"Failed to get embedding: {e}")
+            return None
+
+    def _build_tsquery(self, query: str) -> str:
+        """Convert query text to tsquery format."""
+        # Simple approach: convert words to tsquery with OR
+        words = query.lower().split()
+        # Remove common stop words (PT-PT + EN)
+        stop_words = {
+            # Português
+            "de",
+            "da",
+            "do",
+            "das",
+            "dos",
+            "em",
+            "na",
+            "no",
+            "nas",
+            "nos",
+            "um",
+            "uma",
+            "uns",
+            "umas",
+            "o",
+            "a",
+            "os",
+            "as",
+            "e",
+            "é",
+            "que",
+            # English
+            "what",
+            "are",
+            "the",
+            "is",
+            "of",
+            "to",
+            "in",
+            "for",
+            "on",
+            "with",
+        }
+        filtered_words = [w for w in words if w not in stop_words]
+
+        if not filtered_words:
+            filtered_words = words  # Fall back to all words if everything was filtered
+
+        return " | ".join(filtered_words)
+
+    async def _enrich_results(
+        self,
+        results: list[dict[str, Any]],
+        valid_versions: list[tuple[Any, ...]],
+    ) -> list[SearchResult]:
+        """Enrich search results with document information."""
+        # Create a map of version_id to version info
+        version_map = {v[0]: v for v in valid_versions}
+
+        enriched = []
+        for result in results:
+            version_id = result["version_id"]
+            version_info = version_map.get(version_id)
+
+            if version_info:
+                enriched.append(
+                    SearchResult(
+                        chunk_id=result["chunk_id"],
+                        document_id=version_info[1],
+                        document_title=version_info[6],  # title is the 7th column
+                        version_id=version_id,
+                        version_no=version_info[2],
+                        valid_from=version_info[3],
+                        valid_to=version_info[4],
+                        section=result["section"],
+                        position=result["position"],
+                        page=result["page"],
+                        text=result["text"],
+                        score=result["score"],
+                        metadata={"search_type": result["type"]},
+                    )
+                )
+
+        return enriched

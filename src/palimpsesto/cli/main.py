@@ -1,0 +1,387 @@
+"""Main CLI entry point for Palimpsesto."""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import date
+from pathlib import Path
+from typing import Any
+
+import typer
+from rich.console import Console
+from rich.table import Table
+
+from palimpsesto.api.schemas import AskRequest
+from palimpsesto.db.session import db
+
+app = typer.Typer(
+    name="palimpsesto",
+    help="Base de conhecimento com memória temporal para documentos versionados",
+    add_completion=True,
+)
+
+console = Console()
+
+
+@app.command()
+def ingest(
+    path: Path = typer.Argument(..., help="Path to document file or folder"),
+    doc: str = typer.Option(..., "--doc", "-d", help="Document title"),
+    valid_from: date = typer.Option(
+        ..., "--valid-from", help="Date when version becomes valid (YYYY-MM-DD)"
+    ),
+    valid_to: date | None = typer.Option(
+        None, "--valid-to", help="Date when version stops being valid"
+    ),
+    source_uri: str | None = typer.Option(None, "--source-uri", help="Source URI"),
+    version_no: int | None = typer.Option(
+        None, "--version-no", help="Explicit version number (overrides auto)"
+    ),
+) -> None:
+    """Ingest a document or folder of documents."""
+    from palimpsesto.ingest.pipeline import IngestionError, IngestionPipeline
+
+    console.print(f"[bold]Ingesting:[/bold] {path}")
+    console.print(f"[bold]Document:[/bold] {doc}")
+    console.print(f"[bold]Valid from:[/bold] {valid_from}")
+    if valid_to:
+        console.print(f"[bold]Valid to:[/bold] {valid_to}")
+
+    async def run_ingest() -> None:
+        async with db.session() as session:
+            pipeline = IngestionPipeline(session)
+            try:
+                if path.is_dir():
+                    versions = await pipeline.ingest_folder(
+                        folder_path=path,
+                        title=doc,
+                        valid_from=valid_from,
+                        valid_to=valid_to,
+                        source_uri=source_uri,
+                        version_no=version_no,
+                    )
+                    console.print(f"[green]✓[/green] Ingested {len(versions)} version(s)")
+                else:
+                    version = await pipeline.ingest_document(
+                        file_path=path,
+                        title=doc,
+                        valid_from=valid_from,
+                        valid_to=valid_to,
+                        source_uri=source_uri,
+                        version_no=version_no,
+                    )
+                    console.print(f"[green]✓[/green] Ingested version {version.version_no}")
+            except IngestionError as e:
+                console.print(f"[red]✗[/red] Ingestion failed: {e}")
+                raise typer.Exit(1)
+
+    asyncio.run(run_ingest())
+
+
+@app.command()
+def ask(
+    question: str = typer.Argument(..., help="Question to ask"),
+    as_of: date | None = typer.Option(
+        None, "--as-of", help="Date for temporal filtering (YYYY-MM-DD)"
+    ),
+) -> None:
+    """Ask a question and get answer with sources."""
+
+    console.print(f"[bold]Question:[/bold] {question}")
+    if as_of:
+        console.print(f"[bold]As of:[/bold] {as_of}")
+
+    async def run_ask() -> None:
+        async with db.session() as session:
+            from palimpsesto.api.routes.ask import ask as ask_endpoint
+
+            request = AskRequest(
+                question=question,
+                as_of=as_of,
+                confidence_threshold=None,
+            )
+
+            try:
+                response = await ask_endpoint(request=request, db=session)
+                display_ask_response(response)
+            except Exception as e:
+                console.print(f"[red]✗[/red] Ask failed: {e}")
+                raise typer.Exit(1)
+
+    asyncio.run(run_ask())
+
+
+@app.command()
+def search(
+    query: str = typer.Argument(..., help="Search query"),
+    as_of: date | None = typer.Option(
+        None, "--as-of", help="Date for temporal filtering (YYYY-MM-DD)"
+    ),
+    top_k: int = typer.Option(10, "--top-k", "-k", help="Number of results"),
+    min_score: float = typer.Option(0.3, "--min-score", help="Minimum score"),
+) -> None:
+    """Search for relevant chunks."""
+    console.print(f"[bold]Query:[/bold] {query}")
+    if as_of:
+        console.print(f"[bold]As of:[/bold] {as_of}")
+
+    async def run_search() -> None:
+        async with db.session() as session:
+            from palimpsesto.api.routes.search import search as search_endpoint
+
+            try:
+                response = await search_endpoint(
+                    q=query,
+                    as_of=as_of,
+                    top_k=top_k,
+                    min_score=min_score,
+                    db=session,
+                )
+                display_search_response(response)
+            except Exception as e:
+                console.print(f"[red]✗[/red] Search failed: {e}")
+                raise typer.Exit(1)
+
+    asyncio.run(run_search())
+
+
+@app.command()
+def diff(
+    doc: str = typer.Argument(..., help="Document title"),
+    from_version: int = typer.Option(..., "--from", help="From version number"),
+    to_version: int = typer.Option(..., "--to", help="To version number"),
+) -> None:
+    """Compare two document versions."""
+    console.print(f"[bold]Document:[/bold] {doc}")
+    console.print(f"[bold]From:[/bold] v{from_version} → [bold]To:[/bold] v{to_version}")
+
+    async def run_diff() -> None:
+        async with db.session() as session:
+            from sqlalchemy import select
+
+            from palimpsesto.api.routes.diff import diff as diff_endpoint
+            from palimpsesto.db.models import Document
+
+            # Find document by title
+            result = await session.execute(select(Document).where(Document.title == doc))
+            document = result.scalar_one_or_none()
+
+            if not document:
+                console.print(f"[red]✗[/red] Document not found: {doc}")
+                raise typer.Exit(1)
+
+            try:
+                response = await diff_endpoint(
+                    doc=document.id,
+                    from_version=from_version,
+                    to_version=to_version,
+                    db=session,
+                )
+                display_diff_response(response)
+            except Exception as e:
+                console.print(f"[red]✗[/red] Diff failed: {e}")
+                raise typer.Exit(1)
+
+    asyncio.run(run_diff())
+
+
+@app.command()
+def contradictions(
+    action: str = typer.Argument(..., help="Action: list, confirm, reject"),
+    contradiction_id: int | None = typer.Option(None, "--id", help="Contradiction ID"),
+    status: str | None = typer.Option(None, "--status", help="Filter by status"),
+) -> None:
+    """Manage contradictions."""
+    from palimpsesto.api.schemas import ContradictionUpdate
+
+    async def run_contradictions() -> None:
+        async with db.session() as session:
+            from palimpsesto.api.routes.contradictions import (
+                list_contradictions,
+                update_contradiction,
+            )
+
+            if action == "list":
+                try:
+                    response = await list_contradictions(
+                        status=status,
+                        db=session,
+                    )
+                    display_contradictions(response)
+                except Exception as e:
+                    console.print(f"[red]✗[/red] List failed: {e}")
+                    raise typer.Exit(1)
+
+            elif action in ("confirm", "reject"):
+                if not contradiction_id:
+                    console.print("[red]✗[/red] --id required for confirm/reject")
+                    raise typer.Exit(1)
+
+                new_status = "confirmada" if action == "confirm" else "rejeitada"
+
+                try:
+                    await update_contradiction(
+                        contradiction_id=contradiction_id,
+                        update=ContradictionUpdate(status=new_status),
+                        db=session,
+                    )
+                    console.print(f"[green]✓[/green] Contradiction {contradiction_id} {new_status}")
+                except Exception as e:
+                    console.print(f"[red]✗[/red] Update failed: {e}")
+                    raise typer.Exit(1)
+
+            else:
+                console.print(f"[red]✗[/red] Unknown action: {action}")
+                raise typer.Exit(1)
+
+    asyncio.run(run_contradictions())
+
+
+@app.command()
+def health() -> None:
+    """Check system health."""
+
+    async def run_health() -> None:
+        async with db.session() as session:
+            from sqlalchemy import text
+
+            try:
+                await session.execute(text("SELECT 1"))
+                console.print("[green]✓[/green] Database: connected")
+            except Exception as e:
+                console.print(f"[red]✗[/red] Database: {e}")
+
+            # Check Ollama
+            from palimpsesto.llm.client import OllamaClient
+
+            client = OllamaClient()
+            try:
+                healthy = await client.health_check()
+                if healthy:
+                    console.print("[green]✓[/green] Ollama: connected")
+                else:
+                    console.print("[yellow]![/yellow] Ollama: not responding")
+            except Exception as e:
+                console.print(f"[red]✗[/red] Ollama: {e}")
+
+    asyncio.run(run_health())
+
+
+def display_ask_response(response: Any) -> None:
+    """Display ask response in a nice format."""
+    console.print("\n[bold green]Answer:[/bold green]")
+    console.print(response.answer)
+
+    if response.confidence == "no_evidence":
+        console.print("\n[yellow]No sufficient evidence found.[/yellow]")
+        return
+
+    console.print(f"\n[bold]Confidence:[/bold] {response.confidence}")
+    console.print(f"[bold]As of:[/bold] {response.as_of}")
+
+    if response.sources:
+        console.print("\n[bold]Sources:[/bold]")
+        table = Table(show_header=True, header_style="bold blue")
+        table.add_column("Document")
+        table.add_column("Version")
+        table.add_column("Section")
+        table.add_column("Valid from")
+
+        for source in response.sources:
+            table.add_row(
+                source.document,
+                str(source.version),
+                source.section or "N/A",
+                str(source.valid_from),
+            )
+
+        console.print(table)
+
+    if response.warnings:
+        console.print("\n[yellow]Warnings:[/yellow]")
+        for warning in response.warnings:
+            console.print(f"  • {warning.message}")
+
+
+def display_search_response(response: Any) -> None:
+    """Display search response in a nice format."""
+    console.print(f"\n[bold]Found {response.total} results[/bold]")
+
+    if not response.results:
+        console.print("[yellow]No results found.[/yellow]")
+        return
+
+    table = Table(show_header=True, header_style="bold blue")
+    table.add_column("Score", justify="right")
+    table.add_column("Document")
+    table.add_column("Version")
+    table.add_column("Section")
+    table.add_column("Text")
+
+    for result in response.results:
+        text_preview = result.text[:80] + "..." if len(result.text) > 80 else result.text
+        table.add_row(
+            f"{result.score:.3f}",
+            result.document_title,
+            str(result.version_no),
+            result.section or "N/A",
+            text_preview,
+        )
+
+    console.print(table)
+
+
+def display_diff_response(response: Any) -> None:
+    """Display diff response in a nice format."""
+    console.print(
+        f"\n[bold]Diff: v{response.version_a.version_no} → v{response.version_b.version_no}[/bold]"
+    )
+    console.print(f"[bold]Summary:[/bold] {response.summary}")
+
+    if not response.changes:
+        console.print("\n[green]No changes found.[/green]")
+        return
+
+    table = Table(show_header=True, header_style="bold blue")
+    table.add_column("Type")
+    table.add_column("Section")
+    table.add_column("Description")
+
+    for change in response.changes:
+        section = change.section_a or change.section_b or "N/A"
+        table.add_row(
+            change.change_type,
+            section,
+            change.description,
+        )
+
+    console.print(table)
+
+
+def display_contradictions(response: Any) -> None:
+    """Display contradictions in a nice format."""
+    console.print(f"\n[bold]Found {response.total} contradictions[/bold]")
+
+    if not response.contradictions:
+        console.print("[yellow]No contradictions found.[/yellow]")
+        return
+
+    table = Table(show_header=True, header_style="bold blue")
+    table.add_column("ID", justify="right")
+    table.add_column("Score", justify="right")
+    table.add_column("Status")
+    table.add_column("Reviewed by")
+
+    for c in response.contradictions:
+        table.add_row(
+            str(c.id),
+            f"{c.nli_score:.3f}",
+            c.status,
+            c.reviewed_by or "N/A",
+        )
+
+    console.print(table)
+
+
+if __name__ == "__main__":
+    app()

@@ -1,0 +1,87 @@
+"""FastAPI application for Palimpsesto."""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+from typing import Any
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
+
+from palimpsesto.api.routes import api_router
+from palimpsesto.db.session import db
+
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
+    """Application lifespan manager."""
+    logger.info("Starting Palimpsesto API")
+    try:
+        # Test database connection
+        async with db.session() as session:
+            await session.execute(text("SELECT 1"))
+        logger.info("Database connection established")
+    except Exception:
+        logger.exception("Failed to connect to database")
+        raise
+
+    yield
+
+    logger.info("Shutting down Palimpsesto API")
+    await db.close()
+
+
+# Create FastAPI app
+app = FastAPI(
+    title="Palimpsesto",
+    description="Base de conhecimento com memória temporal para documentos versionados",
+    version="0.1.0",
+    lifespan=lifespan,
+)
+
+# Add CORS middleware
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],  # Configure appropriately for production
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Include API routes
+app.include_router(api_router)
+
+
+@app.get("/health")
+async def health_check() -> dict[str, Any]:
+    """Health check endpoint."""
+    try:
+        async with db.session() as session:
+            await session.execute(text("SELECT 1"))
+        return {
+            "status": "healthy",
+            "version": "0.1.0",
+            "database": "connected",
+        }
+    except Exception as e:
+        return {
+            "status": "unhealthy",
+            "version": "0.1.0",
+            "database": f"error: {str(e)}",
+        }
+
+
+@app.get("/")
+async def root() -> dict[str, str]:
+    """Root endpoint."""
+    return {
+        "name": "Palimpsesto",
+        "version": "0.1.0",
+        "description": "Base de conhecimento com memória temporal",
+        "docs": "/docs",
+    }
