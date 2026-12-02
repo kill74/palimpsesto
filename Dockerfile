@@ -18,6 +18,7 @@ COPY alembic/ alembic/
 COPY alembic.ini .
 COPY benchmark/ benchmark/
 COPY examples/ examples/
+COPY tests/ tests/
 
 # Create data directory
 RUN mkdir -p /data
