@@ -103,12 +103,25 @@ def _agreement(a: list[str], b: list[str]) -> dict:
     return {"n": n, "match": match, "agreement": round(p_o, 4), "kappa": round(kappa, 4)}
 
 
+# A3: compare current model vs alternate multilingue XNLI model (both CPU eval + seeds fixed).
+NLI_MODEL_A = "MoritzLaurer/mDeBERTa-v3-base-mnli-xnli"
+NLI_MODEL_B = "MoritzLaurer/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7"
+
+
 async def run() -> dict:
     results = []
 
-    # Transformers backend (optional [nli] extra; unavailable if not installed)
-    t_result = await _run_backend(TransformersNLIClassifier(), "transformers")
+    # Transformers model A (optional [nli] extra; unavailable if not installed)
+    t_result = await _run_backend(
+        TransformersNLIClassifier(model=NLI_MODEL_A), "transformers:" + NLI_MODEL_A.split("/")[-1]
+    )
     results.append(t_result)
+
+    # Transformers model B (multilingual NLI 2.7M; CPU eval + seeds fixed)
+    t2_result = await _run_backend(
+        TransformersNLIClassifier(model=NLI_MODEL_B), "transformers:" + NLI_MODEL_B.split("/")[-1]
+    )
+    results.append(t2_result)
 
     # Ollama backend (configured service; unavailable if down/no model)
     o_result = await _run_backend(OllamaNLIClassifier(), "ollama")

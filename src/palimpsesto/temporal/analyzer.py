@@ -70,7 +70,7 @@ class TemporalAnalyzer:
             from palimpsesto.config import settings
             from palimpsesto.llm.nli import build_nli_classifier
 
-            self._nli = build_nli_classifier(backend=settings.nli_backend)
+            self._nli = build_nli_classifier(backend=settings.nli_backend, model=settings.nli_model)
         return self._nli
 
     async def diff_versions(

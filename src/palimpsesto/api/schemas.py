@@ -186,12 +186,18 @@ class ContradictionResponse(BaseModel):
     chunk_a_id: int
     chunk_b_id: int
     nli_score: float
-    nli_label: str | None
+    nli_label: str | None = None
     status: str
-    reviewed_by: str | None
-    reviewed_at: datetime | None
+    reviewed_by: str | None = None
+    reviewed_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
+    nli_status: str | None = None
+    mode: str | None = None
+    nli_score_ab: float | None = None
+    nli_score_ba: float | None = None
+    as_of: date | None = None
+    signals: object = None
 
 
 class ContradictionUpdate(BaseModel):
