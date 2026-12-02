@@ -45,6 +45,8 @@ class ChangeClassification:
     nli_ba: str | None = None  # new -> old label
     nli_ab_score: float | None = None
     nli_ba_score: float | None = None
+    nli_available: bool = True
+    nli_status: str = "ok"
 
     @property
     def output(self) -> str:
@@ -54,7 +56,46 @@ class ChangeClassification:
 # --- Regexes ------------------------------------------------------------
 
 # Numbers: integers + decimals (PT comma or EN dot) + optional %.
-_NUMBER_RE = re.compile(r"\d+(?:[.,]\d+)?%?")
+_NUMBER_RE = re.compile(r"\d+(?:[.,]\d+)?[ºª°]?%?")
+
+_NUMBER_WORDS = {
+    "zero": "0",
+    "um": "1",
+    "uma": "1",
+    "dois": "2",
+    "duas": "2",
+    "três": "3",
+    "tres": "3",
+    "quatro": "4",
+    "cinco": "5",
+    "seis": "6",
+    "sete": "7",
+    "oito": "8",
+    "nove": "9",
+    "dez": "10",
+    "primeiro": "1",
+    "primeira": "1",
+    "primeiros": "1",
+    "primeiras": "1",
+    "segundo": "2",
+    "segunda": "2",
+    "terceiro": "3",
+    "terceira": "3",
+    "quarto": "4",
+    "quarta": "4",
+    "quinto": "5",
+    "quinta": "5",
+    "décimo": "10",
+    "décima": "10",
+}
+_NUMBER_WORD_RE = re.compile(
+    r"\b(" + "|".join(sorted(_NUMBER_WORDS, key=len, reverse=True)) + r")\b", re.IGNORECASE
+)
+
+_DISTINGUISHING_PAIRS = [
+    ({"úteis", "uteis"}, {"corridos"}),
+    ({"útil", "util"}, {"corrido"}),
+]
 
 # Dates: ISO 2024-09-01, DD/MM/YYYY, DD-MM-YYYY, DD.MM.YYYY.
 _DATE_ISO_RE = re.compile(r"\b\d{4}-\d{1,2}-\d{1,2}\b")
@@ -101,6 +142,9 @@ def extract_numbers_and_dates(text: str) -> list[str]:
     for num in _NUMBER_RE.findall(scrubbed):
         tokens.append(num)
 
+    for m in _NUMBER_WORD_RE.finditer(scrubbed):
+        tokens.append(_NUMBER_WORDS[m.group(0).lower()])
+
     # De-duplicate preserving order.
     seen: set[str] = set()
     out: list[str] = []
@@ -117,13 +161,12 @@ def extract_negations(text: str) -> list[str]:
     return [m.group(0).lower() for m in _NEGATION_RE.finditer(text)]
 
 
+def _canonical_number(token: str) -> str:
+    return token.strip().lower().replace(",", ".").rstrip("ºª°%")
+
+
 def _numeric_key(tokens: list[str]) -> list[str]:
-    """Canonical comparable key for numeric tokens (PT comma -> dot)."""
-    out = []
-    for t in tokens:
-        canon = t.replace(",", ".")
-        out.append(canon)
-    return sorted(out)
+    return sorted(_canonical_number(t) for t in tokens)
 
 
 def signatures_differ(old: str, new: str) -> bool:
@@ -137,7 +180,21 @@ def signatures_differ(old: str, new: str) -> bool:
     new_neg = sorted(extract_negations(new))
     if len(old_neg) != len(new_neg):
         return True
-    return old_neg != new_neg
+    if old_neg != new_neg:
+        return True
+    return _distinguishing_keywords_differ(old, new)
+
+
+def _distinguishing_keywords_differ(old: str, new: str) -> bool:
+    """Semantic distinction when numbers match (e.g. úteis vs corridos)."""
+    old_l = old.lower()
+    new_l = new.lower()
+    for group_x, group_y in _DISTINGUISHING_PAIRS:
+        if (any(k in old_l for k in group_x) and any(k in new_l for k in group_y)) or (
+            any(k in old_l for k in group_y) and any(k in new_l for k in group_x)
+        ):
+            return True
+    return False
 
 
 async def classify_change(
@@ -169,7 +226,8 @@ async def classify_change(
     nli_ab = await nli.predict(old, new)
     nli_ba = await nli.predict(new, old)
 
-    reformulated = nli_ab.label == "entailment" and nli_ba.label == "entailment"
+    nli_available = nli_ab.nli_status == "ok" and nli_ba.nli_status == "ok"
+    reformulated = nli_available and nli_ab.label == "entailment" and nli_ba.label == "entailment"
     change_type = (
         ChangeType.REFORMULADA_MESMO_SIGNIFICADO
         if reformulated
@@ -178,10 +236,12 @@ async def classify_change(
 
     return ChangeClassification(
         change_type=change_type,
-        nli_ab=nli_ab.label,
-        nli_ba=nli_ba.label,
-        nli_ab_score=nli_ab.score,
-        nli_ba_score=nli_ba.score,
+        nli_ab=nli_ab.label if nli_available else None,
+        nli_ba=nli_ba.label if nli_available else None,
+        nli_ab_score=nli_ab.score if nli_available else None,
+        nli_ba_score=nli_ba.score if nli_available else None,
+        nli_available=nli_available,
+        nli_status="ok" if nli_available else "unavailable",
     )
 
 

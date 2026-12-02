@@ -75,6 +75,13 @@ async def diff(
                 summary=c.summary,
                 excerpt_before=c.excerpt_before,
                 excerpt_after=c.excerpt_after,
+                nli_score=c.nli_score,
+                nli_score_ab=c.nli_score_ab,
+                nli_score_ba=c.nli_score_ba,
+                nli_available=c.nli_available,
+                nli_status=c.nli_status,
+                alignment_mode=c.alignment_mode,
+                is_metadata=c.is_metadata,
             )
             for c in diff_result.changes
         ]
@@ -84,6 +91,7 @@ async def diff(
             version_b=VersionResponse.model_validate(version_b),
             changes=changes,
             summary=diff_result.summary,
+            alignment_mode=changes[0].alignment_mode if changes else "semantic",
         )
 
     except TemporalError as e:

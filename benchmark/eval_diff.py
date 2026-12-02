@@ -18,6 +18,7 @@ import json
 import random
 from collections import defaultdict
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from palimpsesto.llm.nli import FakeNLI, NLIResult
 from palimpsesto.temporal.align import Section, align_sections
@@ -133,6 +134,47 @@ def synthetic_version_pairs() -> list[AnnotatedVersionPair]:
     ]
 
 
+def load_gold_yaml(path) -> list[AnnotatedPair]:
+    """Load gold classification pairs from benchmark/data/diff_gold.yaml.
+
+    Maps each gold_change in a pair to classification cases (extracting
+    old/new text from matching aligned sections when possible).
+    """
+    import yaml
+
+    with Path(path).open(encoding="utf-8") as fh:
+        data = yaml.safe_load(fh)
+    pairs = data.get("pairs", []) if isinstance(data, dict) else []
+    out: list[AnnotatedPair] = []
+    for vp in pairs:
+        sa = vp.get("sections_a", [])
+        sb = vp.get("sections_b", [])
+        title = vp.get("gold_changes", [{}])[0].get("section", "")
+        next(
+            (x.get("text") for x in sa if x.get("title") == title),
+            sa[0].get("text") if sa else None,
+        )
+        next(
+            (x.get("text") for x in sb if x.get("title") == title),
+            sb[0].get("text") if sb else None,
+        )
+        # added / removed
+        for gc in vp.get("gold_changes", []):
+            ct = gc.get("change_type", "inalterada")
+            sec = gc.get("section", title)
+            old_t = next((x.get("text") for x in sa if x.get("title") == sec), None)
+            new_t = next((x.get("text") for x in sb if x.get("title") == sec), None)
+            if ct == "adicionada":
+                old_t = None
+            if ct == "removida":
+                new_t = None
+            if ct == "inalterada" and old_t is None and new_t is None:
+                old_t = next((x.get("text") for x in sa if x.get("title") == sec), old_t)
+                new_t = next((x.get("text") for x in sb if x.get("title") == sec), new_t)
+            out.append(AnnotatedPair(old_t, new_t, ct, vp.get("id", "")))
+    return out
+
+
 def _prf(tp: int, fp: int, fn: int) -> tuple[float, float, float]:
     p = tp / (tp + fp) if (tp + fp) else 0.0
     r = tp / (tp + fn) if (tp + fn) else 0.0
@@ -220,15 +262,24 @@ def evaluate_alignment(pairs: list[AnnotatedVersionPair]) -> dict:
     }
 
 
-async def run_eval() -> dict:
+async def run_eval(gold_path: str | None = None) -> dict:
     random.seed(SEED)
-    cls = await evaluate_classification(synthetic_classification_pairs())
+    pairs = load_gold_yaml(gold_path) if gold_path else synthetic_classification_pairs()
+    cls = await evaluate_classification(pairs)
     align = evaluate_alignment(synthetic_version_pairs())
-    return {"seed": SEED, "classification": cls, "alignment": align}
+    return {
+        "seed": SEED,
+        "classification": cls,
+        "alignment": align,
+        "gold": gold_path or "synthetic",
+    }
 
 
 def main() -> None:
-    metrics = asyncio.run(run_eval())
+    import sys
+
+    gold = sys.argv[1] if len(sys.argv) > 1 else None
+    metrics = asyncio.run(run_eval(gold))
     print(json.dumps(metrics, ensure_ascii=False, indent=2))
 
     print("\nPer-type F1:")

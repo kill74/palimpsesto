@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import logging
 import math
+import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal
 
@@ -37,6 +38,21 @@ POSITION_EPSILON = 0.02
 # Default minimum cosine similarity to accept a pairing (else added+removed).
 DEFAULT_MIN_SIMILARITY = 0.3
 
+# Metadata section titles (not counted, not aligned). Configurable patterns.
+DEFAULT_METADATA_PATTERNS = [
+    r"^\s*vers[ãa]o\s*\d",
+    r"^\s*version\s*\d",
+    r"^\s*v\d+\s*$",
+    r"^\s*documento\s*$",
+    r"^\s*autor",
+    r"^\s*author",
+    r"^\s*data\s*$",
+    r"^\s*date\s*$",
+    r"^\s*emitido",
+    r"^\s*\d{4}-\d{2}-\d{2}\s*$",
+]
+_MD_HEADING_RE = re.compile(r"^#+\s*")
+
 
 @dataclass
 class Section:
@@ -48,6 +64,7 @@ class Section:
     chunk_ids: list[int] = field(default_factory=list)
     embedding: list[float] | None = None
     page: int | None = None
+    is_metadata: bool = False
 
     @property
     def key(self) -> str:
@@ -72,7 +89,11 @@ class SectionMatch:
         return None
 
 
-def extract_sections(chunks: list[Chunk]) -> list[Section]:
+def extract_sections(
+    chunks: list[Chunk],
+    treat_title_version_as_metadata: bool = True,
+    metadata_patterns: list[str] | None = None,
+) -> list[Section]:
     """Reconstruct sections from stored chunks.
 
     Groups by `section`, orders groups by min `position`, concatenates text,
@@ -96,6 +117,9 @@ def extract_sections(chunks: list[Chunk]) -> list[Section]:
         text = "\n".join(c.text for c in group).strip()
         embedding = _mean_embedding([c.embedding for c in group])
         page = next((c.page for c in group if c.page is not None), None)
+        is_metadata = treat_title_version_as_metadata and _is_metadata_section(
+            title, text, metadata_patterns
+        )
         sections.append(
             Section(
                 title=title,
@@ -104,9 +128,30 @@ def extract_sections(chunks: list[Chunk]) -> list[Section]:
                 chunk_ids=[c.id for c in group],
                 embedding=embedding,
                 page=page,
+                is_metadata=is_metadata,
             )
         )
     return sections
+
+
+def _is_metadata_section(title: str | None, text: str, patterns: list[str] | None) -> bool:
+    """Heuristic: title/version/metadata header (not content)."""
+    pats = patterns if patterns is not None else DEFAULT_METADATA_PATTERNS
+    name = (title or "").strip()
+    body = text.strip()
+    # bare heading with no content (e.g. '# Title', '## Versão 1 - 2023')
+    if _MD_HEADING_RE.match(name):
+        name = _MD_HEADING_RE.sub("", name).strip()
+    if not body or body == name:
+        for pat in pats:
+            if re.match(pat, name, re.IGNORECASE):
+                return True
+    return any(re.match(pat, name, re.IGNORECASE) for pat in pats)
+
+
+def content_sections(sections: list[Section]) -> list[Section]:
+    """Only non-metadata sections (for alignment + summary)."""
+    return [s for s in sections if not s.is_metadata]
 
 
 def _mean_embedding(vectors: list[list[float] | None]) -> list[float] | None:
@@ -189,7 +234,7 @@ def align_sections(
             cost[i, j] = base + POSITION_EPSILON * pos_dist
         sim_matrix.append(row)
 
-    from scipy.optimize import linear_sum_assignment
+    from scipy.optimize import linear_sum_assignment  # type: ignore[import-untyped]
 
     row_idx, col_idx = linear_sum_assignment(cost)
 

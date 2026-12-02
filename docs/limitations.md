@@ -1,5 +1,16 @@
 # Limitações conhecidas (Fase 2 — Diff semântico)
 
+## `alignment_mode`
+
+`/diff` devolve `alignment_mode="semantic"|"positional"`. Sem embeddings
+(`NULL`/sem `bge-m3`/Ollama) → **posicional**; CLI avisa; `similarity=null`.
+
+## Sumário só conteúdo
+
+Secções de metadados (`Versão N`, título, `autor`, `data`...) são
+`is_metadata`, **não** alinhadas nem contadas no `N section(s) changed`.
+Configurável (`treat_title_version_as_metadata`, `metadata_section_patterns`).
+
 ## Alinhamento de secções 1↔1 (não N↔M)
 
 O alinhamento usa `scipy.optimize.linear_sum_assignment`, que produz um
@@ -14,7 +25,7 @@ emparelhamento **um-para-um** entre secções antigas e novas.
   **reconstruída** por `section` + `position` antes de alinhar. Mas se a
   nova versão renomeia/divide a secção, vê os pontos acima.
 
-**Não implementado na Fase 2:** tipo `dividida`/`fundida` nem deteção N↔M.
+**Não implementado:** tipo `dividida`/`fundida` nem deteção N↔M.
 Proposta opcional para Fase 2.5.
 
 ## Reconstrução de secções
@@ -34,11 +45,17 @@ alinhamento recorre a posição.
 
 ## NLI
 
-`NLIClassifier` é assíncrono. Backend default `OllamaNLI`. Sem LLM NLI
-configurado/em baixo, `predict` devolve `neutral` (conservador) — nunca
-crasha. Pares com **números/datas/negação diferentes** são `alterada_no_
-significado` por regex **sem** depender de NLI. Backend incerto →
-`alterada_no_significado` (não esconder mudanças).
+`NLIClassifier` é assíncrono. Backends configuráveis (`nli_backend`):
+**`transformers`** (default; `MoritzLaurer/mDeBERTa-v3-base-mnli-xnli`,
+multilingue, **CPU**, extra opcional `pip install .[nli]`), `ollama`, `fake`.
+**NUNCA `neutral` silencioso quando indisponível:** `nli_status="unavailable"`
++ `nli_available=false`. **Diff:** sem NLI e sem decisão regex →
+`alterada_no_significado`. **Contradições (F3): NLI indisponível = erro
+explícito, nunca 0.** Pares com números/datas/negação diferentes →
+`alterada_no_significado` por regex **sem** NLI. Números em palavra PT
+(`um/primeiro/1º→1`) normalizados; `úteis⇄corridos` distinção. Backend
+incerto → `alterada_no_significado`. Benchmark `make eval-nli`
+(transformers vs Ollama, acordo+tempo; qualidade medida, não garantida).
 
 ## Resumo
 
