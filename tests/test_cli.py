@@ -2,12 +2,31 @@
 
 from __future__ import annotations
 
+import socket
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import pytest
 from typer.testing import CliRunner
 
 from palimpsesto.cli.main import app
+from palimpsesto.config import settings
+
+
+def _db_available() -> bool:
+    """True when the configured Postgres accepts TCP connections."""
+    try:
+        parts = urlsplit(settings.database_url)
+        host = parts.hostname or "localhost"
+        port = parts.port or 5432
+        with socket.create_connection((host, port), timeout=1):
+            return True
+    except (OSError, ValueError):
+        return False
+
+
+# Evaluated once at collection: DB-backed commands run when Postgres is reachable.
+_DB_AVAILABLE = _db_available()
 
 
 @pytest.fixture
@@ -105,7 +124,7 @@ class TestCLI:
         assert result.exit_code != 0
 
     @pytest.mark.skipif(
-        True,  # Skip these tests as they require database
+        not _DB_AVAILABLE,
         reason="Requires database connection",
     )
     def test_health_command(self, runner: CliRunner) -> None:
@@ -115,7 +134,7 @@ class TestCLI:
         assert result.exit_code == 0
 
     @pytest.mark.skipif(
-        True,  # Skip these tests as they require database
+        not _DB_AVAILABLE,
         reason="Requires database connection",
     )
     def test_ingest_command(self, runner: CliRunner, tmp_path: Path) -> None:
@@ -139,7 +158,7 @@ class TestCLI:
         assert result.exit_code == 0
 
     @pytest.mark.skipif(
-        True,  # Skip these tests as they require database
+        not _DB_AVAILABLE,
         reason="Requires database connection",
     )
     def test_ask_command(self, runner: CliRunner) -> None:

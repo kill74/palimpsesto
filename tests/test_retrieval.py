@@ -218,6 +218,26 @@ class TestTemporalRetriever:
             )
 
     @pytest.mark.asyncio
+    async def test_bm25_search_binds_version_ids(self) -> None:
+        """Regression: BM25 SQL uses `= ANY(:version_ids)` — the bind must be passed.
+
+        Commit 4d82ac6 converted the f-string `IN (...)` to a bound array but
+        omitted `version_ids` from the execute params, so every BM25 query
+        raised `InvalidRequestError` and search degraded to "no evidence".
+        """
+        mock_session = AsyncMock()
+        mock_result = MagicMock()
+        mock_result.fetchall.return_value = []
+        mock_session.execute.return_value = mock_result
+
+        retriever = TemporalRetriever(session=mock_session)
+        await retriever._bm25_search("férias", [1, 2], top_k=10, min_score=0.0)
+
+        sql, params = mock_session.execute.call_args.args
+        assert "ANY(:version_ids)" in str(sql)
+        assert params["version_ids"] == [1, 2]
+
+    @pytest.mark.asyncio
     async def test_get_valid_versions(self) -> None:
         """Test getting valid versions."""
         mock_session = AsyncMock()

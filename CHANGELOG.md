@@ -4,12 +4,12 @@ All notable changes. Conventional Commits. Semantic Versioning.
 
 ## [Unreleased]
 
-## [0.1.0] — 2024-01-02
+## [0.1.0] — 2026-12-03
 
 First public release. **Não production-grade. Não inventa dados de avaliação.**
 
 ### Fase 1 — MVP
-- Ingestão versionada: hash SHA-256 + snapshot; `valid_from`/`valid_to`; `known_at`; `version_no`; **embeddings por chunk** (graceful); pgvector; Alembic `001`.
+- Ingestão versionada: hash SHA-256 + snapshot; `valid_from`/`valid_to`; `ingested_at` (transaction time; **`known_at` NÃO implementado em v0.1.0**); `version_no`; **embeddings por chunk** (graceful); pgvector; Alembic `001`.
 - Parsing PDF (`pdfplumber`), DOCX, Markdown, texto. Chunking `section`/`fixed` + **guarda infinito** + overlap clamp.
 - Pesquisa temporal híbrida **BM25 + pgvector cosine** + `as_of`; fallback posicional/BM25; `or→if None`.
 - `POST /ask` fontes + recusa `no_evidence` + `confidence` + `warnings`; LLM Ollama temp0; prompt-injection-safe.

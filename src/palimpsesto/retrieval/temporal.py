@@ -163,7 +163,10 @@ class TemporalRetriever:
             LIMIT :limit
         """)
 
-        result = await self.session.execute(query_sql, {"tsquery": tsquery, "limit": top_k})
+        result = await self.session.execute(
+            query_sql,
+            {"tsquery": tsquery, "version_ids": version_ids, "limit": top_k},
+        )
         rows = result.fetchall()
 
         # Filter by minimum score

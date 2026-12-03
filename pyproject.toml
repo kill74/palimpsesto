@@ -62,6 +62,12 @@ dev = [
 [project.scripts]
 palimpsesto = "palimpsesto.cli.main:app"
 
+[project.urls]
+Homepage = "https://github.com/kill74/palimpsesto"
+Repository = "https://github.com/kill74/palimpsesto"
+Documentation = "https://kill74.github.io/palimpsesto/"
+Changelog = "https://github.com/kill74/palimpsesto/blob/main/CHANGELOG.md"
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/palimpsesto"]
 
