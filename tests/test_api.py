@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
+from palimpsesto import __version__
 from palimpsesto.api.main import app
 from palimpsesto.db.models import Base
 
@@ -79,7 +80,7 @@ class TestHealthEndpoint:
         assert response.status_code == 200
         data = response.json()
         assert data["name"] == "Palimpsesto"
-        assert data["version"] == "0.1.0"
+        assert data["version"] == __version__
 
 
 class TestDocumentEndpoints:
