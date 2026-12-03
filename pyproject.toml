@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "palimpsesto"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Base de conhecimento com memória temporal para documentos versionados"
 readme = "README.md"
 license = { text = "MIT" }
@@ -61,6 +61,16 @@ dev = [
 
 [project.scripts]
 palimpsesto = "palimpsesto.cli.main:app"
+
+# Single source of truth for the version (see src/palimpsesto/__init__.py).
+[tool.hatch.version]
+path = "src/palimpsesto/__init__.py"
+
+[project.urls]
+Homepage = "https://github.com/kill74/palimpsesto"
+Repository = "https://github.com/kill74/palimpsesto"
+Documentation = "https://kill74.github.io/palimpsesto/"
+Changelog = "https://github.com/kill74/palimpsesto/blob/main/CHANGELOG.md"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/palimpsesto"]

@@ -5,7 +5,7 @@
 > **Não production.** `synthetic` marcado. 
 
 ## 1. Resumo
-Palimpsesto = base de conhecimento com **memória temporal** (bitemporal): `as_of` + `known_at`,
+Palimpsesto = base de conhecimento com **memória temporal** (bitemporal): `as_of` + `ingested_at` (`known_at` **NÃO** implementado; ver README),
 diff semântico, contradições, substituição. Fases 1–3 implementadas; Fase 4 `run_eval.py` pronto.
 
 ## 2. RQs (§3)

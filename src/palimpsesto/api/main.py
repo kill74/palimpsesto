@@ -11,6 +11,7 @@ from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
+from palimpsesto import __version__
 from palimpsesto.api.auth import require_auth as _require_auth
 from palimpsesto.api.routes import api_router
 from palimpsesto.config import settings
@@ -47,7 +48,7 @@ _is_production = settings.environment.lower() == "production"
 app = FastAPI(
     title="Palimpsesto",
     description="Base de conhecimento com memória temporal para documentos versionados",
-    version="0.1.0",
+    version=__version__,
     lifespan=lifespan,
     # Disable interactive docs/openapi in production
     docs_url=None if _is_production else "/docs",
@@ -76,13 +77,13 @@ async def health_check() -> dict[str, Any]:
             await session.execute(text("SELECT 1"))
         return {
             "status": "healthy",
-            "version": "0.1.0",
+            "version": __version__,
             "database": "connected",
         }
     except Exception as e:
         return {
             "status": "unhealthy",
-            "version": "0.1.0",
+            "version": __version__,
             "database": f"error: {str(e)}",
         }
 
@@ -92,7 +93,7 @@ async def root() -> dict[str, str]:
     """Root endpoint."""
     return {
         "name": "Palimpsesto",
-        "version": "0.1.0",
+        "version": __version__,
         "description": "Base de conhecimento com memória temporal",
         "docs": "/docs",
     }

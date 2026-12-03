@@ -315,7 +315,7 @@ erDiagram
 - **Secrets:** `.env`/keys not committed; `PALIMPSESTO_*`; secure DB creds; `.gitignore`. 
 - **DB safety:** Alembic; `002` additive; `valid_to>valid_from`. 
 
-**No authentication/authorization in v0.1.0** (single-tenant, local/private; per-user v2). Don't expose API/`/docs` publicly without auth + network restriction. **CORS `*` default; configure.** No compliance certification; **not production-ready.**
+**No authentication/authorization in v0.1.0** (single-tenant, local/private; per-user v2). **Since v0.1.2: optional API-key only** (`PALIMPSESTO_REQUIRE_AUTH`, default off; no RBAC/tenant isolation). Don't expose API/`/docs` publicly without auth + network restriction. **CORS `*` default; configure.** No compliance certification; **not production-ready.**
 
 ### Known limitations
 

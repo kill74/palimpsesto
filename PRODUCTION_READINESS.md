@@ -4,7 +4,7 @@
 
 ## Executive Summary
 
-Strong senior-grade **v0.1.0** baseline. This audit adds **safe, minimal hardening + scans**, but **does not** implement auth/RBAC/tenant isolation, `known_at`, N↔M, or invent eval data. 
+Strong senior-grade **v0.1.0** baseline. This audit adds **safe, minimal hardening + scans**, but **does not** implement RBAC/tenant isolation, `known_at`, N↔M, or invent eval data. **Added after this audit:** optional API-key auth (`PALIMPSESTO_REQUIRE_AUTH`, default off) + production config validation; hardened `Dockerfile` (multi-stage, non-root, healthcheck).
 
 **Baseline verified:** `make test` (298+) `make test-integration` `make test-cov` ~68 `make lint` `mypy strict` `ruff` `pip-audit` `bandit`. 
 
@@ -20,7 +20,7 @@ Strong senior-grade **v0.1.0** baseline. This audit adds **safe, minimal hardeni
 
 ## Security
 
-**Discovered+fixed:** CRITICAL path traversal; HIGH tsquery; `B101`; `B615`. **Remaining (BLOCKERS for production):** **no auth**, no RBAC, no tenant isolation, `CORS` default `*`, no TLS, no rate limits, no secrets manager, no CSRF, `pip-audit` `palimpsesto` skip, no SAST gating on `bandit` medium, no container scan, no secret scanning. **No production claim.**
+**Discovered+fixed:** CRITICAL path traversal; HIGH tsquery; `B101`; `B615`. **Remaining (BLOCKERS for production):** **auth = API-key optional only** (`require_auth=false` default; no RBAC, no tenant isolation), `CORS` default `*`, no TLS, no rate limits, no secrets manager, no CSRF, `pip-audit` `palimpsesto` skip, no container scan, no secret scanning. **SAST `bandit -ll` gated in CI (no `||true`).** **No production claim.**
 
 ## Data Integrity / Temporal
 
@@ -68,17 +68,17 @@ Docker + compose + `Dockerfile` + `.dockerignore`. **`docs` off prod.** local-fi
 
 ## Remaining + what's needed (prioritized)
 
-1. **AUTH + RBAC + tenant isolation** (OIDC/JWT/API-key + per-user scope; **schema `owner_id`/`tenant_id` + ask**). 
-2. **`pip-audit`/`bandit` + pin + `local_files_only`; no `||true`; container scan.** 
+1. **AUTH + RBAC + tenant isolation** (API-key **done** — optional, default off; **remaining: OIDC/JWT + per-user scope; schema `owner_id`/`tenant_id` + ask**). 
+2. ~~`pip-audit`/`bandit` + pin + `local_files_only`; no `||true`~~ **DONE**; **remaining: container scan.** 
 3. **`contradiction_gold.yaml` + `questions.yaml` + `make eval*`.** 
 4. **`known_at`.** 
 5. **backups + PITR restore test + RPO/RTO.** 
 6. **observability (structured logs, metrics, OTel, alerts).** 
 7. **rate limits + circuit breaker + retry + timeouts.** 
-8. **k8s/HA + rolling + rollback + prod config validation.** 
+8. **k8s/HA + rolling + rollback**; ~~prod config validation~~ **DONE** (`validate_production_config` fail-fast at startup). 
 9. **90% cov + concurrency + fuzz + leak profiling.** 
 10. **`_diff_sections` batching + N+1 + `_nli_cache`.** 
 11. **GDPR retention.** 
-12. **production hardening `Dockerfile` (non-root, multi-stage, pinned, healthcheck, resource limits).** 
+12. ~~production hardening `Dockerfile`~~ **DONE** (multi-stage, non-root uid 1000, healthcheck; base tag pinned — not digest; resource limits pending in compose/k8s). 
 
 **NOT claim production. NOT claim leak-free. NOT claim secure-complete.**

@@ -4,12 +4,42 @@ All notable changes. Conventional Commits. Semantic Versioning.
 
 ## [Unreleased]
 
-## [0.1.0] — 2024-01-02
+Pronto para **v0.1.3** (após merge).
+
+### Fixes
+- **fix(retrieval): `_bm25_search` ligava `:version_ids`** — regressão da v0.1.1 (`4d82ac6`); todo o BM25 falhava com `InvalidRequestError` e `search`/`ask` degradavam para `no_evidence`. **v0.1.1 e v0.1.2 afectadas.** Regressão unitária + teste de integração com SQL real.
+
+### CI / Release
+- **CI:** serviço Postgres `pgvector/pg16` + `alembic upgrade head` (testes de integração correm no CI; antes saltavam sempre); unit/integração em runs separados (evita `Future attached to a different loop`); gate de cobertura `--cov-fail-under=65`; `ruff` cobre `benchmark/`.
+- **Release:** workflow novo em tags `v*` — lint/mypy/testes → build sdist+wheel → `twine check` → PyPI *trusted publishing* (OIDC).
+
+### Changed
+- **Versão com fonte única:** `[tool.hatch.version] path` → `__init__.__version__` (agora `0.1.3`); API/`/health`/`/` usam `__version__` (os releases v0.1.0–v0.1.2 reportavam sempre `0.1.0`).
+- **Testes:** 3 testes CLI `skipif(True)` → guarda real de BD (**302 passed / 0 skipped** com BD).
+- **Docs:** `known_at` honesto (CHANGELOG/docs; README já estava correcto); `PRODUCTION_READINESS` reflecte API-key auth + validação de config + Dockerfile + bandit gated; README nota de auth desde v0.1.2; `[project.urls]`.
+
+## [0.1.2] — 2026-12-02
+
+Hardening de produção. **Não production-grade.**
+
+- **Auth opcional por API-key** (`PALIMPSESTO_REQUIRE_AUTH`, default off; `Authorization: Bearer`/`X-API-Key`) + **validação de config de produção fail-fast** (CORS `*`, password de dev, `require_auth` sem key).
+- **`local_files_only`** para cache HF offline; **`Dockerfile` non-root + multi-stage + healthcheck**.
+- CI Docker: `tests/` não ignorado (`.dockerignore`).
+
+## [0.1.1] — 2026-12-02
+
+Auditoria de segurança e produção. **Não production-grade.**
+
+- **Segurança:** path traversal CRITICAL (`file_path` allowed-root); injeção tsquery HIGH (sanitize); bandit `B101`/`B615` → `raise`; **`B608` → `= ANY(:version_ids)`** (bind array; *introduziu a regressão BM25 corrigida em [Unreleased])*.
+- **Hardening:** caches NLI limitados (FIFO 4096); `PALIMPSESTO_CORS_ORIGINS` + guard de `allow_credentials`; `confidence_threshold=0` honrado; auto-`valid_to` + `supersedes_id`; docs off em produção; `.dockerignore`; `PRODUCTION_READINESS.md`.
+- **Docs/CI:** README reestruturado; Pages sem workflow conflituoso; `pip-audit` no CI; `tests/` no image; greenlet/aiosqlite; mypy `[nli]`.
+
+## [0.1.0] — 2026-12-02
 
 First public release. **Não production-grade. Não inventa dados de avaliação.**
 
 ### Fase 1 — MVP
-- Ingestão versionada: hash SHA-256 + snapshot; `valid_from`/`valid_to`; `known_at`; `version_no`; **embeddings por chunk** (graceful); pgvector; Alembic `001`.
+- Ingestão versionada: hash SHA-256 + snapshot; `valid_from`/`valid_to`; `ingested_at` (transaction time; **`known_at` NÃO implementado em v0.1.0**); `version_no`; **embeddings por chunk** (graceful); pgvector; Alembic `001`.
 - Parsing PDF (`pdfplumber`), DOCX, Markdown, texto. Chunking `section`/`fixed` + **guarda infinito** + overlap clamp.
 - Pesquisa temporal híbrida **BM25 + pgvector cosine** + `as_of`; fallback posicional/BM25; `or→if None`.
 - `POST /ask` fontes + recusa `no_evidence` + `confidence` + `warnings`; LLM Ollama temp0; prompt-injection-safe.

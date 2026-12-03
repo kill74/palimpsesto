@@ -58,7 +58,7 @@ Aviso: o Manual do Colaborador (v4, p. 12) indica 22 dias. Possível contradiç�
 
 <h2>Modelo temporal (bitemporal)</h2>
 <div class="card">
-  <p>Cada versão tem <strong>vigência</strong> (<code>valid_from</code>/<code>valid_to</code>; o que <code>--as-of</code> filtra) + <strong>conhecimento</strong> (<code>ingested_at</code>; <code>known_at</code>).</p>
+  <p>Cada versão tem <strong>vigência</strong> (<code>valid_from</code>/<code>valid_to</code>; o que <code>--as-of</code> filtra) + <strong>conhecimento</strong> (<code>ingested_at</code>; <code>known_at</code> <strong>por implementar</strong> em v0.1.0).</p>
   <p>Vigente em <code>d</code> se <code>valid_from &lt;= d</code> e (<code>valid_to</code> nulo ou <code>d &lt; valid_to</code>). Estados: <code>agendada→vigente→substituida/revogada</code>.</p>
 </div>
 
@@ -76,7 +76,7 @@ Aviso: o Manual do Colaborador (v4, p. 12) indica 22 dias. Possível contradiç�
 
 <h2>Arquitetura</h2>
 <pre><code>Conectores → Ingestão (hash+snapshot+embeddings) → Chunking+metadados
-  → PostgreSQL 16 + pgvector → Motor temporal (as_of/known_at)
+  → PostgreSQL 16 + pgvector → Motor temporal (as_of/ingested_at)
   → Diff semântico F4 · Candidatos F6 → NLI multilingue → Fila humana
   → Respostas com fontes F3 + warnings · Substituição F5 → API FastAPI + CLI Typer</code></pre>
 
