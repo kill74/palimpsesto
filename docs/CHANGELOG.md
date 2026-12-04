@@ -1,6 +1,9 @@
 # Changelog
 
-Todas as mudanças notáveis. Keep a Changelog; reconstruído do histórico git; **nada inventado**; ver `docs/hardening/REPORT.md`. Versões reais (pyproject `0.1.3`, dist `0.1.0` editable).
+Todas as mudanças notáveis. Keep a Changelog; reconstruído do histórico git; **nada inventado**; ver `docs/hardening/REPORT.md`. Versões reais (`__version__=0.1.4`, dynamic version; dist editable re-resolve após install).
+
+## [0.1.4] — 2026-12-04 (não pronto para produção)
+- WP1 + fixups + WP2 + WP-docs.
 
 ## [Unreleased]
 ### Added (documentation-only WP-docs)
