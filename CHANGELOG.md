@@ -4,7 +4,7 @@ All notable changes. Conventional Commits. Semantic Versioning.
 
 ## [Unreleased]
 
-Pronto para **v0.1.3** (após merge).
+## [0.1.3] — 2026-12-04
 
 ### Fixes
 - **fix(retrieval): `_bm25_search` ligava `:version_ids`** — regressão da v0.1.1 (`4d82ac6`); todo o BM25 falhava com `InvalidRequestError` e `search`/`ask` degradavam para `no_evidence`. **v0.1.1 e v0.1.2 afectadas.** Regressão unitária + teste de integração com SQL real.
