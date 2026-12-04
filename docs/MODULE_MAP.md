@@ -88,13 +88,13 @@
 | `scripts/gen_config_docs.py` | Generate `docs/reference/configuration.md` from the settings model. | 1 | 3/3 | — |
 | `scripts/gen_module_map.py` | Generate `docs/MODULE_MAP.md`: inventory of every module + docstring coverage. | 1 | 5/6 | — |
 | `scripts/gen_openapi.py` | Generate `docs/openapi.json` from the app factory (production-safe config). | 1 | 2/2 | — |
-| `benchmark/__init__.py` | (no module docstring) | 0 | 0/1 | — |
-| `benchmark/eval_contradictions.py` | Contradiction evaluation + calibration (Phase 3, B8). | 9 | 7/14 | — |
-| `benchmark/eval_diff.py` | Diff semantic evaluation (Fase 2 §13 + task). | 9 | 11/16 | — |
-| `benchmark/eval_nli_backends.py` | NLI backend benchmark (Fase 2.x): transformers vs Ollama on same pairs. | 2 | 2/6 | — |
-| `benchmark/make_benchmark_draft.py` | Scaffold a DRAFT benchmark question set for human annotation (Fase 4 §12). | 1 | 1/2 | — |
-| `benchmark/make_contradiction_draft.py` | Generate contradiction candidates as a DRAFT for human annotation (B8). | 2 | 1/4 | — |
-| `benchmark/run_eval.py` | Fase 4 evaluation pipeline (PALIMPSESTO.md §12, §13, F8). | 4 | 2/10 | — |
+| `benchmark/__init__.py` | Benchmark harnesses (evaluation + annotation drafting; no production code). | 0 | 1/1 | — |
+| `benchmark/eval_contradictions.py` | Contradiction evaluation + calibration (Phase 3, B8). | 9 | 11/14 | — |
+| `benchmark/eval_diff.py` | Diff semantic evaluation (Fase 2 §13 + task). | 9 | 13/16 | — |
+| `benchmark/eval_nli_backends.py` | NLI backend benchmark (Fase 2.x): transformers vs Ollama on same pairs. | 2 | 4/6 | — |
+| `benchmark/make_benchmark_draft.py` | Scaffold a DRAFT benchmark question set for human annotation (Fase 4 §12). | 1 | 2/2 | — |
+| `benchmark/make_contradiction_draft.py` | Generate contradiction candidates as a DRAFT for human annotation (B8). | 2 | 3/4 | — |
+| `benchmark/run_eval.py` | Fase 4 evaluation pipeline (PALIMPSESTO.md §12, §13, F8). | 4 | 6/10 | — |
 
 ## Infra (não-Python)
 

@@ -196,7 +196,7 @@ docs-serve: ## local preview
 	mkdocs serve
 
 docs-check: ## all documentation gates
-	ruff check src/ tests/ scripts/
+	ruff check src/ tests/ scripts/ benchmark/
 	mypy --strict src/
 	python -m interrogate -v src/
 	pydoclint src/

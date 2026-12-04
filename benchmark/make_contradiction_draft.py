@@ -39,6 +39,7 @@ def _draft_entry(idx: int, text_a: str, text_b: str, similarity, doc_a, doc_b, a
 async def generate_draft(
     out_path: str, docs_dir: str | None, as_of: date, min_similarity: float, max_pairs: int
 ) -> int:
+    """CLI entry point."""
     from palimpsesto.db.session import db
 
     entries: list[dict] = []
@@ -95,6 +96,7 @@ async def generate_draft(
 
 
 def main() -> None:
+    """CLI entry point."""
     args = sys.argv[1:]
     out = OUT_DEFAULT
     docs_dir = None

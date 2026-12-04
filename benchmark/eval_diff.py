@@ -267,6 +267,7 @@ def evaluate_alignment(pairs: list[AnnotatedVersionPair]) -> dict:
 
 
 async def run_eval(gold_path: str | None = None, nli_mode: str = "fake") -> dict:
+    """CLI entry point."""
     random.seed(SEED)
     global _nli_for_eval
     _nli_for_eval, nli_label = _build_nli(nli_mode)
@@ -304,6 +305,7 @@ def _fmt_f1(t: str, m: dict) -> None:
 
 
 def main() -> None:
+    """CLI entry point."""
     import sys
 
     gold = None

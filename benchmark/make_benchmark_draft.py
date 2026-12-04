@@ -19,6 +19,7 @@ _SKELETON_TYPES = ["point_in_time", "change", "contradiction", "no_evidence", "m
 
 
 def main() -> None:
+    """CLI entry point."""
     out = sys.argv[1] if len(sys.argv) > 1 else OUT_DEFAULT
     docs_dir = sys.argv[2] if len(sys.argv) > 2 else "examples"
 

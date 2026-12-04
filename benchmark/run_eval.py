@@ -50,6 +50,7 @@ SUPERSEDE_KEYWORDS = (
 
 @dataclass
 class Question:
+    """Evaluation runner."""
     id: str
     type: str
     text: str
@@ -61,6 +62,7 @@ class Question:
 
 
 def load_questions(path: str) -> list[Question]:
+    """CLI entry point."""
     import yaml
 
     with Path(path).open(encoding="utf-8") as fh:
@@ -166,6 +168,7 @@ async def _retrieve(
 async def run_eval(
     gold_path: str = GOLD_QUESTIONS_PATH, k: int = DEFAULT_K, persist: bool = True
 ) -> dict[str, Any]:
+    """CLI entry point."""
     if not Path(gold_path).exists():
         return {
             "blocked": True,
@@ -296,6 +299,7 @@ async def run_eval(
 
 
 def main() -> None:
+    """CLI entry point."""
     import sys
 
     gold = GOLD_QUESTIONS_PATH
