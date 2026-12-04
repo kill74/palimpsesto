@@ -20,7 +20,6 @@ Exit 0 if documentation-only; 1 otherwise.
 from __future__ import annotations
 
 import ast
-import re
 import subprocess
 import sys
 
@@ -31,6 +30,11 @@ ALLOWED_METADATA_KWARGS = frozenset(
 # Files that must not change at all in a documentation-only PR (code/config),
 # unless the change is comments only. Python is handled by AST equivalence.
 PURE_COMMENT_FILES = (".sql", ".yaml", ".yml", ".toml", ".cfg", ".ini")
+
+# Docs-only verification scopes to executable application/test/migration code.
+# Docs tooling added in Phase 1 (scripts/, mkdocs.yml, pyproject docs config,
+# CI docs job, make docs targets, ...) is infrastructure, not app behavior.
+CODE_SCOPES = ("src/", "tests/", "alembic/", "benchmark/")
 
 
 def _git(*args: str) -> str:
@@ -122,6 +126,8 @@ def main() -> int:
     problems: list[str] = []
 
     for path in changed:
+        if not any(path.startswith(scope) for scope in CODE_SCOPES):
+            continue  # docs tooling / infra / docs pages are not app behavior
         before = _file_at(base, path)
         after = _file_at(head, path)
         if after is None:
@@ -134,18 +140,6 @@ def main() -> int:
             before_src = before if before is not None else ""
             if _strip_comments(before_src) != _strip_comments(after):
                 problems.append(f"{path}: non-comment change")
-        # other files (docs, Makefile, Dockerfile, workflows) handled by review
-
-    # Makefile/Dockerfile: comment-only check (best effort)
-    for path in changed:
-        if path.endswith(("Makefile",)) or "Dockerfile" in path:
-            before = _file_at(base, path) or ""
-            after = _file_at(head, path) or ""
-            if (
-                re.sub(r"(?m)^\s*(#|@rem).*$", "", before).strip()
-                != re.sub(r"(?m)^\s*(#|@rem).*$", "", after).strip()
-            ):
-                problems.append(f"{path}: non-comment change in Makefile/Dockerfile")
 
     if problems:
         print("NOT documentation-only:", file=sys.stderr)

@@ -141,6 +141,7 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["T20", "ARG", "PT", "D101", "D102", "D103", "D104", "D105", "D106", "D107"]
 "src/palimpsesto/cli/*" = ["T20"]
+"scripts/*" = ["T20"]
 "benchmark/*" = ["T20"]
 
 [tool.ruff.lint.pydocstyle]
