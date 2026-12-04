@@ -12,7 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
 from palimpsesto import __version__
-from palimpsesto.api.auth import auth_context as _auth_context
+from palimpsesto.api.rbac import enforce_endpoint_role
 from palimpsesto.api.routes import api_router
 from palimpsesto.config import settings
 from palimpsesto.db.session import db
@@ -65,8 +65,9 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Include API routes
-app.include_router(api_router, dependencies=[Depends(_auth_context)])
+# Include API routes: authenticate then enforce the endpoint's minimum role
+# (fail-closed — see palimpsesto.api.rbac). /health and / stay unauthenticated.
+app.include_router(api_router, dependencies=[Depends(enforce_endpoint_role)])
 
 
 @app.get("/health")
