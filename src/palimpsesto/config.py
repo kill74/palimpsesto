@@ -130,6 +130,13 @@ class Settings(BaseSettings):
         default="default",
         description="Tenant used when auth is disabled (backwards compatible)",
     )
+    require_rls: bool = Field(
+        default=False,
+        description=(
+            "Fail fast at startup if the database role bypasses row-level "
+            "security (superuser/BYPASSRLS) or migration 004_rls is missing"
+        ),
+    )
     local_files_only: bool = Field(default=False, description="Offline NLI HF cache")
 
     # Logging

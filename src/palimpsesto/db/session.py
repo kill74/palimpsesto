@@ -7,15 +7,18 @@ The session layer is the single place where tenant isolation is injected:
   to EVERY ORM SELECT executed on a session that carries a tenant — route
   handlers never add tenant filters themselves.
 - A global `before_flush` listener fills `tenant_id` on inserts.
+- On PostgreSQL it also binds the transaction-scoped `app.tenant_id` GUC
+  read by the `tenant_isolation` row-level-security policies (migration
+  004_rls) — the database-level third layer, active even for raw SQL.
 
 Raw `text()` SQL bypasses ORM criteria by construction: callers must bind
 the tenant explicitly (`retrieval/temporal.py`); a static test
 (`tests/test_tenant_scoping.py`) fails if raw SQL touches tenant tables
-without a `tenant_id` clause.
+without a `tenant_id` clause. RLS covers the same gap at the database.
 
 Sessions created outside `Database.session()` (unit-test sessionmakers)
 carry no tenant in `session.info` and are therefore unscoped — used only
-by hermetic tests.
+by hermetic tests (SQLite has no RLS, so layer 3 does not exist there).
 """
 
 from __future__ import annotations
@@ -25,7 +28,7 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import Request
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, func, select, text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -103,17 +106,27 @@ event.listen(Session, "do_orm_execute", _tenant_scope_selects)
 event.listen(Session, "before_flush", _tenant_fill_inserts)
 
 
+def _is_sqlite_url(url: str) -> bool:
+    """True for SQLite URLs (which use StaticPool, not QueuePool sizing)."""
+    return url.startswith("sqlite")
+
+
 class Database:
     """Database connection manager."""
 
     def __init__(self, database_url: str | None = None) -> None:
         self.database_url = database_url or settings.database_url
+        # QueuePool kwargs are invalid for SQLite (StaticPool); Postgres
+        # keeps its pool sizing. asyncpg + SQLAlchemy also recommend
+        # pool_pre_ping to shed stale connections.
+        pool_kwargs: dict[str, Any] = (
+            {} if _is_sqlite_url(self.database_url) else {"pool_size": 20, "max_overflow": 10}
+        )
         self.engine: AsyncEngine = create_async_engine(
             self.database_url,
             echo=False,
-            pool_size=20,
-            max_overflow=10,
             pool_pre_ping=True,
+            **pool_kwargs,
         )
         self.session_factory = async_sessionmaker(
             bind=self.engine,
@@ -121,16 +134,24 @@ class Database:
             expire_on_commit=False,
             autoflush=False,
         )
+        # Layer 3 (RLS) is a Postgres feature; SQLite — used by hermetic
+        # tests — has no policies, so the GUC is only bound on Postgres.
+        self.rls_dialect = self.engine.dialect.name == "postgresql"
 
     @asynccontextmanager
     async def session(self, tenant_id: str | None = None) -> AsyncGenerator[AsyncSession, None]:
         """Create a new database session scoped to `tenant_id`.
 
         Defaults to `settings.default_tenant` so CLI/benchmark/maintenance
-        paths keep working without a principal.
+        paths keep working without a principal. On PostgreSQL the tenant is
+        also bound as the transaction-scoped `app.tenant_id` GUC read by the
+        RLS policies (migration 004_rls).
         """
         async with self.session_factory() as session:
-            session.info["tenant_id"] = tenant_id or settings.default_tenant
+            tenant = tenant_id or settings.default_tenant
+            session.info["tenant_id"] = tenant
+            if self.rls_dialect:
+                await _bind_rls_tenant(session, tenant)
             try:
                 yield session
                 await session.commit()
@@ -180,6 +201,72 @@ def raw_tenant_params(session: AsyncSession) -> dict[str, Any]:
     """
     tenant = session.info.get("tenant_id")
     return {"tenant_id": tenant if isinstance(tenant, str) else None}
+
+
+async def _bind_rls_tenant(session: AsyncSession, tenant: str) -> None:
+    """Set `app.tenant_id` for the current transaction (Postgres RLS).
+
+    `set_config(..., is_local=true)` is transaction-scoped: the value dies
+    with the transaction, so a pooled connection can never leak a tenant
+    into the next borrower. Bound as a parameter — never interpolated.
+    """
+    await session.execute(select(func.set_config("app.tenant_id", tenant, True)))
+
+
+async def verify_rls_binding(session: AsyncSession) -> None:
+    """Fail fast if RLS would not actually bind this connection (WP1).
+
+    Called at startup when `PALIMPSESTO_REQUIRE_RLS=true`:
+
+    - a superuser or BYPASSRLS role ignores policies even with FORCE —
+      exactly the docker/CI `POSTGRES_USER` default, so an accidental
+      superuser deployment must not slip through;
+    - missing `tenant_isolation` policies mean migration 004_rls has not
+      been applied to this database.
+
+    Raises `RuntimeError` with an actionable message; never logs and
+    continues (fail-fast, no suppressed errors).
+    """
+    bind = session.sync_session.get_bind()
+    if bind.dialect.name != "postgresql":
+        raise RuntimeError(
+            "PALIMPSESTO_REQUIRE_RLS needs PostgreSQL; "
+            f"got dialect {bind.dialect.name!r} (row-level security does not exist there)"
+        )
+
+    bypass = (
+        await session.execute(
+            text("SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user")
+        )
+    ).scalar()
+    if bypass:
+        raise RuntimeError(
+            "PALIMPSESTO_REQUIRE_RLS: the database role bypasses row-level "
+            "security (superuser/BYPASSRLS) — tenant isolation layer 3 would "
+            "be inert; connect with a regular (non-superuser) role"
+        )
+
+    tenant_tables = {
+        name for name, table in Base.metadata.tables.items() if "tenant_id" in table.columns
+    }
+    covered = {
+        row[0]
+        for row in (
+            await session.execute(
+                text(
+                    "SELECT tablename FROM pg_policies "
+                    "WHERE policyname = 'tenant_isolation' AND schemaname = 'public'"
+                )
+            )
+        ).all()
+    }
+    missing = sorted(tenant_tables - covered)
+    if missing:
+        raise RuntimeError(
+            "PALIMPSESTO_REQUIRE_RLS: tenant_isolation policies missing on "
+            f"{', '.join(missing)} — run `alembic upgrade head` (migration "
+            "004_rls) before starting"
+        )
 
 
 async def get_db(request: Request) -> AsyncGenerator[AsyncSession, None]:

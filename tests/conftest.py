@@ -112,3 +112,19 @@ O período de férias corresponde a 22 dias úteis por ano civil.
     doc_path = tmp_path / "ferias.md"
     doc_path.write_text(doc_content)
     return doc_path
+
+
+@pytest_asyncio.fixture(autouse=True)
+async def _dispose_shared_db_pool() -> AsyncGenerator[None, None]:
+    """Dispose the global `db` engine pool after each test.
+
+    asyncpg connections are bound to the event loop that created them; a
+    pooled connection left by a finished test (TestClient's short-lived
+    portal loop, or a CLI command's `asyncio.run`) would poison the next
+    test with "Future attached to a different loop" / "Event loop is
+    closed". Disposing per test starts every test from a clean pool.
+    """
+    yield
+    from palimpsesto.db.session import db
+
+    await db.close()

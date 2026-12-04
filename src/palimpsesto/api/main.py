@@ -15,7 +15,7 @@ from palimpsesto import __version__
 from palimpsesto.api.rbac import enforce_endpoint_role
 from palimpsesto.api.routes import api_router
 from palimpsesto.config import settings
-from palimpsesto.db.session import db
+from palimpsesto.db.session import db, verify_rls_binding
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +28,10 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
         # Test database connection
         async with db.session() as session:
             await session.execute(text("SELECT 1"))
+            if settings.require_rls:
+                # Fail fast if RLS would be inert (superuser role) or the
+                # policies were never applied — never log and continue.
+                await verify_rls_binding(session)
         logger.info("Database connection established")
         from palimpsesto.api.auth import fail_fast_if_insecure_production
 
