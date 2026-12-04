@@ -1537,13 +1537,13 @@
 </blockquote>
 <h2 id="contexto-c4">Contexto (C4)<a class="headerlink" href="#contexto-c4" title="Permanent link">&para;</a></h2>
 <pre class="mermaid"><code>flowchart LR
-    user["Cliente / CLI / API consumer"] --&gt;|"HTTP/JSON (REST)"| api["API FastAPI\nPalimpsesto"]
-    cli["CLI palimpsesto\n(typer)"] --&gt;|async SQLAlchemy| pg
-    api --&gt;|"auth (api_key/oidc)"| auth["auth + RBAC\nprincipal -&gt; tenant"]
-    api --&gt;|async SQLAlchemy + asyncpg| pg[("PostgreSQL 16\n+ pgvector\nRLS app.tenant_id")]
-    api --&gt;|HTTP| ollama["Ollama\nembeddings/LLM/NLI (opcional)"]
-    api --&gt;|HTTP| nli["NLI backend\ntransformers/ollama/fake"]
-    pg &lt;--&gt;|Alembic (migrator)| migr["migrator role"]</code></pre>
+    user["Cliente / CLI / API consumer"] --&gt;|"HTTP/JSON (REST)"| api["API FastAPI&lt;br/&gt;Palimpsesto"]
+    cli["CLI palimpsesto&lt;br/&gt;(typer)"] --&gt;|async SQLAlchemy| pg
+    api --&gt;|"auth (api_key/oidc)"| auth["auth + RBAC&lt;br/&gt;principal -&gt; tenant"]
+    api --&gt;|async SQLAlchemy + asyncpg| pg[("PostgreSQL 16&lt;br/&gt;+ pgvector&lt;br/&gt;RLS app.tenant_id")]
+    api --&gt;|HTTP| ollama["Ollama&lt;br/&gt;embeddings/LLM/NLI (opcional)"]
+    api --&gt;|HTTP| nli["NLI backend&lt;br/&gt;transformers/ollama/fake"]
+    pg &lt;--&gt;|Alembic migrator| migr["migrator role"]</code></pre>
 <p><strong>Trust boundaries:</strong> documentos = <strong>dados, nunca instruções</strong> (prompt-injection); <code>app</code> DB role não-superuser; <code>migrator</code> separado; auth fail-closed; tenant scoping 3 camadas; CORS allowlist; rate limit. Ver <a href="../../concepts/security-model/"><code>concepts/security-model.md</code></a>.</p>
 <h2 id="containers">Containers<a class="headerlink" href="#containers" title="Permanent link">&para;</a></h2>
 <ul>
@@ -1569,7 +1569,7 @@
     I[ingest]; T[temporal]; R[retrieval]; C[contradictions]; L[llm/NLI]
   end
   subgraph db["DB"]
-    S[session]; M[models]; P[(PostgreSQL+pgvector+RLS)]; AL[Alembic migrator]
+    S[session]; M[models]; P[(PostgreSQL pgvector RLS)]; AL[Alembic migrator]
   end
   A1--&gt;A2--&gt;A3--&gt;A4--&gt;domain; domain--&gt;S--&gt;P; AL--&gt;P</code></pre>
 <hr />

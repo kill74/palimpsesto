@@ -1558,87 +1558,69 @@
 <p><strong>Verificado contra o código + testes.</strong> Source of truth indicado por diagrama. Itens não verificados marcados. (Nenhum estado/transição inventado.)</p>
 </blockquote>
 <h2 id="1-version_status-versoes-de-documento-dbmodelsversionstatus-ingestpipelinepy">1. <code>version_status</code> (versões de documento) — <code>db.models.VersionStatus</code>, <code>ingest/pipeline.py</code><a class="headerlink" href="#1-version_status-versoes-de-documento-dbmodelsversionstatus-ingestpipelinepy" title="Permanent link">&para;</a></h2>
-<p><strong>Estados:</strong> <code>agendada</code>, <code>vigente</code>, <code>substituida</code>, <code>revogada</code>. <strong>Inicial</strong> <code>agendada</code>. <strong><code>revogada</code> existe no schema mas NENHUM código o produz automaticamente</strong> (nem endpoint; só pode ser posto por escrita direta; <strong>não-verificado</strong> em produção). </p>
+<p><strong>Estados:</strong> <code>agendada</code>, <code>vigente</code>, <code>substituida</code>, <code>revogada</code>. <strong>Inicial</strong> <code>agendada</code>. <strong><code>revogada</code> existe no schema mas NENHUM código o produz automaticamente</strong> (nem endpoint; só pode ser posto por escrita direta; <strong>não-verificado</strong> em produção).</p>
 <p><strong><code>_update_version_status(version)</code></strong> (ingestão, depois de insert; <code>today=date.today()</code>):
 - <code>if version.valid_from &gt; today</code> → <strong><code>agendada</code></strong>
 - <code>elif version.valid_to is not None and today &gt;= version.valid_to</code> → <strong><code>substituida</code></strong>
 - <code>else</code> → <strong><code>vigente</code></strong>
 - seguido de <code>_close_previous_version(version)</code>.</p>
-<p><strong><code>_close_previous_version(version)</code></strong>: <code>SELECT ... WHERE document_id=X AND id!=vid AND valid_from &lt; version.valid_from</code>; <strong><code>try/except: return</code></strong>; para cada <code>previous</code> com <strong><code>previous.valid_to IS NULL</code></strong> (não sobrescreve explícito): <code>previous.valid_to=version.valid_from; previous.status=substituida; if version.supersedes_id is None: version.supersedes_id=previous.id</code>. <strong><code>valid_to</code> explícito preservado.</strong></p>
+<p><strong><code>_close_previous_version(version)</code></strong>: <code>SELECT ... WHERE document_id=X AND id!=vid AND valid_from &lt; version.valid_from</code>; <strong><code>try/except: return</code></strong>; para cada <code>previous</code> com <strong><code>previous.valid_to IS NULL</code></strong> (não sobrescreve explícito): <code>previous.valid_to=version.valid_from; previous.status=substituida; if version.supersedes_id is None: version.supersedes_id=previous.id</code>. <strong><code>valid_to</code> explícito preservado.</strong>
 <pre class="mermaid"><code>stateDiagram-v2
-    [*] --&gt; agendada : insert
-(valid_from &gt; hoje)
-    [*] --&gt; vigente : insert
-(valid_from&lt;=hoje; valid_to futuro/nulo)
-    [*] --&gt; substituida : insert
-(valid_to&lt;=hoje)
-    agendada --&gt; vigente : (reavaliado na ingestão / quando data chega)
-    agendada --&gt; substituida : nova versão posterior fecha
-valid_to&lt;=hoje / nova versão valid_from
-    vigente --&gt; substituida : nova versão
-(valid_to=valid_from nova; valid_to explícito NÃO sobrescrito)
-+ supersedes link; OU valid_to&lt;=hoje
+    [*] --&gt; agendada : insert (valid_from &amp;gt; hoje)
+    [*] --&gt; vigente : insert (valid_from &amp;lt;= hoje, valid_to futuro/nulo)
+    [*] --&gt; substituida : insert (valid_to &amp;lt;= hoje)
+    agendada --&gt; vigente : reavaliado na ingestao, quando data chega
+    agendada --&gt; substituida : nova versao posterior fecha valid_to
+    vigente --&gt; substituida : nova versao, explicito NAO sobrescrito, supersedes, ou valid_to &amp;lt;= hoje
     substituida --&gt; [*]
-    revogada --&gt; [*] : NENHUM gatilho automático
-(revogada não é produzido pelo código)</code></pre>
-<p><strong><code>is_valid_at(d)</code></strong>: <code>d &gt;= valid_from AND NOT (valid_to IS NOT NULL AND d &gt;= valid_to)</code>. <strong><code>[valid_from, valid_to)</code>.</strong> <code>as_of</code> recuperação; <code>valid_to&gt;valid_from</code> CHECK. </p>
-<p><strong>Não verificado profundamente:</strong> <code>revogada</code>→<code>vigente</code> reactivação; <code>agendada</code>→<code>substituida</code> direto... (só transições observadas listadas; não há endpoint de transição manual para <code>version_status</code>; ver <code>docs/hardening/FINDINGS.md</code>).</p>
-<p><strong>Verificado contra tests:</strong> <code>tests/test_ingest_pipeline*</code>, <code>test_temporal*</code>, <code>test_diff*</code>, migração <code>valid_to&gt;valid_from</code>. </p>
+    revogada --&gt; [*] : NENHUM gatilho automatico</code></pre></p>
+<p><strong><code>is_valid_at(d)</code></strong>: <code>d &gt;= valid_from AND NOT (valid_to IS NOT NULL AND d &gt;= valid_to)</code>. <strong><code>[valid_from, valid_to)</code>.</strong> <code>as_of</code> recuperação; <code>valid_to&gt;valid_from</code> CHECK.</p>
+<p><strong>Não verificado profundamente:</strong> <code>revogada</code>→<code>vigente</code> reactivação; <code>agendada</code>→<code>substituida</code> direto; (só transições observadas listadas; não há endpoint de transição manual para <code>version_status</code>; ver <code>docs/hardening/FINDINGS.md</code>).</p>
+<p><strong>Verificado contra tests:</strong> <code>tests/test_ingest_pipeline*</code>, <code>test_temporal*</code>, <code>test_diff*</code>, migração <code>valid_to&gt;valid_from</code>.</p>
 <h2 id="2-nli_status-llmnlipy">2. <code>nli_status</code> — <code>llm/nli.py</code><a class="headerlink" href="#2-nli_status-llmnlipy" title="Permanent link">&para;</a></h2>
-<p><code>ok</code> | <code>unavailable</code>. <code>unavailable</code>=NLI indisponível/falha/…→<code>nli_score=0.0</code>, nunca raise; <code>ok</code>=avaliado. <strong>nli_score não é probabilidade calibrada.</strong> (Sem máquina multi-estado.) </p>
+<p><code>ok</code> | <code>unavailable</code>. <code>unavailable</code>=NLI indisponível/falha→<code>nli_score=0.0</code>, nunca raise; <code>ok</code>=avaliado. <strong>nli_score não é probabilidade calibrada.</strong> (Sem máquina multi-estado.)
 <pre class="mermaid"><code>stateDiagram-v2
-    [*] --&gt; ok : NLI backend responde
-(label + score; score clamp [0,1])
-    [*] --&gt; unavailable : backend indisponível / erro / fake sem... 
--&gt; nli_score=0.0; nunca converte em 'não contradição'</code></pre>
+    [*] --&gt; ok : NLI responde (label + score; clamp 0..1)
+    [*] --&gt; unavailable : indisponivel/erro, nli_score=0.0, nunca converte em nao-contradicao</code></pre></p>
 <h2 id="3-contradiction_status-contradictionsstatespy-valid_transitions-apiroutescontradictionspatch-contradictionsservice">3. <code>contradiction_status</code> — <code>contradictions/states.py</code> <code>VALID_TRANSITIONS</code>, <code>api/routes/contradictions.PATCH</code>, <code>contradictions.service</code><a class="headerlink" href="#3-contradiction_status-contradictionsstatespy-valid_transitions-apiroutescontradictionspatch-contradictionsservice" title="Permanent link">&para;</a></h2>
-<p><strong>Estados:</strong> <code>candidata</code>,<code>pendente</code>,<code>confirmada</code>,<code>rejeitada</code>,<code>descartada</code>,<code>resolvida</code>. <strong>Inicial <code>candidata</code>.</strong> </p>
-<p><strong><code>assert_transition(current,target)</code></strong>: <code>current==target</code> no-op idempotente; senão <code>can_transition</code>. <code>ContradictionStatus(update.status)</code>→<strong>400</strong> invalid name; <code>InvalidTransitionError</code>→<strong>409</strong>. <code>PATCH</code> seta <code>reviewed_by</code>,<code>reviewed_at</code>. </p>
+<p><strong>Estados:</strong> <code>candidata</code>,<code>pendente</code>,<code>confirmada</code>,<code>rejeitada</code>,<code>descartada</code>,<code>resolvida</code>. <strong>Inicial <code>candidata</code>.</strong></p>
+<p><strong><code>assert_transition(current,target)</code></strong>: <code>current==target</code> no-op idempotente; senão <code>can_transition</code>. <code>ContradictionStatus(update.status)</code>→<strong>400</strong> invalid name; <code>InvalidTransitionError</code>→<strong>409</strong>. <code>PATCH</code> seta <code>reviewed_by</code>,<code>reviewed_at</code>.</p>
 <p><strong><code>VALID_TRANSITIONS</code>:</strong>
 - <code>candidata</code> → <code>descartada</code>, <code>pendente</code>
 - <code>pendente</code> → <code>confirmada</code>, <code>rejeitada</code>
 - <code>confirmada</code> → <code>resolvida</code>, <code>pendente</code> (<strong>reopen</strong>; <code>reopen</code> só confirmada→pendente)
 - <code>descartada</code>,<code>rejeitada</code>,<code>resolvida</code> → <strong>terminal</strong>
-- <code>resolvida</code> também quando uma versão deixa de ser válida (<strong><code>resolve_if_inactive</code></strong> — ver <code>contradictions/service.py</code>; <strong>não-verificado em profundidade</strong>).</p>
+- <code>resolvida</code> também quando uma versão deixa de ser válida (<strong><code>resolve_if_inactive</code></strong>; <strong>não-verificado em profundidade</strong>).
 <pre class="mermaid"><code>stateDiagram-v2
-    [*] --&gt; candidata : detetado
-(NLI; tenant)
+    [*] --&gt; candidata : detetado (NLI, tenant)
     candidata --&gt; pendente : review
     candidata --&gt; descartada : review
     pendente --&gt; confirmada : review
     pendente --&gt; rejeitada : review
     confirmada --&gt; resolvida : review
     confirmada --&gt; pendente : reopen
-    confirmada --&gt; resolvida : versão deixa de ser válida (resolve_if_inactive)
+    confirmada --&gt; resolvida : versao deixa de ser valida (resolve_if_inactive)
     descartada --&gt; [*]
     rejeitada --&gt; [*]
-    resolvida --&gt; [*]</code></pre>
+    resolvida --&gt; [*]</code></pre></p>
 <p><strong>Verificado contra <code>tests/test_contradictions*</code>, <code>states</code>, <code>test_rbac</code> (<code>PATCH</code> editor/<code>DELETE</code> admin), 409.</strong></p>
 <h2 id="4-ingest-pipeline-ingestpipelinepy-ingest_document">4. Ingest pipeline (<code>ingest/pipeline.py</code> <code>ingest_document</code>)<a class="headerlink" href="#4-ingest-pipeline-ingestpipelinepy-ingest_document" title="Permanent link">&para;</a></h2>
 <pre class="mermaid"><code>stateDiagram-v2
-    [*] --&gt; validated : resolve path;
-path-traversal check; allowed ext
-    validated --&gt; snapshot : Snapshot raw (raw_path)
-    snapshot --&gt; parsed : parse (PDF/DOCX/MD/TXT);
-ParseError
-    parsed --&gt; versioned : version_no; content_hash;
-status agendada + insert
+    [*] --&gt; validated : resolve path, path-traversal check, allowed ext
+    validated --&gt; snapshot : Snapshot raw raw_path
+    snapshot --&gt; parsed : parse PDF DOCX MD TXT, ParseError
+    parsed --&gt; versioned : version_no, content_hash, status agendada, insert
     versioned --&gt; status_updated : _update_version_status
-    status_updated --&gt; chunks : chunk_document;
-chunks tenant; embeddings (Ollama; n/a-&gt;null)
-+ tsv trigger
-    chunks --&gt; contradictions : contradiction pipeline
-(nli_status; não quebra)
-    contradictions --&gt; committed : session.commit (Database.session)
-atomic; rollback on error
+    status_updated --&gt; chunks : chunk_document, tenant, embeddings, tsv
+    chunks --&gt; contradictions : contradiction pipeline, nli_status, nao quebra
+    contradictions --&gt; committed : session.commit atomic, rollback on error
     committed --&gt; [*]
-    parsed --&gt; failed : IngestionError; rollback; raise
-(never silent)
-    validated --&gt; failed : IngestionError; raise
+    parsed --&gt; failed : IngestionError, rollback, raise, never silent
+    validated --&gt; failed : IngestionError, raise
     failed --&gt; [*]</code></pre>
-<p><strong><code>_close_previous_*</code> never breaks ingestion</strong> (<code>try/except return</code>; <code>continue</code>); embeddings falham→null (não bloqueia); contradiction NLI <code>nli_status</code>. <strong><code>session</code> commit/rollback</strong> <code>Database.session</code>. <strong>RLS WITH CHECK</strong> tenant. <code>_update_version_status</code>... <strong>atomicidade</strong>... ver FINDINGS.</p>
+<p><strong><code>_close_previous_*</code> never breaks ingestion</strong> (<code>try/except return</code>; <code>continue</code>); embeddings falham→null; contradiction NLI <code>nli_status</code>. <strong><code>session</code> commit/rollback</strong> <code>Database.session</code>. <strong>RLS WITH CHECK</strong> tenant. <strong>atomicidade</strong> ver FINDINGS.</p>
 <h2 id="5-rate-limiting-circuit-ratelimitpy-auth">5. Rate limiting / circuit (<code>ratelimit.py</code>) &amp; auth<a class="headerlink" href="#5-rate-limiting-circuit-ratelimitpy-auth" title="Permanent link">&para;</a></h2>
-<p>Sliding-window <code>RateLimiter</code>; <code>check</code>→429+<code>Retry-After</code>; <code>reset</code>. <strong>Sem circuit breaker NLI no código</strong> (não documentado como existente); <code>nli_status</code>. <strong>Startup fail-fast</strong> <code>require_rls</code>/auth/CORS. </p>
+<p>Sliding-window <code>RateLimiter</code>; <code>check</code>→429+<code>Retry-After</code>; <code>reset</code>. <strong>Sem circuit breaker NLI no código</strong> (não documentado como existente); <code>nli_status</code>. <strong>Startup fail-fast</strong> <code>require_rls</code>/auth/CORS.</p>
 
 
 

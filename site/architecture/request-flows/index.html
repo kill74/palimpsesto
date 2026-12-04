@@ -474,6 +474,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#post-ask-rag-nli-grounding" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        POST /ask (RAG + NLI + grounding)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#diff-getpost-diff-_diff_sections-align" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1493,6 +1504,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#post-ask-rag-nli-grounding" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        POST /ask (RAG + NLI + grounding)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#diff-getpost-diff-_diff_sections-align" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1533,7 +1555,7 @@
 
 <h1 id="fluxos-de-pedido-sequencias">Fluxos de pedido (sequências)<a class="headerlink" href="#fluxos-de-pedido-sequencias" title="Permanent link">&para;</a></h1>
 <blockquote>
-<p>Fonte verificada. </p>
+<p>Fonte verificada. (Nota: mermaid sequence messages sanitizadas, sem parênteses/<code>;</code>.)</p>
 </blockquote>
 <h2 id="ingest-post-documents-post-documentsidversions-cli-ingest">Ingest (<code>POST /documents</code>, <code>POST /documents/{id}/versions</code>, CLI <code>ingest</code>)<a class="headerlink" href="#ingest-post-documents-post-documentsidversions-cli-ingest" title="Permanent link">&para;</a></h2>
 <p><pre class="mermaid"><code>sequenceDiagram
@@ -1544,16 +1566,17 @@
     participant P as IngestionPipeline
     participant DB as PostgreSQL+RLS
     C-&gt;&gt;A: POST /documents
-    A-&gt;&gt;Auth: auth_context (api_key/oidc-&gt;Principal)
-    Auth-&gt;&gt;Auth: enforce_endpoint_role (editor)
-    A-&gt;&gt;P: ingest_document(...)
-    P-&gt;&gt;P: resolve path; path-traversal; ext; snapshot
-    P-&gt;&gt;DB: insert version (tenant; status agendada; hash)
-    P-&gt;&gt;P: _update_version_status; _close_previous_version
-    P-&gt;&gt;DB: insert chunks (+embedding; tsv); tenant
-    P-&gt;&gt;DB: contradictions (nli_status); commit
-    P--&gt;&gt;A: DocumentVersion; A--&gt;&gt;C: 200</code></pre>
-(WITH CHECK RLS; tenant; <code>nli_status</code>; IngestionError→raise.)</p>
+    A-&gt;&gt;Auth: auth_context api_key/oidc -&gt; Principal
+    Auth-&gt;&gt;Auth: enforce_endpoint_role editor
+    A-&gt;&gt;P: ingest_document
+    P-&gt;&gt;P: resolve path, path-traversal, ext, snapshot
+    P-&gt;&gt;DB: insert version tenant status agendada hash
+    P-&gt;&gt;P: _update_version_status, _close_previous_version
+    P-&gt;&gt;DB: insert chunks embedding tsv, tenant
+    P-&gt;&gt;DB: contradictions nli_status, commit
+    P--&gt;&gt;A: DocumentVersion
+    A--&gt;&gt;C: 200</code></pre>
+WITH CHECK RLS; tenant; <code>nli_status</code>; IngestionError raise.</p>
 <h2 id="as_of-query-get-search-post-ask-get-diff"><code>as_of</code> query (<code>GET /search</code>, <code>POST /ask</code>, <code>GET /diff</code>)<a class="headerlink" href="#as_of-query-get-search-post-ask-get-diff" title="Permanent link">&para;</a></h2>
 <p><pre class="mermaid"><code>sequenceDiagram
     autonumber
@@ -1561,33 +1584,53 @@
     participant A as API
     participant R as TemporalRetriever
     participant DB as PG+RLS
-    C-&gt;&gt;A: GET /search?query&amp;as_of
-    A-&gt;&gt;A: auth+RBAC(reader); get_db(tenant)
-    A-&gt;&gt;R: search(query, as_of, top_k, min_score, hybrid_alpha)
-    R-&gt;&gt;DB: version_id WHERE valid_from&lt;=as_of AND (valid_to IS NULL OR valid_to&gt;as_of) + tenant
-    R-&gt;&gt;DB: BM25 (tsv @@ sanitized tsquery) + vector (&lt;=&gt;) hybrid + tenant COALESCE + RLS
-    R--&gt;&gt;A: results; A--&gt;&gt;C: 200</code></pre>
-<code>POST /ask</code> → RAG + NLI <code>nli_status</code> + <code>no_evidence</code> + numeric grounding + <code>nli_score</code> não-calibrado.</p>
+    C-&gt;&gt;A: GET /search query as_of
+    A-&gt;&gt;A: auth+RBAC reader, get_db tenant
+    A-&gt;&gt;R: search query as_of top_k min_score hybrid_alpha
+    R-&gt;&gt;DB: version filter valid_from/valid_to + tenant
+    R-&gt;&gt;DB: BM25 sanitized tsquery + vector + hybrid + tenant + RLS
+    R--&gt;&gt;A: results
+    A--&gt;&gt;C: 200</code></pre>
+<code>POST /ask</code> RAG + NLI <code>nli_status</code> + <code>no_evidence</code> + numeric grounding + <code>nli_score</code> não-calibrado.</p>
+<h2 id="post-ask-rag-nli-grounding"><code>POST /ask</code> (RAG + NLI + grounding)<a class="headerlink" href="#post-ask-rag-nli-grounding" title="Permanent link">&para;</a></h2>
+<pre class="mermaid"><code>sequenceDiagram
+    autonumber
+    C-&gt;&gt;A: POST /ask question as_of
+    A-&gt;&gt;A: auth + RBAC reader, get_db tenant
+    A-&gt;&gt;R: retrieve evidence hybrid as_of tenant RLS
+    alt evidencia insuficiente
+        A-&gt;&gt;A: no_evidence
+        A--&gt;&gt;C: recusa nao inventa nao adivinha
+    else evidencia
+        A-&gt;&gt;L: NLI/grounding nli_status
+        alt nli_status unavailable
+            L--&gt;&gt;A: nli_score=0.0 nli_status=unavailable
+            A--&gt;&gt;C: sem NLI verificado, NAO trata como nao-contradicao
+        else nli_status ok
+            A-&gt;&gt;A: citacoes, numeric grounding, nli_score nao-calibrado
+            A--&gt;&gt;C: resposta ancorada documento versao seccao pagina validade
+        end
+    end</code></pre>
 <h2 id="diff-getpost-diff-_diff_sections-align">Diff (<code>GET/POST /diff</code>, <code>_diff_sections</code>, <code>align</code>)<a class="headerlink" href="#diff-getpost-diff-_diff_sections-align" title="Permanent link">&para;</a></h2>
 <p><pre class="mermaid"><code>sequenceDiagram
     autonumber
-    C-&gt;&gt;A: GET /diff version_a/version_b
-    A-&gt;&gt;DB: versions + sections + chunks (tenant; as_of)
-    A-&gt;&gt;A: extract_sections; content_sections; align_sections (1↔1 semantic||positional; _align_positional)
-    A-&gt;&gt;A: _diff_sections; _update... classify (ChangeType; nli); normalize; numbers; negations
-    A-&gt;&gt;DB: contradictions (nli_status; symmetric; tenant; 409...)
-    A--&gt;&gt;C: DiffResult (alignment_mode; changes; summary; nli_status)</code></pre>
-1↔1; <strong>não</strong> N↔M; <code>alignment_mode=semantic|positional</code>. </p>
+    C-&gt;&gt;A: GET /diff version_a version_b
+    A-&gt;&gt;DB: versions sections chunks tenant as_of
+    A-&gt;&gt;A: extract_sections, content_sections, align_sections 1-1 semantic||positional, _align_positional
+    A-&gt;&gt;A: _diff_sections, classify ChangeType nli, normalize, numbers, negations
+    A-&gt;&gt;DB: contradictions nli_status symmetric tenant
+    A--&gt;&gt;C: DiffResult alignment_mode changes summary nli_status</code></pre>
+1↔1; <strong>não</strong> N↔M; <code>alignment_mode=semantic|positional</code>.</p>
 <h2 id="auth-tenant-binding-wp1">Auth + tenant binding (WP1)<a class="headerlink" href="#auth-tenant-binding-wp1" title="Permanent link">&para;</a></h2>
 <pre class="mermaid"><code>sequenceDiagram
     autonumber
-    C-&gt;&gt;A: request + Authorization/X-API-Key
-    A-&gt;&gt;Auth: auth_context: api_key | validate_oidc_token (JWKS; iss/aud/exp/nbf; alg allow-list; tenant claim)
-    Auth--&gt;&gt;A: Principal(tenant_id,roles,scopes,subject) OR 401 unauthorized
-    A-&gt;&gt;A: enforce_endpoint_role (ENDPOINT_ROLES; fail-closed 403; before validation)
-    A-&gt;&gt;DB: get_db: session(tenant=principal.tenant_id or default)
-    DB-&gt;&gt;DB: app-layer tenant filter + raw COALESCE + SET app.tenant_id LOCAL + RLS
-    DB--&gt;&gt;A: tenant-scoped rows only (fail-closed 0; WITH CHECK; rls_bypass migrator)</code></pre>
+    C-&gt;&gt;A: request Authorization/X-API-Key
+    A-&gt;&gt;Auth: auth_context api_key OR validate_oidc_token JWKS iss/aud/exp/nbf alg-allowlist tenant-claim
+    Auth--&gt;&gt;A: Principal tenant_id roles scopes subject OR 401 unauthorized
+    A-&gt;&gt;A: enforce_endpoint_role ENDPOINT_ROLES fail-closed 403 before validation
+    A-&gt;&gt;DB: get_db session tenant or default
+    DB-&gt;&gt;DB: app-layer filter + raw COALESCE + SET app.tenant_id LOCAL + RLS
+    DB--&gt;&gt;A: tenant-scoped rows only fail-closed 0, WITH CHECK, rls_bypass migrator</code></pre>
 <hr />
 <p><em>Source of truth: <code>api/routes</code>, <code>ingest</code>, <code>retrieval</code>, <code>temporal</code>, <code>contradictions</code>, <code>api/auth</code>, <code>api/rbac</code>, <code>db/session</code>.</em></p>
 
