@@ -37,6 +37,7 @@ dependencies = [
     "python-multipart>=0.0.9",
     "scipy>=1.13.0",
     "tenacity>=8.4.0",
+    "pyjwt[crypto]>=2.13.0",
 ]
 
 [project.optional-dependencies]

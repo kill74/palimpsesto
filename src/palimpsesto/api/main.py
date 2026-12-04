@@ -12,7 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
 from palimpsesto import __version__
-from palimpsesto.api.auth import require_auth as _require_auth
+from palimpsesto.api.auth import auth_context as _auth_context
 from palimpsesto.api.routes import api_router
 from palimpsesto.config import settings
 from palimpsesto.db.session import db
@@ -66,7 +66,7 @@ app.add_middleware(
 )
 
 # Include API routes
-app.include_router(api_router, dependencies=[Depends(_require_auth)])
+app.include_router(api_router, dependencies=[Depends(_auth_context)])
 
 
 @app.get("/health")
