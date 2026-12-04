@@ -132,3 +132,54 @@ Baseline **71%** → **75.69%**. `db/session.py` **81%→85%**; `api/rbac.py` no
 - Testes: `test_auth_oidc`, `test_rbac`, `test_authz_matrix`, `test_tenant_scoping`, `test_rls`, `test_rls_integration`, `test_config`, +conftest disposal.
 - Docs: `docs/adr/0001-auth-and-tenant-isolation.md`, `docs/hardening/BASELINE.md`, este ficheiro, `.env.example`, `README`.
 - Outputs raw desta data em `/tmp/opencode/gate_output.txt` (não versionado; conteúdo copiado verbatim em §1).
+
+## 9. WP1 fix-ups (pedido explícito do utilizador; nada pushed)
+
+**Branch `hardening/wp1-auth-tenancy`.** Gate re-executada; output real desta data.
+
+### WP1-F1 — RLS fail-closed (antes: no-op sem GUC; **migração 004 reescrita**)
+- **Política `tenant_isolation`:** `tenant_id::text = NULLIF(current_setting('app.tenant_id', true), '')`. **GUC vazio/ausente → `tenant_id = NULL` → 0 linhas (FAIL-CLOSED).** `''` tratado como vazio (pooled `SET LOCAL` reseta para `''`, não NULL). `USING`+`WITH CHECK`.
+- **Bypass explícito + auditado:** `OR (EXISTS (SELECT 1 FROM pg_roles WHERE rolname='rls_bypass') AND pg_has_role(current_user,'rls_bypass','MEMBER'))`. `EXISTS` (pg_has_role erra com role inexistente). **Bypass NÃO é GUC** — **PG16 `GRANT SET ON PARAMETER` não restringe GUC custom `app.*` (testado)**; por role **não é auto-concedível** (`GRANT rls_bypass TO app`→permission denied, testado); `app` **não** é membro. `set_rls_bypass(actor,reason)` recusa não-membros + **audita** `palimpsesto.audit`. **Migrações** como `migrator`; `alembic/env.py` audita `role`/`rls_bypass_member`. **Sem tenant → 0 linhas; conexões raw/admin precisam de role `migrator`/`rls_bypass`, não no-op.**
+- `verify_rls_binding` reforçado (rejeita `rolsuper`/`rolbypassrls`/`rls_bypass`-member; exige role; `PALIMPSESTO_REQUIRE_RLS`→fail-fast). ADR-0001 atualizado. **Q2 KNN re-medido sob política final:** `Index Scan idx_chunks_embedding` ~12ms + `pg_authid`; `Rows Removed by Filter`. **v1→v2 modo(b):** unscoped+seqscan→**fail-closed 0 linhas**. 
+- **`make test`:** `-m not integration`; integração separada **como `app`**.
+
+### WP1-F2 — roles separados `migrator`/`app` (não-superuser, `NOBYPASSRLS`)
+- `rls_bypass` NOLOGIN; `migrator` (member, **dono** + `GRANT CREATE schema` + `ALTER DEFAULT PRIVILEGES...GRANT app`); `app` não-member + `GRANT ALL`; `NOBYPASSRLS`; `NOSUPERUSER`. `migrator` corre Alembic (migration **001 `CREATE EXTENSION IF NOT EXISTS` no-op sem superuser**; testado); app só lê/escreve. 
+- `docker-init.sql` (compose fresh-volume) + `docker-compose.yml` app role + **`docker-compose.production.yml`** (`PALIMPSESTO_ENVIRONMENT=production`, **`PALIMPSESTO_REQUIRE_RLS=true`**, auth hints) + `PALIMPSESTO_REQUIRE_RLS=true` **perfil production**. **CI**: provisiona roles, migra como `migrator`, **testes como `app`**; **unit-tests `-m not integration` sem `PALIMPSESTO_DATABASE_URL=app`** (não quebrar `test_default_settings`). `PALIMPSESTO_DATABASE_URL` app vs `DATABASE_URL` migrator. `env.py` audit micro-txn committed. 
+- **Corrigido pré-existente:** `docker-compose`/CI `POSTGRES_USER|DB=palipsesto`→**`palimpsesto`**. 
+- **`alembic env.py` commit:** audit antes de `context.begin_transaction` **não commitava**; corrigido micro-txn.
+
+### WP1-F3 — Python **3.12/3.13** fixo + reproducível
+- `requires-python=">=3.12,<3.14"`, Dockerfile `python:3.12-slim-bookworm`, **CI `['3.12','3.13']`**. **pin `fastapi==0.165.0`** (fresh3.12 puxava fastapi0.165.1+otel1.46.0 incompatíveis→500; verificado). **Gate re-executada Python 3.12.16 (`mise`):** ruff✅ mypy `--strict`(41)✅ **`pytest -m not integration --cov`: 440 passed + cov 73.38%**✅ **`-m integration`(app): 11+1 skipped**✅ **bandit `-ll` 0/0/0**✅ **pip-audit `--skip-editable`**✅. (3.15 local também verde.)
+- *honesto:* `StarletteDeprecationWarning: httpx2` pré-existente (não-erro); CI não executável localmente.
+
+### WP1-F4 — bandit B110 + `test_ingest_command` + CLI
+- **B110 `nli_transformers`: corrigido** (remover `try/except/pass` redundante; torch já exigido por `from_pretrained`; **guard externo** `logger.warning`+`_available=False`, **nada suprimido**). bandit **Low0/Med0/High0**. 
+- **`test_ingest_command` causa-raiz:** asyncpg pool + **`asyncio.run` cross-event-loop** + `pool_pre_ping` ("Future attached to a different loop"/"Event loop is closed"); WP1 fix = conftest `_dispose_shared_db_pool` por teste; `test_cli` isolado **16/16**; **não quarentenado**. 
+- **CLI `palimpsesto health`:** `SELECT 1` **não engolido** → print + `raise` → **exit non-zero**; teste `test_health_command_fails_when_select1_fails`. *(Antes `except→print→exit0` vacuamente + mascarava `_bind_rls_tenant`/asyncpg.)*
+
+### WP1-F5 — REPORT coverage check (pedido); verificação + implementação
+| Requisito | Onde (teste + REPORT) |
+|---|---|
+| **cross-tenant parametrizado por rota OpenAPI** | `test_authz_matrix.py::test_cross_tenant_isolation_per_route` — `@pytest.mark.parametrize(API_OPERATIONS)` **16 routes**: tenant-B admin, marcador `TENANT_A_SECRET_MARKER` nunca na resposta + tenant-A intacto. + `TestCrossTenantIsolation`. |
+| **matriz papel×endpoint** | `test_rbac.py` unit role matrix (`reader`/`editor`/`admin`, `_WEAK_ROLES_FOR`, registry↔OpenAPI both ways, unregistered→403, missing-route→403) + `test_authz_matrix` `test_every_openapi_route_rejects_weak_principal` / `...passes_sufficient_principal`. |
+| **token (alg=none, aud, exp)** | `test_auth_oidc` + `test_authz_matrix::test_credential_matrix` (16-cases incl. `alg=none`, `HS256`, `exp`, `nbf`, `aud`, `iss`, missing tenant, no roles, malformed, wrong key, missing header, garbage; 401 vs403; nunca segredo). |
+| **log sem segredos** | `test_authz_matrix::TestSecretFreeLogging` (token/key nunca em logs; 401/403/api_key) + `test_auth_oidc`. |
+| **migração 004 sobre BD semeada** | verificado `mig004_seed` (migrator): `alembic upgrade 003`→seed 2 tenants→**004 →4 policies, dados intactos**→`downgrade -1`→0 policies, intacto→`upgrade`. + `test_rls_integration`. Output abaixo. |
+| camada ORM/raw + cláusula COALESCE + static guard | `test_tenant_scoping`. | **camada RLS + bypass + no-GUC→0 + verify + pg_policies + UPDATE/DELETE no-op + WITH CHECK + no-leak + app-cannot-self-grant** | `test_rls` + `test_rls_integration`. |
+
+**Migração 004 sobre BD semeada (output real `mig004_seed`, Python3.12, role migrator):**
+```
+alembic upgrade 003_tenant_id   -> 3 migrations ran
+INSERT ... ('A','tenant-a'),('B','tenant-b'); seeded count=2
+alembic upgrade head            Running upgrade 003_tenant_id -> 004_rls
+pg_policies tenant_isolation    chunks contradictions document_versions documents (4)
+data intact                     count=2; tenants tenant-a,tenant-b
+alembic downgrade -1            Running downgrade 004_rls -> 003_tenant_id; policies=0; data intact count=2
+alembic upgrade head            Running upgrade 003_tenant_id -> 004_rls
+```
+
+**Gate Python 3.12.16 (real):** `ruff`✅ · `mypy --strict` 41✅ · **`-m not integration --cov` 440 passed cov73.38%**✅ · `-m integration`(app) **11+1**✅ · `bandit -ll` **0/0/0**✅ · `pip-audit --skip-editable`✅.
+
+### Nota honesta extra (regressão encontrada)
+- `make test` no meu branch: `make test` + `_dispose_shared_db_pool` + `make test-...`. `test_config` `test_default_settings` precisa env **limpa** (não passar `PALIMPSESTO_DATABASE_URL` a unit tests). asyncpg pool disposal por teste é a correção causa-raiz; nada pushed.

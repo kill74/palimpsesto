@@ -381,6 +381,61 @@ class TestCrossTenantIsolation:
 
 
 # ---------------------------------------------------------------------------
+# Cross-tenant isolation parametrized over EVERY non-infra OpenAPI route
+# ---------------------------------------------------------------------------
+
+_TENANT_A_MARKER = "TENANT_A_SECRET_MARKER_9f3c"
+
+
+@pytest.mark.parametrize(("method", "path"), API_OPERATIONS)
+async def test_cross_tenant_isolation_per_route(
+    oidc, api_client: AsyncClient, method: str, path: str
+) -> None:
+    """tenant-B ADMIN can neither read nor mutate tenant-A data — on EVERY route.
+
+    Regardless of status code (404/403/422/200...), the tenant-A marker must
+    never appear in the response, and tenant-A data must be untouched after.
+    """
+    private_key, jwks = oidc
+    token_a = bearer(mint(private_key, roles=["editor"], tenant="acme"))
+    token_b = bearer(mint(private_key, roles=["admin"], tenant="other"))
+
+    with respx.mock(assert_all_mocked=False) as router:
+        router.get(JWKS_URL).respond(200, json=jwks)
+
+        created = await api_client.post(
+            "/documents",
+            json={"title": _TENANT_A_MARKER, "source_uri": None},
+            headers=token_a,
+        )
+        assert created.status_code == 200, created.text
+        a_id = created.json()["id"]
+
+        url = (
+            path.replace("{document_id}", str(a_id))
+            .replace("{version_id}", "1")
+            .replace("{contradiction_id}", "1")
+        )
+        response = await api_client.request(
+            method,
+            url,
+            headers=token_b,
+            json={} if method in ("POST", "PATCH", "PUT") else None,
+        )
+
+        # 1) no tenant-A data leaked in the response (status code is irrelevant)
+        assert _TENANT_A_MARKER not in response.text, (
+            f"{method} {path}: tenant-A data leaked to tenant-B (status {response.status_code})"
+        )
+        # 2) tenant-A data unchanged (no cross-tenant mutation), checked as tenant-A
+        still = await api_client.get(f"/documents/{a_id}", headers=token_a)
+        assert still.status_code == 200
+        assert _TENANT_A_MARKER in still.text
+        versions = await api_client.get(f"/documents/{a_id}/versions", headers=token_a)
+        assert versions.status_code == 200
+
+
+# ---------------------------------------------------------------------------
 # Secret-free logging
 # ---------------------------------------------------------------------------
 
