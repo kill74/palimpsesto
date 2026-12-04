@@ -58,9 +58,13 @@ class Document(Base):
     """A document entity (e.g., 'Regulamento de Férias')."""
 
     __tablename__ = "documents"
+    __table_args__ = (UniqueConstraint("tenant_id", "title", name="uq_documents_tenant_title"),)
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     title: Mapped[str] = mapped_column(String(500), nullable=False)
+    tenant_id: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="default", server_default="default"
+    )
     source_uri: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
@@ -94,6 +98,9 @@ class DocumentVersion(Base):
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     document_id: Mapped[int] = mapped_column(
         BigInteger, ForeignKey("documents.id", ondelete="CASCADE"), nullable=False
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="default", server_default="default"
     )
     version_no: Mapped[int] = mapped_column(Integer, nullable=False)
     content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
@@ -149,6 +156,9 @@ class Chunk(Base):
         ForeignKey("document_versions.id", ondelete="CASCADE"),
         nullable=False,
     )
+    tenant_id: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="default", server_default="default"
+    )
     section: Mapped[str | None] = mapped_column(String(100))
     position: Mapped[int] = mapped_column(Integer, nullable=False)
     page: Mapped[int | None] = mapped_column(Integer)
@@ -174,6 +184,9 @@ class Contradiction(Base):
     )
     chunk_b_id: Mapped[int] = mapped_column(
         BigInteger, ForeignKey("chunks.id", ondelete="CASCADE"), nullable=False
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="default", server_default="default"
     )
     nli_score: Mapped[float] = mapped_column(Float, nullable=False)
     nli_label: Mapped[str | None] = mapped_column(String(20))
