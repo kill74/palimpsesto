@@ -1,0 +1,19 @@
+# Production overlay (apply with: docker compose -f docker-compose.yml -f docker-compose.production.yml up)
+# Requires: `alembic upgrade head` already applied as `migrator`, app role granted,
+# real secrets in env (never committed). WP1 fail-fast + RLS hardening.
+services:
+  api:
+    environment:
+      PALIMPSESTO_ENVIRONMENT: production
+      # WP1: refuse to start if RLS would be inert (superuser/BYPASSRLS/rls_bypass
+      # member) or migration 004_rls is missing. App role is non-superuser.
+      PALIMPSESTO_REQUIRE_RLS: "true"
+      # WP1: production forbids auth_mode=none; set real secrets, e.g.:
+      # PALIMPSESTO_AUTH_MODE: oidc
+      # PALIMPSESTO_OIDC_ISSUER: ...
+      # PALIMPSESTO_OIDC_AUDIENCE: ...
+      # PALIMPSESTO_OIDC_JWKS_URL: ...
+      # WP2.1 CORS allowlist (production forbids `*`):
+      # PALIMPSESTO_CORS_ORIGINS: ["https://your.example"]
+      # WP2.2 rate limiting (in-memory per worker; shared store for multi-worker):
+      PALIMPSESTO_RATE_LIMIT_ENABLED: "true"

@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import sys
 from logging.config import fileConfig
 
 from alembic import context
-from sqlalchemy import engine_from_config, pool
+from sqlalchemy import engine_from_config, pool, text
+
+audit_logger = logging.getLogger("palimpsesto.audit")
 
 # Add project root to path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -77,6 +80,22 @@ def run_migrations_online() -> None:
     )
 
     with connectable.connect() as connection:
+        # WP1 RLS is FAIL-CLOSED: migrations must run on an explicit,
+        # restricted role (`migrator`, member of `rls_bypass`). Audit in a
+        # dedicated micro-transaction that commits BEFORE alembic's own,
+        # so no extra connection-level state leaks into migration state.
+        try:
+            with connection.begin():
+                current_user = connection.execute(text("SELECT current_user")).scalar()
+                bypass = connection.execute(
+                    text("SELECT pg_has_role(current_user, 'rls_bypass', 'MEMBER')")
+                ).scalar()
+            audit_logger.warning(
+                "Alembic migration role=%s rls_bypass_member=%s", current_user, bypass
+            )
+        except Exception:  # noqa: BLE001 - non-PG backends have no roles/RLS
+            audit_logger.warning("Alembic migration on a non-PG backend; RLS not applicable")
+
         context.configure(
             connection=connection,
             target_metadata=target_metadata,

@@ -254,7 +254,11 @@ def health() -> None:
                 await session.execute(text("SELECT 1"))
                 console.print("[green]✓[/green] Database: connected")
             except Exception as e:
+                # never swallow a failed DB health check: report AND exit
+                # non-zero so `palimpsesto health` + callers/tests can rely
+                # on it (no silent success when SELECT 1 fails).
                 console.print(f"[red]✗[/red] Database: {e}")
+                raise
 
             # Check Ollama
             from palimpsesto.llm.client import OllamaClient

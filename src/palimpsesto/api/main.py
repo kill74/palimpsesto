@@ -12,10 +12,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
 from palimpsesto import __version__
-from palimpsesto.api.auth import require_auth as _require_auth
+from palimpsesto.api.ratelimit import RateLimitMiddleware
+from palimpsesto.api.rbac import enforce_endpoint_role
 from palimpsesto.api.routes import api_router
 from palimpsesto.config import settings
-from palimpsesto.db.session import db
+from palimpsesto.db.session import db, verify_rls_binding
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +29,10 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
         # Test database connection
         async with db.session() as session:
             await session.execute(text("SELECT 1"))
+            if settings.require_rls:
+                # Fail fast if RLS would be inert (superuser role) or the
+                # policies were never applied — never log and continue.
+                await verify_rls_binding(session)
         logger.info("Database connection established")
         from palimpsesto.api.auth import fail_fast_if_insecure_production
 
@@ -57,6 +62,10 @@ app = FastAPI(
 )
 
 # Add CORS middleware
+# WP2.2 rate limiting (config-gated PALIMPSESTO_RATE_LIMIT_ENABLED; default off)
+app.add_middleware(RateLimitMiddleware)
+
+# Add CORS middleware
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,  # `PALIMPSESTO_CORS_ORIGINS`; restrict in production
@@ -65,8 +74,9 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Include API routes
-app.include_router(api_router, dependencies=[Depends(_require_auth)])
+# Include API routes: authenticate then enforce the endpoint's minimum role
+# (fail-closed — see palimpsesto.api.rbac). /health and / stay unauthenticated.
+app.include_router(api_router, dependencies=[Depends(enforce_endpoint_role)])
 
 
 @app.get("/health")

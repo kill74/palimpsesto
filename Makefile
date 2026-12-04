@@ -48,7 +48,7 @@ logs: ## Show logs from all services
 # Testing
 test: ## Run tests
 	@echo "$(YELLOW)Running tests...$(NC)"
-	pytest tests/ -v --tb=short
+	pytest tests/ -v --tb=short -m "not integration"
 	@echo "$(GREEN)Tests passed$(NC)"
 
 test-unit: ## Run unit tests only
@@ -65,6 +65,10 @@ test-cov: ## Run tests with coverage
 	@echo "$(YELLOW)Running tests with coverage...$(NC)"
 	pytest tests/ -v --tb=short --cov=palimpsesto --cov-report=term-missing --cov-report=html
 	@echo "$(GREEN)Coverage report generated$(NC)"
+
+# WP2.7 dependency audit (skips the local editable package itself)
+audit: ## pip-audit --skip-editable
+	pip-audit --skip-editable
 
 # Linting
 lint: ## Run linters

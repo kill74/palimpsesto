@@ -8,7 +8,7 @@ dynamic = ["version"]
 description = "Base de conhecimento com memória temporal para documentos versionados"
 readme = "README.md"
 license = { text = "MIT" }
-requires-python = ">=3.12"
+requires-python = ">=3.12,<3.14"
 authors = [{ name = "Guilherme Sales" }]
 keywords = ["knowledge-base", "temporal", "RAG", "versioning", "portuguese"]
 classifiers = [
@@ -20,7 +20,8 @@ classifiers = [
 ]
 
 dependencies = [
-    "fastapi>=0.115.0",
+    "fastapi==0.165.0",
+    "opentelemetry-api==1.45.3",
     "uvicorn[standard]>=0.30.0",
     "pydantic>=2.8.0",
     "pydantic-settings>=2.4.0",
@@ -37,6 +38,7 @@ dependencies = [
     "python-multipart>=0.0.9",
     "scipy>=1.13.0",
     "tenacity>=8.4.0",
+    "pyjwt[crypto]>=2.13.0",
 ]
 
 [project.optional-dependencies]

@@ -48,6 +48,7 @@ class TestTemporalRetriever:
     async def test_search_no_results(self) -> None:
         """Test search when no versions are valid at as_of date."""
         mock_session = AsyncMock()
+        mock_session.info = {}  # real dict: raw_tenant_params reads session.info
         mock_result = MagicMock()
         mock_result.fetchall.return_value = []
         mock_session.execute.return_value = mock_result
@@ -64,6 +65,7 @@ class TestTemporalRetriever:
     async def test_search_with_results(self) -> None:
         """Test search with results."""
         mock_session = AsyncMock()
+        mock_session.info = {}  # real dict: raw_tenant_params reads session.info
 
         # Mock valid versions
         mock_valid_versions = [
@@ -113,6 +115,7 @@ class TestTemporalRetriever:
     async def test_search_bm25_only(self) -> None:
         """Test search with BM25 only (hybrid_alpha=0)."""
         mock_session = AsyncMock()
+        mock_session.info = {}  # real dict: raw_tenant_params reads session.info
 
         # Mock valid versions
         mock_valid_versions = [
@@ -160,6 +163,7 @@ class TestTemporalRetriever:
     async def test_search_vector_only(self) -> None:
         """Test search with vector only (hybrid_alpha=1)."""
         mock_session = AsyncMock()
+        mock_session.info = {}  # real dict: raw_tenant_params reads session.info
 
         # Mock valid versions
         mock_valid_versions = [
@@ -207,6 +211,7 @@ class TestTemporalRetriever:
     async def test_search_error(self) -> None:
         """Test search when an error occurs."""
         mock_session = AsyncMock()
+        mock_session.info = {}  # real dict: raw_tenant_params reads session.info
         mock_session.execute.side_effect = Exception("Database error")
 
         retriever = TemporalRetriever(session=mock_session)
@@ -226,6 +231,7 @@ class TestTemporalRetriever:
         raised `InvalidRequestError` and search degraded to "no evidence".
         """
         mock_session = AsyncMock()
+        mock_session.info = {}  # real dict: raw_tenant_params reads session.info
         mock_result = MagicMock()
         mock_result.fetchall.return_value = []
         mock_session.execute.return_value = mock_result
@@ -241,6 +247,7 @@ class TestTemporalRetriever:
     async def test_get_valid_versions(self) -> None:
         """Test getting valid versions."""
         mock_session = AsyncMock()
+        mock_session.info = {}  # real dict: raw_tenant_params reads session.info
 
         # Mock result
         mock_result = MagicMock()
@@ -305,6 +312,7 @@ class TestTemporalRetriever:
     async def test_enrich_results(self) -> None:
         """Test enriching search results with document info."""
         mock_session = AsyncMock()
+        mock_session.info = {}  # real dict: raw_tenant_params reads session.info
 
         # Mock valid versions
         valid_versions = [

@@ -133,6 +133,34 @@ class TestCLI:
 
         assert result.exit_code == 0
 
+    def test_health_command_fails_when_select1_fails(self, runner: CliRunner) -> None:
+        """CLI health must NOT silently pass when `SELECT 1` fails.
+
+        Regression for pre-existing silent-success (`except...print` + exit 0)
+        AND WP1 RLS `_bind_rls_tenant` / asyncpg errors at `db.session()`
+        __aenter__ (outside the try). No `# type: ignore` silencing needed
+        (tests are not type-checked); restores the original in `finally`.
+        """
+        from contextlib import asynccontextmanager
+
+        class _BoomSession:
+            async def execute(self, *args: object, **kwargs: object) -> None:
+                raise RuntimeError("SELECT 1 failed")
+
+        @asynccontextmanager
+        async def _boom_session(*args: object, **kwargs: object):
+            yield _BoomSession()
+
+        from palimpsesto.cli import main as cli_main
+
+        original = cli_main.db.session
+        cli_main.db.session = _boom_session
+        try:
+            result = runner.invoke(app, ["health"])
+        finally:
+            cli_main.db.session = original
+        assert result.exit_code != 0
+
     @pytest.mark.skipif(
         not _DB_AVAILABLE,
         reason="Requires database connection",

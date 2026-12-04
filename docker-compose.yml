@@ -51,7 +51,9 @@ services:
     ports:
       - "8000:8000"
     environment:
-      PALIMPSESTO_DATABASE_URL: postgresql+asyncpg://palimpsesto:palimpsesto_dev@db:5432/palimpsesto
+      # app role (non-superuser, no BYPASSRLS); migrations run separately as `migrator`
+      # app role (non-superuser, no BYPASSRLS); migrations run separately as `migrator`
+      PALIMPSESTO_DATABASE_URL: postgresql+asyncpg://app:app_dev@db:5432/palimpsesto
       PALIMPSESTO_OLLAMA_BASE_URL: http://ollama:11434
       PALIMPSESTO_EMBEDDING_MODEL: bge-m3
       PALIMPSESTO_LLM_MODEL: qwen2.5:0.5b

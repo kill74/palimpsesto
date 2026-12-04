@@ -62,12 +62,12 @@ class TransformersNLIClassifier:
             )
             self._model.to(self.device)
             self._model.eval()  # eval mode: no dropout; argmax classification
-            try:
-                import torch as _torch
+            import torch as _torch
 
-                _torch.manual_seed(0)  # fixed seed; inference is deterministic
-            except Exception:  # noqa: BLE001
-                pass
+            # fixed seed; inference is deterministic. `from_pretrained` above
+            # already required torch; any failure here is caught by the outer
+            # `except ... logger.warning; _available=False` — never suppressed.
+            _torch.manual_seed(0)
             self._available = True
         except Exception as e:  # noqa: BLE001 - missing extra / no model / no net
             logger.warning("Transformers NLI unavailable (%s): %s", self.model, e)

@@ -315,7 +315,9 @@ erDiagram
 - **Secrets:** `.env`/keys not committed; `PALIMPSESTO_*`; secure DB creds; `.gitignore`. 
 - **DB safety:** Alembic; `002` additive; `valid_to>valid_from`. 
 
-**No authentication/authorization in v0.1.0** (single-tenant, local/private; per-user v2). **Since v0.1.2: optional API-key only** (`PALIMPSESTO_REQUIRE_AUTH`, default off; no RBAC/tenant isolation). Don't expose API/`/docs` publicly without auth + network restriction. **CORS `*` default; configure.** No compliance certification; **not production-ready.**
+**Autenticação/autorização (WP1, opt-in):** `PALIMPSESTO_AUTH_MODE=none|api_key|oidc` (default `none`, retrocompatível; `none` recusado em `PALIMPSESTO_ENVIRONMENT=production`). `api_key` exige `PALIMPSESTO_API_KEY`; `oidc` valida JWT contra JWKS (`iss`/`aud`/`exp`, allow-list de algoritmos — `none` nunca aceite, cache TTL + refresh limitado + serve-stale). RBAC fail-closed: `admin>editor>reader`, registry explícito endpoint→role; só `/` e `/health` são públicos. `PALIMPSESTO_REQUIRE_AUTH` legado → `api_key`. **Não expor API/`/docs` publicamente sem auth + restrição de rede.** CORS `*` default; configurar. Sem certificação de compliance. Ver `docs/adr/` e `.env.example`.
+
+**Isolamento multi-tenant (3 camadas, WP1):** `tenant_id` em documents/document_versions/chunks/contradictions (migração `003`, backfill `default`); camada 1 filtro ORM `tenant_id` injectado; camada 2 `tenant_id` preenchido nos inserts + cláusula estática em SQL raw; **camada 3 PostgreSQL row-level security** (migração `004_rls`, `tenant_isolation` + FORCE, GUC transacional `app.tenant_id`). `eval_runs` global. **Produção:** usar role PostgreSQL **não-superuser** (RLS inerte para superusers/BYPASSRLS) + `PALIMPSESTO_REQUIRE_RLS=true` (fail-fast). `PALIMPSESTO_DEFAULT_TENANT=default`.
 
 ### Known limitations
 
