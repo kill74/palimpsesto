@@ -60,8 +60,15 @@ def validate_production_config() -> list[str]:
         # localhost DB in production is allowed only if intentional; flag dev default
         pass
 
-    if settings.require_auth and not settings.api_key:
-        problems.append("PALIMPSESTO_REQUIRE_AUTH=true requires PALIMPSESTO_API_KEY")
+    # WP1: production must authenticate principals (tenant/RBAC depend on it).
+    # `effective_auth_mode` already maps legacy `require_auth` to `api_key`.
+    mode = settings.effective_auth_mode
+    if mode == "none":
+        problems.append(
+            "PALIMPSESTO_AUTH_MODE must be 'api_key' or 'oidc' in production (never 'none')"
+        )
+    elif mode == "api_key" and not settings.api_key:
+        problems.append("PALIMPSESTO_AUTH_MODE=api_key requires PALIMPSESTO_API_KEY")
 
     return problems
 

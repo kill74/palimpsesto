@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -93,8 +94,42 @@ class Settings(BaseSettings):
 
     environment: str = Field(default="development", description="development | production")
 
-    require_auth: bool = Field(default=False, description="Require API key auth")
-    api_key: str | None = Field(default=None, description="API key when require_auth")
+    # Auth (WP1): `auth_mode` is the primary switch; legacy `require_auth`
+    # (bool) maps to `api_key` mode when `auth_mode` stays at its default.
+    auth_mode: Literal["none", "api_key", "oidc"] = Field(
+        default="none",
+        description="Authentication mode: none | api_key | oidc",
+    )
+    require_auth: bool = Field(default=False, description="Legacy: require API key auth")
+    api_key: str | None = Field(default=None, description="API key for api_key mode")
+    oidc_issuer: str | None = Field(default=None, description="OIDC expected `iss` claim")
+    oidc_audience: str | None = Field(default=None, description="OIDC expected `aud` claim")
+    oidc_jwks_url: str | None = Field(default=None, description="JWKS endpoint URL")
+    oidc_algorithms: list[str] = Field(
+        default_factory=lambda: ["RS256", "RS384", "RS512", "ES256"],
+        description="JWT algorithm allow-list; `none` is never accepted",
+    )
+    oidc_tenant_claim: str = Field(
+        default="tenant_id",
+        description="Token claim carrying the tenant id",
+    )
+    oidc_roles_claim: str = Field(
+        default="roles",
+        description="Token claim carrying the role list",
+    )
+    oidc_scopes_claim: str = Field(
+        default="scopes",
+        description="Token claim carrying OAuth scopes",
+    )
+    oidc_jwks_cache_ttl: int = Field(
+        default=600,
+        ge=0,
+        description="Seconds to cache the JWKS before refetching",
+    )
+    default_tenant: str = Field(
+        default="default",
+        description="Tenant used when auth is disabled (backwards compatible)",
+    )
     local_files_only: bool = Field(default=False, description="Offline NLI HF cache")
 
     # Logging
@@ -118,6 +153,32 @@ class Settings(BaseSettings):
         """Create data directory if it doesn't exist."""
         self.data_dir.mkdir(parents=True, exist_ok=True)
         return self
+
+    @model_validator(mode="after")
+    def _validate_auth_config(self) -> Settings:
+        """Fail fast on unusable auth configuration (any environment)."""
+        if self.auth_mode == "oidc":
+            missing = [
+                name
+                for name, value in (
+                    ("PALIMPSESTO_OIDC_ISSUER", self.oidc_issuer),
+                    ("PALIMPSESTO_OIDC_AUDIENCE", self.oidc_audience),
+                    ("PALIMPSESTO_OIDC_JWKS_URL", self.oidc_jwks_url),
+                )
+                if not value
+            ]
+            if missing:
+                raise ValueError("auth_mode=oidc requires: " + ", ".join(missing))
+        if any(alg.lower() == "none" for alg in self.oidc_algorithms):
+            raise ValueError("PALIMPSESTO_OIDC_ALGORITHMS must never include 'none'")
+        return self
+
+    @property
+    def effective_auth_mode(self) -> str:
+        """Resolved auth mode: `auth_mode`, or `api_key` via legacy `require_auth`."""
+        if self.auth_mode != "none":
+            return self.auth_mode
+        return "api_key" if self.require_auth else "none"
 
 
 def get_settings() -> Settings:

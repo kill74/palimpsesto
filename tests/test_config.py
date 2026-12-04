@@ -93,3 +93,131 @@ class TestSettings:
         settings = Settings(log_level="DEBUG")
 
         assert settings.log_level == "DEBUG"
+
+
+class TestAuthSettings:
+    """WP1: auth mode settings and validation."""
+
+    def test_auth_defaults(self) -> None:
+        """Defaults keep current behaviour: no auth, default tenant."""
+        settings = Settings()
+
+        assert settings.auth_mode == "none"
+        assert settings.effective_auth_mode == "none"
+        assert settings.default_tenant == "default"
+        assert settings.oidc_issuer is None
+        assert "RS256" in settings.oidc_algorithms
+
+    def test_legacy_require_auth_maps_to_api_key(self) -> None:
+        """`require_auth=true` (legacy) resolves to api_key mode."""
+        settings = Settings(require_auth=True, api_key="k")
+
+        assert settings.auth_mode == "none"  # unchanged
+        assert settings.effective_auth_mode == "api_key"
+
+    def test_explicit_auth_mode_wins_over_legacy(self) -> None:
+        """Explicit `auth_mode` overrides legacy `require_auth`."""
+        settings = Settings(
+            auth_mode="oidc",
+            require_auth=True,
+            oidc_issuer="i",
+            oidc_audience="a",
+            oidc_jwks_url="j",
+        )
+
+        assert settings.effective_auth_mode == "oidc"
+
+    def test_oidc_requires_issuer_audience_jwks(self) -> None:
+        """Incomplete OIDC config fails fast at construction."""
+        with pytest.raises(ValueError, match="PALIMPSESTO_OIDC_ISSUER"):
+            Settings(auth_mode="oidc")
+
+    def test_oidc_full_config_ok(self) -> None:
+        """Complete OIDC config constructs."""
+        settings = Settings(
+            auth_mode="oidc",
+            oidc_issuer="https://idp.example.com",
+            oidc_audience="palimpsesto",
+            oidc_jwks_url="https://idp.example.com/.well-known/jwks.json",
+        )
+
+        assert settings.effective_auth_mode == "oidc"
+
+    def test_alg_none_never_allowed(self) -> None:
+        """`alg=none` in the allow-list is rejected."""
+        with pytest.raises(ValueError, match="none"):
+            Settings(oidc_algorithms=["RS256", "none"])
+
+
+class TestProductionAuthValidation:
+    """WP1: production config must refuse auth_mode=none."""
+
+    @pytest.fixture(autouse=True)
+    def _patch_settings(self, monkeypatch: pytest.MonkeyPatch):
+        """Run against the shared module-level settings instance."""
+        from palimpsesto.api import auth as auth_mod
+
+        monkeypatch.setattr(auth_mod.settings, "environment", "production")
+        monkeypatch.setattr(auth_mod.settings, "auth_mode", "none")
+        monkeypatch.setattr(auth_mod.settings, "require_auth", False)
+        monkeypatch.setattr(auth_mod.settings, "api_key", None)
+        monkeypatch.setattr(auth_mod.settings, "cors_origins", ["https://a.example"])
+        monkeypatch.setattr(
+            auth_mod.settings,
+            "database_url",
+            "postgresql+asyncpg://app:S3cure!Pass@db:5432/palimpsesto",
+        )
+        yield
+
+    @staticmethod
+    def _problems() -> list[str]:
+        from palimpsesto.api.auth import validate_production_config
+
+        return validate_production_config()
+
+    @staticmethod
+    def _set(monkeypatch: pytest.MonkeyPatch, **kwargs: object) -> None:
+        from palimpsesto.config import settings as app_settings
+
+        for key, value in kwargs.items():
+            monkeypatch.setattr(app_settings, key, value)
+
+    def test_production_rejects_auth_none(self) -> None:
+        assert any("AUTH_MODE" in p for p in self._problems()), self._problems()
+
+    def test_production_rejects_legacy_require_auth_without_key(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from palimpsesto.config import settings as app_settings
+
+        self._set(monkeypatch, require_auth=True)  # legacy -> api_key, no key
+
+        problems = self._problems()
+
+        assert app_settings.effective_auth_mode == "api_key"
+        assert any("AUTH_MODE" in p for p in problems), problems
+
+    def test_production_accepts_api_key_with_key(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self._set(monkeypatch, auth_mode="api_key", api_key="secret-key")
+
+        problems = self._problems()
+
+        assert not any("AUTH_MODE" in p for p in problems), problems
+
+    def test_production_accepts_oidc(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self._set(
+            monkeypatch,
+            auth_mode="oidc",
+            oidc_issuer="https://idp.example.com",
+            oidc_audience="palimpsesto",
+            oidc_jwks_url="https://idp.example.com/jwks.json",
+        )
+
+        problems = self._problems()
+
+        assert not any("AUTH_MODE" in p for p in problems), problems
+
+    def test_development_allows_auth_none(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self._set(monkeypatch, environment="development")
+
+        assert self._problems() == [], self._problems()
