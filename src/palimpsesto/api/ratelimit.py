@@ -33,11 +33,13 @@ class RateLimiter:
     """Sliding-window in-memory rate limiter (per key)."""
 
     def __init__(self, max_requests: int, window_seconds: int) -> None:
+        """Set the per-window request limit and window length in seconds."""
         self.max_requests = max_requests
         self.window_seconds = window_seconds
         self._hits: dict[str, deque[float]] = defaultdict(deque)
 
     def _prune(self, key: str, now: float) -> None:
+        """Drop hits older than the sliding window."""
         bucket = self._hits[key]
         cutoff = now - self.window_seconds
         while bucket and bucket[0] <= cutoff:
@@ -63,6 +65,7 @@ class RateLimiter:
         return max(1, int(self.window_seconds - (now - bucket[0])) + 1)
 
     def reset(self) -> None:
+        """Clear all recorded hits."""
         self._hits.clear()
 
 
@@ -75,6 +78,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
     """Apply rate limiting; 429 + Retry-After when exceeded."""
 
     def __init__(self, app: ASGIApp) -> None:
+        """Build the general and stricter auth-tier limiters from settings."""
         super().__init__(app)
         self._general = RateLimiter(
             settings.rate_limit_requests, settings.rate_limit_window_seconds
@@ -86,6 +90,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
     async def dispatch(
         self, request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
+        """Rate-limit the request; 429 + Retry-After when exceeded."""
         if not settings.rate_limit_enabled or request.url.path in EXEMPT_PATHS:
             return await call_next(request)
 

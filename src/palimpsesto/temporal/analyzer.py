@@ -59,6 +59,7 @@ class TemporalAnalyzer:
     """Analyzer for temporal operations (diff, supersedes)."""
 
     def __init__(self, session: AsyncSession, nli: object | None = None) -> None:
+        """Store session + NLI backend for change classification."""
         self.session = session
         # NLI classifier (reusable NLIClassifier); lazily built if not provided.
         self._nli = nli
@@ -128,7 +129,10 @@ class TemporalAnalyzer:
             min_similarity: Minimum similarity score for candidates.
 
         Returns:
-            List of potential supersedes relationships.
+            list[dict[str, Any]]: Candidate dicts (version ids + similarity); empty if none.
+
+        Raises:
+            TemporalError: If retrieving versions or comparing fails.
         """
         try:
             # Get all versions of the document
@@ -444,5 +448,6 @@ def _describe(change_type: object, section_a: str | None, section_b: str | None)
 
 
 def _max_score(a: float | None, b: float | None) -> float | None:
+    """Maximum `score` in a result list, or 0.0 if empty."""
     vals = [v for v in (a, b) if v is not None]
     return max(vals) if vals else None

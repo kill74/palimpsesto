@@ -19,6 +19,7 @@ class Chunk:
     metadata: dict[str, Any] | None = None
 
     def __post_init__(self) -> None:
+        """Default `metadata` to an empty dict."""
         if self.metadata is None:
             self.metadata = {}
 

@@ -77,6 +77,7 @@ def rule_numeric_conflict(
 async def _symmetric_nli(
     text_a: str, text_b: str, nli: NLIClassifier
 ) -> tuple[NLIResult, NLIResult]:
+    """NLI treating contradiction as symmetric (both directions)."""
     ab = await nli.predict(text_a, text_b)
     ba = await nli.predict(text_b, text_a)
     return ab, ba

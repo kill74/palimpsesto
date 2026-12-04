@@ -66,6 +66,9 @@ def parse_pdf(file_path: Path) -> ParsedDocument:
 
     Returns:
         ParsedDocument with extracted text and metadata.
+
+    Raises:
+        ParseError: If the file cannot be parsed.
     """
     import pdfplumber
 
@@ -134,6 +137,9 @@ def parse_docx(file_path: Path) -> ParsedDocument:
 
     Returns:
         ParsedDocument with extracted text and metadata.
+
+    Raises:
+        ParseError: If the file cannot be parsed.
     """
     from docx import Document as DocxDocument
 
@@ -199,6 +205,9 @@ def parse_markdown(file_path: Path) -> ParsedDocument:
 
     Returns:
         ParsedDocument with extracted text and sections.
+
+    Raises:
+        ParseError: If the file cannot be read.
     """
     try:
         content = file_path.read_text(encoding="utf-8")
@@ -279,6 +288,9 @@ def parse_text(file_path: Path) -> ParsedDocument:
 
     Returns:
         ParsedDocument with extracted text.
+
+    Raises:
+        ParseError: If the file cannot be read.
     """
     try:
         content = file_path.read_text(encoding="utf-8")
