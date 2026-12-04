@@ -1,0 +1,9 @@
+# GitHub Linguist: keep language stats honest — generated + docs don't count as source.
+site/ linguist-generated=true
+docs/ linguist-documentation=true
+docs/openapi.json linguist-generated=true
+docs/MODULE_MAP.md linguist-generated=true
+docs/reference/configuration.md linguist-generated=true
+*.html linguist-generated=true
+*.js linguist-generated=true
+*.css linguist-generated=true
