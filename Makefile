@@ -201,6 +201,7 @@ docs-check: ## all documentation gates
 	python -m interrogate -v src/
 	pydoclint src/
 	mkdocs build --strict
+	python -m pytest --doctest-modules src/ -q
 	python scripts/gen_config_docs.py && git diff --exit-code docs/reference/configuration.md
 	python scripts/gen_openapi.py && git diff --exit-code docs/openapi.json
 	python scripts/gen_module_map.py && git diff --exit-code docs/MODULE_MAP.md

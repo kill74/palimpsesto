@@ -1699,6 +1699,34 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#11-wp-docs-documentacao-completa-documentation-only-nada-pushed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        11. WP-docs — documentação completa (documentation-only; nada pushed)
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="11. WP-docs — documentação completa (documentation-only; nada pushed)">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#honest-corrections-limits" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Honest corrections &amp; limits
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1933,6 +1961,18 @@ alembic upgrade head            Running upgrade 003_tenant_id -&gt; 004_rls
 </ul>
 <h3 id="gate-wp2-real-python312315-pg-app-role">Gate WP2 (real, Python3.12/3.15, PG app-role)<a class="headerlink" href="#gate-wp2-real-python312315-pg-app-role" title="Permanent link">&para;</a></h3>
 <p><code>ruff</code>✅ · <code>mypy --strict</code> 42✅ · <code>make test</code> <strong>452 passed</strong>✅ · <code>make test-integration</code>(app) <strong>11+1</strong>✅ · <code>bandit -ll</code> <strong>0/0/0</strong>✅ · <code>make audit</code>/<code>pip-audit --skip-editable</code>✅.</p>
+<h2 id="11-wp-docs-documentacao-completa-documentation-only-nada-pushed">11. WP-docs — documentação completa (documentation-only; nada pushed)<a class="headerlink" href="#11-wp-docs-documentacao-completa-documentation-only-nada-pushed" title="Permanent link">&para;</a></h2>
+<p><strong>Branch <code>docs/codebase-documentation</code></strong> (off <code>hardening/wp2-security-perimeter</code>). <strong>Sem mudança de comportamento:</strong> <code>scripts/check_docs_only.py</code> AST-equivalence (<code>documentation-only diff verified</code>; só <code>src/</code>/<code>tests/</code>/<code>alembic/</code>/<code>benchmark/</code>; docstrings + <code>*</code> metadados FastAPI <code>summary/description/responses/tags/examples</code> removidos; comments invisíveis). Nada inventado; findings→<code>FINDINGS.md</code>. </p>
+<p><strong>Phase1 tooling (pinned; pip-audit):</strong> <code>docs</code> extra; <strong>ruff pydocstyle D google</strong>; <strong>interrogate 100% src/ (308→100, was 84.1%)</strong>; <strong>pydoclint google</strong> (<code>allow_init_docstring</code>, <code>check-return-types=false</code>, <code>check-style-mismatch=false</code>, <code>arg-type-hints-in-docstring=false</code>; <code>DOC301</code> conflito com D107 resolvido); <strong>mkdocs strict + material + mermaid + mkdocstrings</strong>; <code>scripts/gen_module_map.py</code>/<code>gen_config_docs.py</code>/<code>gen_openapi.py</code>/<code>check_docs_only.py</code>; <code>make docs*</code>; <strong>CI <code>docs</code> job</strong>; no <code>|| true</code>. </p>
+<p><strong>Phase2 docstrings</strong> bottom-up (config→db→alembic→domain→auth→api→cli→scripts→Makefile→tests); <strong>interrogate 100%</strong>. </p>
+<p><strong>Phase3 <code>docs/</code> (PT-PT):</strong> index/LIMITATIONS/architecture(C4+ERD+flows+state)/concepts/reference/guides/ops/adr/GLOSSARY/MODULE_MAP + <code>CONTRIBUTING</code> + <code>CHANGELOG</code> + <code>QUESTIONS</code> + <code>hardening/FINDINGS</code>. <strong>Generated:</strong> <code>reference/configuration.md</code> (36 <code>PALIMPSESTO_*</code>, from <code>config.py</code>, drift-fail), <code>docs/openapi.json</code>, <code>MODULE_MAP.md</code>. <code>mkdocs --strict</code> <strong>0 warnings</strong>. </p>
+<p><strong>Phase4 diagrams (13 mermaid, render-verified <code>@mermaid-js/mermaid-cli</code> 13/13):</strong> C4 context/container/component; <strong>ERD</strong>; <strong>sequences</strong> ingest/<code>as_of</code>/<code>POST /ask</code>(nli_status+no_evidence)/<code>GET /diff</code>/auth+tenant; <strong>state machines verified</strong>: <code>version_status</code> (every state+transition+guard; <strong><code>revogada</code> never produced</strong>; <code>_update_version_status</code>+<code>_close_previous</code>+<code>is_valid_at</code>; unverified marked), <code>nli_status</code>, <strong><code>contradiction_status</code> <code>VALID_TRANSITIONS</code></strong> (candidata→pendente→confirmada→resolvida/pendente; terminal; <strong>409</strong>; idempotent; <code>reopen</code>; <code>resolve_if_inactive</code>; note <code>PATCH</code> not <code>POST /review</code>), ingest pipeline; deployment; security layers. </p>
+<p><strong>Phase5 verify:</strong> full gate Python3.12 (ruff/mypy strict42/test452/int11+1/bandit0/0/0/interrogate100/<code>mkdocs --strict</code>/drift/<code>pip-audit</code>); AST-no-code-change; <strong>claim audit</strong>: enums (<code>VersionStatus</code>4/<code>ContradictionStatus</code>6/<code>NLIStatus</code>ok+unavailable/<code>ChangeType</code>), routes↔<code>openapi.json</code>, <code>ENDPOINT_ROLES</code>16, migrations4, config36. <code>FINDINGS</code>/<code>QUESTIONS</code>. </p>
+<h3 id="honest-corrections-limits">Honest corrections &amp; limits<a class="headerlink" href="#honest-corrections-limits" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong><code>PATCH /contradictions/{id}</code> (editor)+<code>DELETE</code>(admin), não <code>POST /contradictions/{id}/review</code>.</strong> (docs reais; finding.) </li>
+<li>contradiction invalid transition <strong>409</strong>. <code>version_status=revogada</code> <strong>não produzido</strong>. <code>known_at</code>/N↔M <strong>not implemented</strong>. <code>nli_score</code> <strong>não-calibrado</strong>. <code>nli_status=unavailable</code>. <strong><code>_close_previous_*</code> <code>noqa</code>/<code>try-except</code> pré-existentes; <code>#type:ignore</code>×3 pré-existentes.</strong> <code>check-return-types=false</code>. <code>docs/index.html</code> excluído. <strong>NOT production ready;</strong> <code>make test-cov</code>/<code>pip-audit</code>... ver LIMITATIONS. </li>
+</ul>
 
 
 

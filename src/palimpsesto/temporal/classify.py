@@ -113,7 +113,18 @@ _MD_FMT_RE = re.compile(r"[*_`#]+")
 
 
 def normalize_text(text: str) -> str:
-    """Normalize for hashing/comparison: trim, collapse whitespace, lower."""
+    """Normalize for hashing/comparison: trim, collapse whitespace, lower.
+
+    Args:
+        text: Input string.
+
+    Returns:
+        Normalized string.
+
+    Example:
+        >>> normalize_text("  Regulamento   de  *Férias* 22 dias ")
+        'regulamento de férias 22 dias'
+    """
     return _WS_RE.sub(" ", _MD_FMT_RE.sub("", text).strip()).lower()
 
 
