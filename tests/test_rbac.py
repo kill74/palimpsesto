@@ -33,7 +33,7 @@ from palimpsesto.api.auth import Principal, Role, reset_jwks_caches
 from palimpsesto.api.main import app
 from palimpsesto.api.rbac import ENDPOINT_ROLES, enforce_endpoint_role, required_role
 from palimpsesto.db.models import Base
-from palimpsesto.db.session import get_db
+from palimpsesto.db.session import _principal_tenant, get_db
 
 HTTP_METHODS = {"get", "post", "put", "patch", "delete", "head", "options", "trace"}
 # App-level routes, not behind the api_router (no auth dependency): health
@@ -218,8 +218,11 @@ async def client(oidc) -> AsyncGenerator[AsyncClient, None]:
         await conn.run_sync(Base.metadata.create_all)
     factory = async_sessionmaker(bind=engine, class_=AsyncSession, expire_on_commit=False)
 
-    async def _db() -> AsyncGenerator[AsyncSession, None]:
+    async def _db(request: Request) -> AsyncGenerator[AsyncSession, None]:
+        # Same tenant resolution as the real get_db (request.state.principal),
+        # so tenant scoping is exercised end to end.
         async with factory() as session:
+            session.info["tenant_id"] = _principal_tenant(request)
             try:
                 yield session
                 await session.commit()
