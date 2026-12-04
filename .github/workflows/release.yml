@@ -53,7 +53,7 @@ jobs:
       run: |
         docker exec "${{ job.services.db.id }}" psql -U palimpsesto -d palimpsesto -c "CREATE EXTENSION IF NOT EXISTS vector"
         docker cp docker-init.sql "${{ job.services.db.id }}:/tmp/docker-init.sql"
-        docker exec "${{ job.services.db.id }}" psql -U palimpsesto -d palimpsesto -f /tmp/docker-init.sql
+        docker exec "${{ job.services.db.id }}" psql -U palimpsesto -d palimpsesto -v ON_ERROR_STOP=1 -f /tmp/docker-init.sql
 
     - name: Run database migrations (as non-superuser migrator)
       env:
