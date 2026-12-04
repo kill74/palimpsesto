@@ -1,0 +1,1668 @@
+
+<!doctype html>
+<html lang="pt" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Base de conhecimento com memória temporal para documentos versionados">
+      
+      
+      
+        <link rel="canonical" href="https://example.org/palimpsesto/adr/0001-auth-and-tenant-isolation/">
+      
+      
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+    
+    
+      
+        <title>ADR-0001 — Autenticação, RBAC e isolamento multi-tenant (camada 3: PostgreSQL RLS) - Palimpsesto</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/_mkdocstrings.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    <body dir="ltr">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#adr-0001-autenticacao-rbac-e-isolamento-multi-tenant-camada-3-postgresql-rls" class="md-skip">
+          Ir para o conteúdo
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Cabeçalho">
+    <a href="../.." title="Palimpsesto" class="md-header__button md-logo" aria-label="Palimpsesto" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Palimpsesto
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              ADR-0001 — Autenticação, RBAC e isolamento multi-tenant (camada 3: PostgreSQL RLS)
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Buscar" placeholder="Buscar" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Pesquisar">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Limpar" aria-label="Limpar" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Inicializando a pesquisa
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://example.org/palimpsesto" title="Ir ao repositório" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Example
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navegação" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="Palimpsesto" class="md-nav__button md-logo" aria-label="Palimpsesto" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    Palimpsesto
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://example.org/palimpsesto" title="Ir ao repositório" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Example
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Início
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../LIMITATIONS/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Limitações
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Arquitetura
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Arquitetura
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/overview/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Visão geral
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/data-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Modelo de dados
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/request-flows/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Fluxos de pedido
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/state-machines/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Máquinas de estado
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Conceitos
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Conceitos
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/temporal-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Modelo temporal
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/contradictions-and-nli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Contradições e NLI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/retrieval/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Recuperação
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/security-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Modelo de segurança
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Referência
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Referência
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    CLI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/configuration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configuração
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/errors/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Erros
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/make-targets/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Make targets
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/migrations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Migrações
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/python/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Python API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guias
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Guias
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/getting-started/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Primeiros passos
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/local-development/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Desenvolvimento local
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/testing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Testes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/adding-an-endpoint/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Adicionar endpoint
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/adding-a-migration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Adicionar migração
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/adding-an-nli-backend/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Adicionar backend NLI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/troubleshooting/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Resolução de problemas
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Operação
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Operação
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../ops/deployment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Deployment
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../ops/security-hardening/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Hardening de segurança
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../ops/runbook-pointers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Runbooks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADRs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../GLOSSARY/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Glossário
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../MODULE_MAP/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Mapa de módulos
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Índice">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Índice
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#contexto" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Contexto
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#decisoes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Decisões
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Decisões">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#autenticacao-auth_mode-principal-c1c2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Autenticação (auth_mode + Principal, C1/C2)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#rbac-fail-closed-c5" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        RBAC fail-closed (C5)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#isolamento-multi-tenant-3-camadas-c3c4-004_rls" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Isolamento multi-tenant — 3 camadas (C3/C4 + 004_rls)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#rls-avaliado-com-explain-real-implementado-porque-os-planos-se-mantem" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        RLS — avaliado com EXPLAIN real; implementado porque os planos se mantêm
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#porque-nao-so-camadas-12" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Porquê não só camadas 1+2?
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#nao-escolhido" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Não escolhido
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#consequencias" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Consequências
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#referencias" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Referências
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+
+<h1 id="adr-0001-autenticacao-rbac-e-isolamento-multi-tenant-camada-3-postgresql-rls">ADR-0001 — Autenticação, RBAC e isolamento multi-tenant (camada 3: PostgreSQL RLS)<a class="headerlink" href="#adr-0001-autenticacao-rbac-e-isolamento-multi-tenant-camada-3-postgresql-rls" title="Permanent link">&para;</a></h1>
+<ul>
+<li><strong>Estado:</strong> aceite · <strong>Data:</strong> 2026-12-04 · <strong>WP:</strong> WP1 (Production Hardening)</li>
+<li><strong>Branch:</strong> <code>hardening/wp1-auth-tenancy</code> · <strong>Idioma:</strong> PT-PT (código/comentários/commits em inglês)</li>
+</ul>
+<h2 id="contexto">Contexto<a class="headerlink" href="#contexto" title="Permanent link">&para;</a></h2>
+<p>O v0.1.x era <strong>single-tenant sem auth</strong> (só <code>PALIMPSESTO_REQUIRE_AUTH</code> opcional + API-key, sem RBAC nem isolamento de tenant). O brief de hardening exige defesa em profundidade, retrocompatível por omissão e <strong>fail-closed</strong>, sem regressão de segurança e com gate verificável. Os dados já tinham um schema multi-tenant a acrescentar (migrações Alembic 001/002 existentes; 003 tenant; nunca editar 001/002).</p>
+<h2 id="decisoes">Decisões<a class="headerlink" href="#decisoes" title="Permanent link">&para;</a></h2>
+<h3 id="autenticacao-auth_mode-principal-c1c2">Autenticação (<code>auth_mode</code> + <code>Principal</code>, C1/C2)<a class="headerlink" href="#autenticacao-auth_mode-principal-c1c2" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>PALIMPSESTO_AUTH_MODE = none | api_key | oidc</code>, default <code>none</code> (<strong>retrocompatível</strong>); <code>PALIMPSESTO_REQUIRE_AUTH=true</code> legado mapeia para <code>api_key</code>; <code>PALIMPSESTO_ENVIRONMENT=production</code> recusa <code>none</code>, exige <code>api_key</code> em <code>api_key</code>, exige issuer/audience/JWKS em <code>oidc</code>, recusa chave vazia (<code>fail_fast_if_insecure_production</code>, fail-fast).</li>
+<li><code>Principal(tenant_id, roles, scopes, subject)</code>; <code>Role</code> <code>admin&gt;editor&gt;reader</code>; <strong>papéis desconhecidos nunca concedem</strong>; OIDC valida <strong>assinatura + <code>iss</code> + <code>aud</code> + <code>exp</code> + <code>nbf</code></strong>, <strong>allow-list de algoritmos</strong> (<code>PALIMPSESTO_OIDC_ALGORITHMS</code>, default <code>RS256/384/512</code>, <code>ES256</code>; <strong><code>none</code> nunca aceite</strong>, <code>alg=HS*</code>/chave-simétrica rejeitada — <code>pyjwt[crypto]&gt;=2.13.0</code> por GHSA alg-binding); tenant/roles/scopes lidos de claims configuráveis; <strong>tenant obrigatório</strong> (<code>oidc_tenant_claim</code>, default <code>tenant_id</code>); <strong>401 genérico <code>unauthorized</code></strong> (detalhe só em log, nunca a chave/token); <code>WWW-Authenticate: Bearer</code>.</li>
+<li><strong>JWKS:</strong> cache TTL (<code>PALIMPSESTO_OIDC_JWKS_CACHE_TTL</code>=600s), refresh em <code>kid</code> desconhecido <strong>com rate-limit</strong>, <strong>serve-stale</strong> em falha de rede; <code>reset_jwks_caches()</code>. JWKS via <code>httpx</code> async; (evolução documentada: hoje síncrono bloqueante no event loop — nota de risco, não bug novo).</li>
+</ul>
+<h3 id="rbac-fail-closed-c5">RBAC fail-closed (C5)<a class="headerlink" href="#rbac-fail-closed-c5" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>src/palimpsesto/api/rbac.py</code>: <code>ENDPOINT_ROLES</code> <strong>explícito para todas as 16 operações API</strong>; <code>enforce_endpoint_role</code> como dependência router-level (<code>app.include_router(..., dependencies=[Depends(enforce_endpoint_role)])</code>), <strong>corre antes</strong> das route deps e da validação de corpo → 403-before-422; <strong>fail-closed</strong>: endpoint não registado → 403 mesmo para <code>admin</code>; <code>scope["route"]</code> ausente → 403; <strong>HEAD→GET</strong>; só <code>/</code> e <code>/health</code> fora do registry; <code>POST /contradictions/{id}/review</code> = <code>admin</code>, restantes <code>reader</code>/<code>editor</code>. <code>auth_context</code> corre antes → <code>request.state.principal</code> disponível para <code>get_db</code>.</li>
+</ul>
+<h3 id="isolamento-multi-tenant-3-camadas-c3c4-004_rls">Isolamento multi-tenant — 3 camadas (C3/C4 + 004_rls)<a class="headerlink" href="#isolamento-multi-tenant-3-camadas-c3c4-004_rls" title="Permanent link">&para;</a></h3>
+<p>Schema (migração <strong>003</strong>, never edit 001/002): <code>tenant_id NOT NULL server_default 'default'</code> nas 4 tabelas, backfill de filhos pelo pai, índices <code>idx_*_tenant_id</code>, único <code>(tenant_id, title)</code>, <strong><code>eval_runs</code> global</strong>. Default <code>PALIMPSESTO_DEFAULT_TENANT=default</code>; <code>BigIntId = BigInteger().with_variant(Integer, "sqlite")</code>.</p>
+<ol>
+<li><strong>Camada 1 — ORM:</strong> <code>Session</code> <code>do_orm_execute</code> injecta <code>with_loader_criteria(tenant_id == :tenant, include_aliases=True)</code> em todo o SELECT; tenant em <code>session.info["tenant_id"]</code>; sessões <strong>sem tenant = unscoped</strong> (só testes herméticos); <code>get_db</code> resolve <code>request.state.principal</code> → <code>tenant_id</code>.</li>
+<li><strong>Camada 2 — escritas + SQL raw:</strong> <code>before_flush</code> preenche <code>tenant_id</code> nos inserts; <strong>SQL raw</strong> (<code>retrieval/temporal.py</code>, <code>contradictions/candidates.py</code>) exige cláusula estática <code>AND &lt;alias&gt;.tenant_id = COALESCE(:tenant_id, &lt;alias&gt;.tenant_id)</code> + <code>raw_tenant_params(session)</code>, nunca interpolação; <code>:tenant_id=NULL</code> = no-op; <strong>static guard test</strong>. COALESCE porque <code>(:t IS NULL OR ...)</code> → <code>AmbiguousParameterError</code> em Postgres e <strong>f-string interpolada disparou bandit B608</strong> (Medium); NULL-final funciona em SQLite+PG.</li>
+<li><strong>Camada 3 — PostgreSQL row-level security (migração 004_rls):</strong> ver abaixo.</li>
+</ol>
+<h3 id="rls-avaliado-com-explain-real-implementado-porque-os-planos-se-mantem">RLS — avaliado com EXPLAIN real; <strong>implementado</strong> porque os planos se mantêm<a class="headerlink" href="#rls-avaliado-com-explain-real-implementado-porque-os-planos-se-mantem" title="Permanent link">&para;</a></h3>
+<p><strong>Pergunta do brief:</strong> com pgvector/ivfflat, o predicado de tenant quebra os planos (índice KNN, BM25 GIN, híbrido)? <strong>Medição real</strong> (PostgreSQL 16 + pgvector <strong>0.8.7</strong>, <code>EXPLAIN (ANALYZE, BUFFERS)</code>, BD sintética de <strong>50.000 chunks / 2 tenants</strong>, <code>REINDEX</code> + <code>ANALYZE</code>, <code>lists=1000</code>, <code>probes=1</code>, queries <strong>idênticas às do <code>TemporalRetriever</code></strong> <code>temporal.py</code>: <code>ts_rank(c.tsv, to_tsquery('portuguese',...))</code> + <code>c.tsv @@ ...</code>, <code>ORDER BY c.embedding &lt;=&gt; ... LIMIT</code>, híbrido <code>* alpha + ... * (1-alpha)</code>).</p>
+<p><strong>Configuração de produção simulada:</strong> role <strong>não-superuser</strong> + RLS ativo + <code>app.tenant_id='tenant-a'</code> ("modo c"), vs baseline superuser sem RLS ("modo a").</p>
+<table>
+<thead>
+<tr>
+<th>Query</th>
+<th>baseline (a)</th>
+<th>produção-like (c)</th>
+<th>Plano (c)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Q1 BM25</strong> <code>version_id + tsv @@</code>, top-N</td>
+<td>Seq Scan ~19.3→9.6 ms (sem RLS, com/sem tenant)</td>
+<td><strong>Seq Scan ~19.6 ms</strong> + qual RLS + <code>Rows Removed</code></td>
+<td>seq scan (seletividade 10% → GIN não compensa; GIN existe <code>idx_chunks_tsv</code>); <strong>filtro tenant aplicado como qual</strong></td>
+</tr>
+<tr>
+<td><strong>Q2 KNN vector</strong> <code>ORDER BY embedding &lt;=&gt;</code>, LIMIT 10</td>
+<td><strong>Index Scan <code>idx_chunks_embedding</code></strong> ~3.4→11.0 ms (sem RLS)</td>
+<td><strong>Index Scan <code>idx_chunks_embedding</code> ~12.8–17.8 ms</strong> + <code>Filter</code> tenant + <code>Rows Removed by Filter</code> ~11–13; rows=10</td>
+<td><strong>ivfflat mantém; tenant = post-scan filter</strong>; estável entre execuções</td>
+</tr>
+<tr>
+<td><strong>Q3 híbrido</strong> score combinado, LIMIT 10</td>
+<td>Seq Scan (~80→208 ms, sem RLS)</td>
+<td><strong>Seq Scan ~188 ms</strong> + qual RLS</td>
+<td>seq scan sempre (score expressão composta; ORDER BY não indexável); filtro tenant como qual</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Descobertas honestas (medição):</strong></p>
+<ul>
+<li><strong>Modo (b):</strong> role não-superuser + RLS ativo + GUC <strong>sem valor</strong>. <strong>Medição sob política v1</strong> (unscoped-no-GUC): Q2 planner prefere <strong>Seq Scan</strong> (não prova no-op); <strong>em produção o GUC é sempre definido, logo modo (c)</strong>. <strong>Sob v2 fail-closed, modo (b) = 0 linhas</strong> (re-medido); recomenda-se confirmar em sistemas reais. (Q1/Q3 já eram seq scan.)</li>
+<li><strong>GUC '' vs NULL:</strong> após reset de <code>SET LOCAL</code>, <code>current_setting('app.tenant_id', true)</code> numa conexão pooled devolve <strong><code>''</code>, não NULL</strong> → política usa <code>NULLIF(..., '')</code>; sob <strong>fail-closed</strong> <code>''</code>/NULL → 0 linhas.</li>
+<li><strong>Dados sintéticos degenerados:</strong> 50k embeddings <strong>idênticos</strong> (subquery Postgres não-correlacionada avaliada 1×) colapsam k-means ivfflat → listas vazias → <code>probes=1</code> pode devolver <strong>0 linhas</strong> no KNN; <code>SET ivfflat.probes=100</code> ou vetores reais resolve. Apanhado antes de concluir. <strong>Listas balanceadas</strong> pressupostas em produção (embeddings de modelos reais são únicos).</li>
+<li><strong><code>SET LOCAL</code> + pooling:</strong> LOCAL reverte no fim da transação; <code>set_config</code> re-definido a cada <code>Database.session</code>. <code>SET ROLE</code> é session-level (não RLS relevante em produção).</li>
+</ul>
+<p><strong>Como o RLS foi implementado (004_rls, downgrade limpo, nunca toca 001/002/003):</strong></p>
+<ul>
+<li><code>ENABLE ROW LEVEL SECURITY</code> + <strong><code>FORCE ROW LEVEL SECURITY</code></strong> nas 4 tabelas; <strong>política única <code>tenant_isolation</code></strong>. <code>FORCE</code> porque a app conecta como <strong>não-dono</strong>. <strong>RLS só vincula roles não-superuser e sem <code>BYPASSRLS</code>.</strong></li>
+<li><strong>FAIL-CLOSED (WP1-fixup):</strong> <code>tenant_id::text = NULLIF(current_setting('app.tenant_id', true), '')</code>. <strong>GUC vazio/ausente → <code>tenant_id = NULL</code> → 0 linhas.</strong> Nada é visível sem tenant definido; <code>''</code> ≠ NULL tratado. <code>Database.session()</code> define sempre; conexões raw/admin <strong>não</strong> são mais implicitamente unscoped.</li>
+<li><strong><code>USING</code></strong> para SELECT/UPDATE/DELETE; <strong><code>WITH CHECK</code></strong> herdado para INSERT (<code>USING</code> reutilizado quando <code>WITH CHECK</code> omitido) bloqueia cross-tenant (<code>tenant_id</code> insert ≠ GUC → erro), salvo bypass.</li>
+<li><strong>Bypass explícito + auditado (WP1-fixup):</strong> <code>OR (EXISTS (SELECT 1 FROM pg_roles WHERE rolname='rls_bypass') AND pg_has_role(current_user, 'rls_bypass', 'MEMBER'))</code>. <code>EXISTS</code> protege role inexistente (<code>pg_has_role</code> erra). <strong>Bypass NÃO é GUC</strong> — <strong>PG16 <code>GRANT SET ON PARAMETER</code> não restringe GUC custom <code>app.*</code></strong> (testado empiricamente!); por role <strong>não é auto-concedível</strong> (<code>GRANT rls_bypass TO app</code> → permission denied; testado). <code>app</code> <strong>não</strong> é membro. Bypassed <code>WITH CHECK</code> deixa inserir qualquer tenant (migrações).</li>
+<li><strong>Auditoria:</strong> <code>set_rls_bypass(session, actor=..., reason=...)</code> recusa não-membros + logger <code>palimpsesto.audit</code>; Alembic <code>env.py</code> loga <code>role=... rls_bypass_member=...</code>. <strong>Migrações</strong> correm como <code>migrator</code>.</li>
+<li><code>Database.session()</code> (só Postgres): <code>SELECT set_config('app.tenant_id', :tenant, true)</code> (<strong>LOCAL</strong>, parâmetro ligado, nunca interpolado); <code>set_config</code> escolhido porque <code>SET LOCAL k = :v</code> não aceita bind params. SQLite ignorado. <strong>Aditivo às camadas 1+2</strong>, não as substitui; <strong>só PostgreSQL</strong>; hermetic SQLite inalterado. <strong>Nota honesta:</strong> <code>app.tenant_id</code> é scope gerido pela app (não é fronteira contra app comprometida); app não-membro <code>rls_bypass</code> não consegue ativar bypass.</li>
+<li><code>PALIMPSESTO_REQUIRE_RLS</code> (default <strong>false</strong>): <code>verify_rls_binding</code> no <code>lifespan</code> — <strong>fail-fast</strong> se <code>rolsuper OR rolbypassrls</code>, <strong>se membro <code>rls_bypass</code></strong>, se falta role <code>rls_bypass</code>, ou se falta <code>tenant_isolation</code>; exige PostgreSQL; não loga-e-continua; <code>eval_runs</code> global. <strong><code>production</code> → true.</strong></li>
+</ul>
+<p><strong>Medição após redesenho fail-closed (WP1-fixup):</strong> Q2 KNN re-medida no <code>palimpsesto</code> 0.8.7 50k re-criado sob política final, <strong>role <code>app</code> não-superuser + RLS + <code>app.tenant_id='tenant-a'</code></strong>: <strong><code>Index Scan using idx_chunks_embedding</code>, ~12 ms, <code>Rows Removed by Filter</code> ~8</strong> (+<code>Seq Scan</code> interno em <code>pg_authid</code> para <code>pg_has_role</code>, trivial). <strong>GUC vazio → 0 linhas.</strong> A tabela acima foi medida sob a <strong>política v1</strong> (unscoped-no-GUC); estrutura (filtro qual + índice KNN) inalterada sob v2. <strong>Modo (b) muda</strong>: v1 unscoped+seqscan → <strong>v2 fail-closed (0 linhas)</strong>.
+- <code>Database.session()</code> (só Postgres): <code>SELECT set_config('app.tenant_id', :tenant, true)</code> (<strong>LOCAL</strong>, parâmetro ligado, nunca interpolado); <code>set_config</code> escolhido porque <code>SET LOCAL k = :v</code> não aceita bind params. SQLite ignorado. <strong>Aditivo às camadas 1+2</strong>, não as substitui; <strong>só PostgreSQL</strong>; hermetic SQLite inalterado.
+- <code>PALIMPSESTO_REQUIRE_RLS</code> (default <strong>false</strong>): <code>verify_rls_binding</code> no <code>lifespan</code> — <strong>fail-fast</strong> se <code>rolsuper OR rolbypassrls</code>, ou se faltar <code>tenant_isolation</code> nalguma tabela tenant (não loga-e-continua); exige PostgreSQL. <strong>Produção recomendada <code>true</code>.</strong>
+- Verificação: <code>tests/test_rls_integration.py</code> contra Postgres real <strong>como role <code>app</code></strong> — sem cláusula de tenant em SQL raw: <strong>fail-closed (sem GUC→0; <code>''</code>→0)</strong>; só tenant visível; <code>pg_policies</code>+<code>relforcerowsecurity</code>; GUC só-transacional sem resíduo; <strong>UPDATE/DELETE cross-tenant no-op</strong>; <strong>INSERT mismatch rejeitado (WITH CHECK)</strong>; <strong><code>rls_bypass</code> member vê tudo; <code>app</code> não se auto-concede; <code>set_rls_bypass</code> recusa não-membro + audita</strong>; <code>verify_rls_binding</code> passa(app)/falha(superuser/bypass/missing); <code>tests/test_rls.py</code> unitário. <strong>Roles separados <code>migrator</code>(rls_bypass)/<code>app</code></strong> (não-superuser, <code>NOBYPASSRLS</code>), <code>migrator</code> dono + <code>ALTER DEFAULT PRIVILEGES</code>, provisioning compose <code>docker-init.sql</code> + <strong>CI</strong>; migrações como <code>migrator</code>; testes/integração como <code>app</code>; <code>production</code>→<code>require_rls=true</code>. <strong>Achado + corrigido (pré-existente):</strong> <code>docker-compose</code>/<code>CI</code> usavam <code>POSTGRES_USER/DB=palipsesto</code> (no-m) → <strong><code>palimpsesto</code></strong>.</p>
+<h3 id="porque-nao-so-camadas-12">Porquê não só camadas 1+2?<a class="headerlink" href="#porque-nao-so-camadas-12" title="Permanent link">&para;</a></h3>
+<p>Camadas 1+2 cobrem tudo o que a app faz; RLS é <strong>defesa em profundidade</strong> contra SQL raw sem filtro, bugs futuros, extensões. O brief condiciona RLS aos planos; <strong>planos mantêm-se (KNN/ivfflat preservado)</strong>. Custo: 1 <code>set_config</code>/transação + avaliação de política/linha (<code>current_setting</code> cacheado); <strong>exige role não-superuser em produção</strong> (trade-off explícito, fail-fast).</p>
+<h3 id="nao-escolhido">Não escolhido<a class="headerlink" href="#nao-escolhido" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Só app-layer</strong> (camadas1+2): já presente; insuficiente como única barreira em produção.</li>
+<li><strong>RLS unscoped-no-GUC (v1):</strong> substituído por <strong>fail-closed</strong> (v2, este WP-fixup); alembic/psql/admin precisam de role <code>migrator</code>/<code>rls_bypass</code>, não de no-op implícito.</li>
+<li><strong>Não-<code>FORCE</code>:</strong> não protege dono da tabela (a app). <strong>Superuser + RLS:</strong> inerte.</li>
+<li><strong><code>SET LOCAL</code> por <code>set_config</code> vs SQL <code>SET LOCAL</code>:</strong> precisa de bind param.</li>
+<li><strong><code>GRANT SET ON PARAMETER app.*</code>:</strong> testado PG16, <strong>não restringe</strong> GUC custom; bypass é <strong>role-based</strong>, não GUC. <strong>RLS com política só <code>current_setting IS NULL → deny</code> sem bypass:</strong> partia migrações; há bypass restrito+auditado <code>rls_bypass</code>.</li>
+</ul>
+<h2 id="consequencias">Consequências<a class="headerlink" href="#consequencias" title="Permanent link">&para;</a></h2>
+<p><strong>Positivo:</strong> fail-closed authN/Z; tenant em 3 camadas; RLS verificado em PG real; produção protegida por flag; evidência medida. <strong>Negativo/limitações:</strong> GUC re-definido por sessão; <strong>após <code>commit()</code> a meio-sessão a LOCAL reseta → segunda transação da sessão sem GUC → 0 linhas a nível RLS</strong> (camadas1+2 continuam; app não faz mid-session commit); <code>''</code> tratado como vazio; <strong>produção exige <code>migrator</code>/<code>app</code> não-superuser + <code>NOBYPASSRLS</code> + 004 + <code>rls_bypass</code> + <code>require_rls=true</code></strong>; RLS não filtra <code>eval_runs</code> (global, sem tenant); SQLite sem RLS; Q1/Q3 seq scan; KNN recall ivfflat a afinar (<code>probes</code>, <code>lists</code>, HNSW) — fora do WP1; JWKS síncrono nota; <strong>não testado contra IdP real</strong> (respx/mocks; humano §4 secrets/IdP); <strong>prova de restauro/RLS em produção real = humano §4</strong>.</p>
+<h2 id="referencias">Referências<a class="headerlink" href="#referencias" title="Permanent link">&para;</a></h2>
+<ul>
+<li>Código: <code>api/auth.py</code>, <code>api/rbac.py</code>, <code>api/main.py</code>, <code>config.py</code>, <code>db/session.py</code>, <code>db/models.py</code>, <code>retrieval/temporal.py</code>, <code>contradictions/candidates.py</code>, <code>alembic/versions/003_tenant_id.py</code>, <code>alembic/versions/004_rls.py</code>.</li>
+<li>Testes: <code>test_auth_oidc</code>, <code>test_rbac</code>, <code>test_authz_matrix</code>, <code>test_tenant_scoping</code>, <code>test_rls</code>, <code>test_rls_integration</code>, <code>test_config</code>, <code>test_tenant_scoping</code> static guard; migration up/down (003/004) verificada.</li>
+<li><code>docs/hardening/BASELINE.md</code>, <code>docs/hardening/REPORT.md</code>. Gate: <code>make lint</code>, <code>mypy --strict</code>, <code>make test</code>, <code>make test-integration</code>, <code>bandit -ll</code>, <code>pip-audit</code>, cov.</li>
+</ul>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Voltar ao topo
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.instant", "navigation.sections", "navigation.top", "content.code.copy", "search.suggest"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copiado para \u00e1rea de transfer\u00eancia", "clipboard.copy": "Copiar para \u00e1rea de transfer\u00eancia", "search.result.more.one": "Mais 1 nesta p\u00e1gina", "search.result.more.other": "Mais # nesta p\u00e1gina", "search.result.none": "Nenhum resultado encontrado", "search.result.one": "1 resultado encontrado", "search.result.other": "# resultados encontrados", "search.result.placeholder": "Digite para iniciar a busca", "search.result.term.missing": "Ausente", "select.version": "Selecione a vers\u00e3o"}, "version": null}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>

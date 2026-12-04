@@ -6,9 +6,9 @@
 |---|---|---|---|---|
 | `src/palimpsesto/__init__.py` | Palimpsesto - Base de conhecimento com memória temporal para documentos versionados. | 0 | 1/1 | — |
 | `src/palimpsesto/api/__init__.py` | API package. | 0 | 1/1 | — |
-| `src/palimpsesto/api/auth.py` | Authentication (none \| api_key \| oidc), principal model and production config validation | 13 | 20/22 | — |
+| `src/palimpsesto/api/auth.py` | Authentication (none \| api_key \| oidc), principal model and production config validation | 13 | 22/22 | — |
 | `src/palimpsesto/api/main.py` | FastAPI application for Palimpsesto. | 3 | 4/4 | — |
-| `src/palimpsesto/api/ratelimit.py` | In-memory per-client rate limiting (WP2.2). | 6 | 6/11 | — |
+| `src/palimpsesto/api/ratelimit.py` | In-memory per-client rate limiting (WP2.2). | 6 | 11/11 | — |
 | `src/palimpsesto/api/rbac.py` | RBAC: central endpoint -> minimum role registry + enforcement (WP1 authZ). | 2 | 3/3 | — |
 | `src/palimpsesto/api/routes/__init__.py` | API routes. | 0 | 1/1 | — |
 | `src/palimpsesto/api/routes/ask.py` | Ask routes - question answering with sources. | 1 | 3/3 | — |
@@ -17,34 +17,34 @@
 | `src/palimpsesto/api/routes/documents.py` | Document routes. | 7 | 9/9 | — |
 | `src/palimpsesto/api/routes/search.py` | Search routes. | 1 | 2/2 | — |
 | `src/palimpsesto/api/routes/supersedes.py` | Supersedes routes. | 1 | 2/2 | — |
-| `src/palimpsesto/api/schemas.py` | Pydantic schemas for API request/response models. | 20 | 21/23 | — |
+| `src/palimpsesto/api/schemas.py` | Pydantic schemas for API request/response models. | 20 | 23/23 | — |
 | `src/palimpsesto/cli/__init__.py` | CLI package. | 0 | 1/1 | — |
-| `src/palimpsesto/cli/main.py` | Main CLI entry point for Palimpsesto. | 10 | 11/18 | — |
+| `src/palimpsesto/cli/main.py` | Main CLI entry point for Palimpsesto. | 10 | 18/18 | — |
 | `src/palimpsesto/config.py` | Application configuration using pydantic-settings. | 3 | 7/7 | — |
 | `src/palimpsesto/contradictions/__init__.py` | Contradictions package (Phase 3). | 0 | 1/1 | — |
 | `src/palimpsesto/contradictions/candidates.py` | Contradiction candidate generation (PALIMPSESTO.md §6 F6, phase 3). | 4 | 6/6 | — |
-| `src/palimpsesto/contradictions/detection.py` | Contradiction detection with three configurable modes (RQ2 ablation). | 3 | 4/5 | — |
-| `src/palimpsesto/contradictions/service.py` | Phase-3 contradiction service: scan candidates -> detect -> persist. | 4 | 7/11 | — |
+| `src/palimpsesto/contradictions/detection.py` | Contradiction detection with three configurable modes (RQ2 ablation). | 3 | 5/5 | — |
+| `src/palimpsesto/contradictions/service.py` | Phase-3 contradiction service: scan candidates -> detect -> persist. | 4 | 11/11 | — |
 | `src/palimpsesto/contradictions/states.py` | Contradiction lifecycle state machine (PALIMPSESTO.md §7). | 5 | 6/6 | — |
 | `src/palimpsesto/db/__init__.py` | Database package. | 0 | 1/1 | — |
-| `src/palimpsesto/db/models.py` | Database models using SQLAlchemy 2.0 with type annotations. | 9 | 10/15 | — |
-| `src/palimpsesto/db/session.py` | Database connection and session management with tenant scoping (WP1). | 10 | 17/19 | — |
+| `src/palimpsesto/db/models.py` | Database models using SQLAlchemy 2.0 with type annotations. | 9 | 15/15 | — |
+| `src/palimpsesto/db/session.py` | Database connection and session management with tenant scoping (WP1). | 10 | 19/19 | — |
 | `src/palimpsesto/ingest/__init__.py` | Ingestion package. | 0 | 1/1 | — |
-| `src/palimpsesto/ingest/chunking.py` | Text chunking strategies for document indexing. | 5 | 7/8 | — |
+| `src/palimpsesto/ingest/chunking.py` | Text chunking strategies for document indexing. | 5 | 8/8 | — |
 | `src/palimpsesto/ingest/hash.py` | Content hashing for document versioning. | 3 | 4/4 | — |
 | `src/palimpsesto/ingest/parsing.py` | Document parsing for supported formats (PDF, DOCX, Markdown, TXT). | 8 | 10/10 | — |
-| `src/palimpsesto/ingest/pipeline.py` | Main ingestion pipeline for document versioning. | 4 | 11/12 | — |
-| `src/palimpsesto/ingest/snapshot.py` | File snapshot management for document versioning. | 6 | 7/8 | — |
+| `src/palimpsesto/ingest/pipeline.py` | Main ingestion pipeline for document versioning. | 4 | 12/12 | — |
+| `src/palimpsesto/ingest/snapshot.py` | File snapshot management for document versioning. | 6 | 8/8 | — |
 | `src/palimpsesto/llm/__init__.py` | LLM package. | 0 | 1/1 | — |
-| `src/palimpsesto/llm/client.py` | LLM client for Ollama integration. | 7 | 8/10 | — |
-| `src/palimpsesto/llm/nli.py` | NLI (natural language inference) classifier abstraction. | 15 | 14/21 | — |
-| `src/palimpsesto/llm/nli_transformers.py` | Dedicated multilingual NLI backend via HuggingFace transformers. | 3 | 5/9 | — |
+| `src/palimpsesto/llm/client.py` | LLM client for Ollama integration. | 7 | 10/10 | — |
+| `src/palimpsesto/llm/nli.py` | NLI (natural language inference) classifier abstraction. | 15 | 21/21 | — |
+| `src/palimpsesto/llm/nli_transformers.py` | Dedicated multilingual NLI backend via HuggingFace transformers. | 3 | 9/9 | — |
 | `src/palimpsesto/retrieval/__init__.py` | Retrieval package. | 0 | 1/1 | — |
-| `src/palimpsesto/retrieval/temporal.py` | Temporal retrieval engine with hybrid search (BM25 + vectors). | 4 | 12/13 | — |
+| `src/palimpsesto/retrieval/temporal.py` | Temporal retrieval engine with hybrid search (BM25 + vectors). | 4 | 13/13 | — |
 | `src/palimpsesto/temporal/__init__.py` | Temporal package. | 0 | 1/1 | — |
-| `src/palimpsesto/temporal/align.py` | Section alignment between two document versions. | 8 | 10/12 | — |
-| `src/palimpsesto/temporal/analyzer.py` | Temporal operations including diff and supersedes detection. | 7 | 17/19 | — |
-| `src/palimpsesto/temporal/classify.py` | Classification of section changes between document versions. | 9 | 10/13 | — |
+| `src/palimpsesto/temporal/align.py` | Section alignment between two document versions. | 8 | 12/12 | — |
+| `src/palimpsesto/temporal/analyzer.py` | Temporal operations including diff and supersedes detection. | 7 | 19/19 | — |
+| `src/palimpsesto/temporal/classify.py` | Classification of section changes between document versions. | 9 | 13/13 | — |
 | `src/palimpsesto/temporal/summarize.py` | Semantic summary for `alterada_no_significado` changes. | 3 | 5/5 | — |
 | `tests/__init__.py` | Tests package. | 0 | 1/1 | — |
 | `tests/conftest.py` | Test configuration and fixtures. | 7 | 9/9 | — |
@@ -85,7 +85,9 @@
 | `alembic/versions/003_tenant_id.py` | WP1: tenant isolation — add `tenant_id` to tenant-scoped tables. | 2 | 1/3 | — |
 | `alembic/versions/004_rls.py` | WP1: row-level security — database-level tenant isolation (layer 3). | 2 | 1/3 | — |
 | `scripts/check_docs_only.py` | Verify a diff changes no executable code — documentation-only proof. | 1 | 8/14 | — |
+| `scripts/gen_config_docs.py` | Generate `docs/reference/configuration.md` from the settings model. | 1 | 3/3 | — |
 | `scripts/gen_module_map.py` | Generate `docs/MODULE_MAP.md`: inventory of every module + docstring coverage. | 1 | 5/6 | — |
+| `scripts/gen_openapi.py` | Generate `docs/openapi.json` from the app factory (production-safe config). | 1 | 2/2 | — |
 | `benchmark/__init__.py` | (no module docstring) | 0 | 0/1 | — |
 | `benchmark/eval_contradictions.py` | Contradiction evaluation + calibration (Phase 3, B8). | 9 | 7/14 | — |
 | `benchmark/eval_diff.py` | Diff semantic evaluation (Fase 2 §13 + task). | 9 | 11/16 | — |

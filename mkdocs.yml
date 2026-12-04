@@ -78,3 +78,5 @@ nav:
   - ADRs: adr/index.md
   - Glossário: GLOSSARY.md
   - Mapa de módulos: MODULE_MAP.md
+
+exclude_docs: index.html
