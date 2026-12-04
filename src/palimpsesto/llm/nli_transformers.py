@@ -75,11 +75,13 @@ class TransformersNLIClassifier:
         return self._available
 
     def _id2label(self) -> dict[int, str]:
+        """Map model id -> label from the loaded model config."""
         cfg = getattr(self._model, "config", None)
         id2label = getattr(cfg, "id2label", None) or {}
         return {int(k): str(v) for k, v in id2label.items()}
 
     def _classify_pair(self, premise: str, hypothesis: str) -> NLIResult:
+        """NLI for one pair via the loaded transformers model; never raises."""
         """Single pair classification; `unavailable` if backend can't answer."""
         if not self._ensure_loaded():
             return NLIResult(label=DEFAULT_FALLBACK_LABEL, score=0.0, nli_status=UNAVAILABLE)
@@ -119,15 +121,18 @@ class TransformersNLIClassifier:
             return NLIResult(label=DEFAULT_FALLBACK_LABEL, score=0.0, nli_status=UNAVAILABLE)
 
     async def predict(self, premise: str, hypothesis: str) -> NLIResult:
+        """NLI for premise/hypothesis; never raises (nli_status=unavailable)."""
         pairs = _build_pairs(premise, hypothesis, self.max_input_chars)
         results = [self._classify_pair(p, h) for p, h in pairs]
         return aggregate_labels(results)
 
     async def predict_batch(self, pairs: list[tuple[str, str]]) -> list[NLIResult]:
+        """Predict for many pairs."""
         return [await self.predict(p, h) for p, h in pairs]
 
 
 def _canon_label(raw: str) -> str | None:
+    """Canonicalize a model label string to entailment/neutral/contradiction."""
     r = raw.lower().strip()
     if any(k.lower() in r for k in _ENTAIL_KEYS):
         return "entailment"

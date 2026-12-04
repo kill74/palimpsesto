@@ -1,0 +1,45 @@
+# Referência de configuração (gerada)
+
+> Gerado por `scripts/gen_config_docs.py` a partir de `palimpsesto.config.Settings`. **Não editar à mão.** Prefixo de env: `PALIMPSESTO_`.
+> Valores por omissão mostrados como `(requerido)` quando não há default.
+
+| variável | tipo | default | descrição |
+|---|---|---|---|
+| `PALIMPSESTO_API_KEY` | `Union` | `None` | API key for api_key mode |
+| `PALIMPSESTO_AUTH_MODE` | `Literal` | `'none'` | Authentication mode: none \| api_key \| oidc |
+| `PALIMPSESTO_CONTRADICTION_THRESHOLD` | `float` | `0.7` | NLI score threshold for contradiction detection |
+| `PALIMPSESTO_CORS_ORIGINS` | `list` | `['*']` | CORS allowed origins; restrict in production |
+| `PALIMPSESTO_DATA_DIR` | `Path` | `PosixPath('data')` | Data directory for storing files |
+| `PALIMPSESTO_DATABASE_URL` | `str` | `'postgresql+asyncpg://palimpsesto:palimpsesto_dev@localhost:5432/palimpsesto'` | PostgreSQL connection URL with pgvector |
+| `PALIMPSESTO_DEFAULT_TENANT` | `str` | `'default'` | Tenant used when auth is disabled (backwards compatible) |
+| `PALIMPSESTO_DIFF_MIN_SIMILARITY` | `float` | `0.3` | Minimum similarity for section alignment |
+| `PALIMPSESTO_EMBEDDING_DIM` | `int` | `1024` | Embedding vector dimension (bge-m3: 1024) |
+| `PALIMPSESTO_EMBEDDING_MODEL` | `str` | `'bge-m3'` | Embedding model name (multilingual) |
+| `PALIMPSESTO_ENVIRONMENT` | `str` | `'development'` | development \| production |
+| `PALIMPSESTO_HYBRID_ALPHA` | `float` | `0.5` | Hybrid search weight (0=BM25, 1=vector) |
+| `PALIMPSESTO_LLM_MAX_TOKENS` | `int` | `1024` | Maximum tokens for LLM generation |
+| `PALIMPSESTO_LLM_MODEL` | `str` | `'qwen2.5:14b'` | LLM model name for generation |
+| `PALIMPSESTO_LLM_TEMPERATURE` | `float` | `0.1` | LLM temperature for generation |
+| `PALIMPSESTO_LOCAL_FILES_ONLY` | `bool` | `False` | Offline NLI HF cache |
+| `PALIMPSESTO_LOG_LEVEL` | `str` | `'INFO'` | Logging level |
+| `PALIMPSESTO_NLI_BACKEND` | `str` | `'transformers'` | NLI backend: transformers \| ollama \| fake |
+| `PALIMPSESTO_NLI_MODEL` | `str` | `'MoritzLaurer/mDeBERTa-v3-base-mnli-xnli'` | NLI model name for contradiction detection |
+| `PALIMPSESTO_OIDC_ALGORITHMS` | `list` | (fábrica) | JWT algorithm allow-list; `none` is never accepted |
+| `PALIMPSESTO_OIDC_AUDIENCE` | `Union` | `None` | OIDC expected `aud` claim |
+| `PALIMPSESTO_OIDC_ISSUER` | `Union` | `None` | OIDC expected `iss` claim |
+| `PALIMPSESTO_OIDC_JWKS_CACHE_TTL` | `int` | `600` | Seconds to cache the JWKS before refetching |
+| `PALIMPSESTO_OIDC_JWKS_URL` | `Union` | `None` | JWKS endpoint URL |
+| `PALIMPSESTO_OIDC_ROLES_CLAIM` | `str` | `'roles'` | Token claim carrying the role list |
+| `PALIMPSESTO_OIDC_SCOPES_CLAIM` | `str` | `'scopes'` | Token claim carrying OAuth scopes |
+| `PALIMPSESTO_OIDC_TENANT_CLAIM` | `str` | `'tenant_id'` | Token claim carrying the tenant id |
+| `PALIMPSESTO_OLLAMA_BASE_URL` | `str` | `'http://localhost:11434'` | Ollama server base URL |
+| `PALIMPSESTO_RATE_LIMIT_AUTH_REQUESTS` | `int` | `20` | Stricter max per window for unauthenticated requests |
+| `PALIMPSESTO_RATE_LIMIT_ENABLED` | `bool` | `False` | Enable in-memory rate limiting |
+| `PALIMPSESTO_RATE_LIMIT_REQUESTS` | `int` | `100` | Max requests per window per client |
+| `PALIMPSESTO_RATE_LIMIT_WINDOW_SECONDS` | `int` | `60` | Rate limit window (seconds) |
+| `PALIMPSESTO_REQUIRE_AUTH` | `bool` | `False` | Legacy: require API key auth |
+| `PALIMPSESTO_REQUIRE_RLS` | `bool` | `False` | Fail fast at startup if the database role bypasses row-level security (superuser/BYPASSRLS) or migration 004_rls is missing |
+| `PALIMPSESTO_RETRIEVAL_MIN_SCORE` | `float` | `0.3` | Minimum similarity score for retrieval |
+| `PALIMPSESTO_RETRIEVAL_TOP_K` | `int` | `10` | Number of chunks to retrieve for search |
+
+**Regra produção:** `PALIMPSESTO_ENVIRONMENT=production` → `fail_fast_if_insecure_production` (auth `none` recusado; `api_key` exige chave; `oidc` exige issuer/audience/JWKS; `alg=none` nunca; CORS `*` recusado; `PALIMPSESTO_REQUIRE_RLS` recomendado `true`; role BD não-superuser). Fonte: `palimpsesto.config` + `palimpsesto.api.auth`.

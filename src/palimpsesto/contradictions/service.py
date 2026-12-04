@@ -35,6 +35,7 @@ class NLIUnavailableError(Exception):
 
 
 def _h(text: str) -> str:
+    """Stable hash of a text for symmetric contradiction caching."""
     return hashlib.sha256(text.strip().encode("utf-8")).hexdigest()
 
 
@@ -59,9 +60,11 @@ class _SimpleCache:
     """(hash_a, hash_b, model) -> result. Symmetric-pair aware."""
 
     def __init__(self) -> None:
+        """Create an empty contradiction-result cache."""
         self.store: dict[tuple[str, str, str], ContradictionResult] = {}
 
     def key(self, a: str, b: str, model: str) -> tuple[str, str, str]:
+        """Order-insensitive cache key for a symmetric pair + model."""
         ha, hb = _h(a), _h(b)
         # order-insensitive cache key (contradiction is symmetric)
         lo, hi = sorted((ha, hb))
@@ -72,6 +75,7 @@ class ContradictionService:
     """Generate + classify + persist contradictions."""
 
     def __init__(self, session: AsyncSession, nli: NLIClassifier | None = None) -> None:
+        """Store the session and NLI classifier (defaults to `build_nli_classifier`)."""
         self.session = session
         self.nli = nli
         self._nli_cache: dict[tuple[str, str, str], ContradictionResult] = {}

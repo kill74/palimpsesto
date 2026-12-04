@@ -23,6 +23,7 @@ class LLMResponse:
     metadata: dict[str, Any] | None = None
 
     def __post_init__(self) -> None:
+        """Default `metadata` to an empty dict."""
         if self.metadata is None:
             self.metadata = {}
 
@@ -41,6 +42,7 @@ class OllamaClient:
         temperature: float | None = None,
         max_tokens: int | None = None,
     ) -> None:
+        """Configure Ollama base URL/model/sampling; defaults from settings."""
         self.base_url = base_url or settings.ollama_base_url
         self.model = model if model is not None else settings.llm_model
         self.temperature = temperature if temperature is not None else settings.llm_temperature

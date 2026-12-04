@@ -106,6 +106,7 @@ class JwksCache:
     """JWKS holder: fetch on demand, cache for TTL, refresh on unknown kid."""
 
     def __init__(self, url: str, ttl_seconds: int) -> None:
+        """Configure the JWKS endpoint URL and cache TTL in seconds."""
         self.url = url
         self.ttl_seconds = ttl_seconds
         self._keys: dict[str, PyJWK] = {}
@@ -114,6 +115,7 @@ class JwksCache:
         self._lock = asyncio.Lock()
 
     def _is_stale(self) -> bool:
+        """True if the JWKS cache is older than TTL."""
         return self._fetched_at is None or (time.monotonic() - self._fetched_at) >= self.ttl_seconds
 
     async def get_verification_key(self, kid: str | None) -> PyJWK:

@@ -83,6 +83,7 @@ def _tenant_scope_selects(execute_state: ORMExecuteState) -> None:
         return
 
     def _criteria(cls: Any) -> Any:
+        """ORM filter `tenant_id == <session tenant>`."""
         return cls.tenant_id == tenant
 
     criteria = [
@@ -118,6 +119,7 @@ class Database:
     """Database connection manager."""
 
     def __init__(self, database_url: str | None = None) -> None:
+        """Create an async engine + session factory; defaults to `settings.database_url`."""
         self.database_url = database_url or settings.database_url
         # QueuePool kwargs are invalid for SQLite (StaticPool); Postgres
         # keeps its pool sizing. asyncpg + SQLAlchemy also recommend

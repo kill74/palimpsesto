@@ -53,7 +53,7 @@ async def test_nli_unavailable_conservative_not_neutral() -> None:
 
 @pytest.mark.asyncio
 async def test_reformulated_requires_nli_available() -> None:
-    """reformulada only if NLI answered entailment both ways."""
+    """Reformulada only if NLI answered entailment both ways."""
     r = await classify_change("A texto", "B texto", _unavailable())
     assert r.change_type != ChangeType.REFORMULADA_MESMO_SIGNIFICADO
 

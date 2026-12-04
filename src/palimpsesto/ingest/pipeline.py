@@ -26,6 +26,7 @@ class IngestionPipeline:
     """Pipeline for ingesting document versions."""
 
     def __init__(self, session: AsyncSession) -> None:
+        """Bind the async session; snapshot + embedding client are created per pipeline."""
         self.session = session
         self.snapshot = Snapshot()
         self._embedding_client = OllamaClient()
@@ -47,6 +48,7 @@ class IngestionPipeline:
             valid_from: Date when this version becomes valid.
             valid_to: Date when this version stops being valid (optional).
             source_uri: URI where the document originated.
+            version_no: Explicit version number; None auto-assigns next.
 
         Returns:
             The created DocumentVersion.
@@ -230,6 +232,9 @@ class IngestionPipeline:
 
         Returns:
             List of created DocumentVersions.
+
+        Raises:
+            IngestionError: If a document in the folder cannot be ingested.
         """
         supported_extensions = {".pdf", ".docx", ".md", ".txt"}
         versions = []
