@@ -174,3 +174,35 @@ contradiction-synthetic-smoke: ## SYNTHETIC smoke test (NOT B8; NOT real accurac
 benchmark-draft: ## Scaffold Fase4 question draft (NOT gold; NOT invented)
 	@echo "$(YELLOW)Scaffolding benchmark draft...$(NC)"
 	python benchmark/make_benchmark_draft.py benchmark/data/questions.draft.yaml examples
+
+# ---------------------------------------------------------------------------
+# Documentation (see docs/ + brief; documentation-only tooling)
+# ---------------------------------------------------------------------------
+docs-module-map: ## regenerate docs/MODULE_MAP.md
+	python scripts/gen_module_map.py
+
+docs-config: ## regenerate docs/reference/configuration.md (from config.py)
+	python scripts/gen_config_docs.py
+
+docs-openapi: ## regenerate docs/openapi.json (from app factory, production-safe)
+	python scripts/gen_openapi.py
+
+docs-gen: docs-module-map docs-config docs-openapi ## regenerate all generated docs
+
+docs: docs-gen ## build strict site (zero warnings)
+	mkdocs build --strict
+
+docs-serve: ## local preview
+	mkdocs serve
+
+docs-check: ## all documentation gates
+	ruff check src/ tests/ scripts/ benchmark/
+	mypy --strict src/
+	python -m interrogate -v src/
+	pydoclint src/
+	mkdocs build --strict
+	python -m pytest --doctest-modules src/ -q
+	python scripts/gen_config_docs.py && git diff --exit-code docs/reference/configuration.md
+	python scripts/gen_openapi.py && git diff --exit-code docs/openapi.json
+	python scripts/gen_module_map.py && git diff --exit-code docs/MODULE_MAP.md
+

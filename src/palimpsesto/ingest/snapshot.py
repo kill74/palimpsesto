@@ -17,6 +17,7 @@ class Snapshot:
     """Manages file snapshots for document versioning."""
 
     def __init__(self, data_dir: Path | None = None) -> None:
+        """Store data directory for snapshots; defaults to `settings.data_dir`."""
         self.data_dir = data_dir or settings.data_dir
         self.snapshots_dir = self.data_dir / "snapshots"
         self.snapshots_dir.mkdir(parents=True, exist_ok=True)

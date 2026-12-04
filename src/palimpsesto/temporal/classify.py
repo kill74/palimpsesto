@@ -50,6 +50,7 @@ class ChangeClassification:
 
     @property
     def output(self) -> str:
+        """Human-readable classification output string."""
         return self.change_type.value
 
 
@@ -112,7 +113,18 @@ _MD_FMT_RE = re.compile(r"[*_`#]+")
 
 
 def normalize_text(text: str) -> str:
-    """Normalize for hashing/comparison: trim, collapse whitespace, lower."""
+    """Normalize for hashing/comparison: trim, collapse whitespace, lower.
+
+    Args:
+        text: Input string.
+
+    Returns:
+        Normalized string.
+
+    Example:
+        >>> normalize_text("  Regulamento   de  *Férias* 22 dias ")
+        'regulamento de férias 22 dias'
+    """
     return _WS_RE.sub(" ", _MD_FMT_RE.sub("", text).strip()).lower()
 
 
@@ -162,10 +174,12 @@ def extract_negations(text: str) -> list[str]:
 
 
 def _canonical_number(token: str) -> str:
+    """Canonical string form of a numeric token for comparison."""
     return token.strip().lower().replace(",", ".").rstrip("ºª°%")
 
 
 def _numeric_key(tokens: list[str]) -> list[str]:
+    """Sorted canonical numeric tokens for equality comparison."""
     return sorted(_canonical_number(t) for t in tokens)
 
 

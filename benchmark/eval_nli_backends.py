@@ -109,6 +109,7 @@ NLI_MODEL_B = "MoritzLaurer/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7"
 
 
 async def run() -> dict:
+    """CLI entry point."""
     results = []
 
     # Transformers model A (optional [nli] extra; unavailable if not installed)
@@ -139,6 +140,7 @@ async def run() -> dict:
 
 
 def main() -> None:
+    """CLI entry point."""
     table = asyncio.run(run())
     print(json.dumps(table, ensure_ascii=False, indent=2))
 

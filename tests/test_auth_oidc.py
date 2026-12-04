@@ -63,7 +63,7 @@ def oidc_env(monkeypatch: pytest.MonkeyPatch, rsa_keypair: tuple[Any, dict[str, 
 
 @pytest.fixture
 def mock_jwks():
-    """respx context: every test gets isolated JWKS mocks."""
+    """Respx context: every test gets isolated JWKS mocks."""
     with respx.mock:
         yield respx
 
@@ -391,7 +391,7 @@ class TestSecretFreeLogging:
 
 
 def test_principal_role_hierarchy() -> None:
-    """admin ⊃ editor ⊃ reader hierarchy."""
+    """Admin ⊃ editor ⊃ reader hierarchy."""
     reader = Principal(subject="s", tenant_id="t", roles=frozenset({Role.READER}))
     editor = Principal(subject="s", tenant_id="t", roles=frozenset({Role.EDITOR}))
     admin = Principal(subject="s", tenant_id="t", roles=frozenset({Role.ADMIN}))

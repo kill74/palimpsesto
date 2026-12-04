@@ -1,0 +1,2038 @@
+
+<!doctype html>
+<html lang="pt" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Base de conhecimento com memória temporal para documentos versionados">
+      
+      
+      
+        <link rel="canonical" href="https://example.org/palimpsesto/hardening/REPORT/">
+      
+      
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+    
+    
+      
+        <title>Relatório de hardening — WP1 (authN/Z + multi-tenant + RLS) - Palimpsesto</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/_mkdocstrings.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    <body dir="ltr">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#relatorio-de-hardening-wp1-authnz-multi-tenant-rls" class="md-skip">
+          Ir para o conteúdo
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Cabeçalho">
+    <a href="../.." title="Palimpsesto" class="md-header__button md-logo" aria-label="Palimpsesto" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Palimpsesto
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Relatório de hardening — WP1 (authN/Z + multi-tenant + RLS)
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Buscar" placeholder="Buscar" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Pesquisar">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Limpar" aria-label="Limpar" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Inicializando a pesquisa
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://example.org/palimpsesto" title="Ir ao repositório" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Example
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navegação" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="Palimpsesto" class="md-nav__button md-logo" aria-label="Palimpsesto" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    Palimpsesto
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://example.org/palimpsesto" title="Ir ao repositório" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Example
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Início
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../LIMITATIONS/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Limitações
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Arquitetura
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Arquitetura
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/overview/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Visão geral
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/data-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Modelo de dados
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/request-flows/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Fluxos de pedido
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/state-machines/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Máquinas de estado
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Conceitos
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Conceitos
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/temporal-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Modelo temporal
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/contradictions-and-nli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Contradições e NLI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/retrieval/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Recuperação
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/security-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Modelo de segurança
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Referência
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Referência
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    CLI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/configuration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configuração
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/errors/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Erros
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/make-targets/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Make targets
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/migrations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Migrações
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/python/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Python API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guias
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Guias
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/getting-started/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Primeiros passos
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/local-development/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Desenvolvimento local
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/testing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Testes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/adding-an-endpoint/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Adicionar endpoint
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/adding-a-migration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Adicionar migração
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/adding-an-nli-backend/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Adicionar backend NLI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/troubleshooting/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Resolução de problemas
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Operação
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Operação
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../ops/deployment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Deployment
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../ops/security-hardening/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Hardening de segurança
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../ops/runbook-pointers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Runbooks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../adr/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADRs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../GLOSSARY/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Glossário
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../MODULE_MAP/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Mapa de módulos
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Índice">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Índice
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#1-gate-do-wp1-output-real-nesta-data-tree-hardeningwp1-auth-tenancy" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. Gate do WP1 (output real, nesta data, tree hardening/wp1-auth-tenancy)
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="1. Gate do WP1 (output real, nesta data, tree hardening/wp1-auth-tenancy)">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#make-lint" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        make lint
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#mypy-strict-src" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        mypy --strict src/
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#make-test" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        make test
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#make-test-integration-postgres-real-make-up-alembic-upgrade-head" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        make test-integration (Postgres real, make up + alembic upgrade head)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#bandit-r-src-ll-gate-0-mediumhigh" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        bandit -r src/ -ll (gate: 0 Medium/High)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#pip-audit-gate-wp27-aqui-confirmado-sem-novas-vulns" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        pip-audit (gate §WP2.7; aqui confirmado sem novas vulns)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#cobertura-make-test-cov-gate-nao-decrescente-em-modulos-tocados" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Cobertura (make test-cov, gate não decrescente em módulos tocados)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#migracoes-alembic-up-down-up-bds-reais-nunca-editadas-001002-novas-a-partir-de-003" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Migrações Alembic (up + down + up, BDs reais; nunca editadas 001/002; novas a partir de 003)
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2-o-que-mudou-no-wp1-resumo-detalhe-no-adr-0001" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. O que mudou no WP1 (resumo; detalhe no ADR-0001)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3-evidencia-de-isolamento-gate-verificavel" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. Evidência de isolamento (gate verificável)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#4-achados-problemas-encontrados-honestidade" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. Achados / problemas encontrados (honestidade)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#5-nao-regressoes-conhecidas-pre-existentes-nao-introduzidas" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. Não regressões conhecidas (pré-existentes, não introduzidas)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#6-nao-verificado-limitacoes-honestas" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6. Não verificado / limitações honestas
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#7-pendente-itens-humanos-4-do-brief-nao-feitos-por-mim" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        7. Pendente — itens humanos (§4 do brief; não feitos por mim)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#8-artefatos" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        8. Artefatos
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#9-wp1-fix-ups-pedido-explicito-do-utilizador-nada-pushed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9. WP1 fix-ups (pedido explícito do utilizador; nada pushed)
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="9. WP1 fix-ups (pedido explícito do utilizador; nada pushed)">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#wp1-f1-rls-fail-closed-antes-no-op-sem-guc-migracao-004-reescrita" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        WP1-F1 — RLS fail-closed (antes: no-op sem GUC; migração 004 reescrita)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#wp1-f2-roles-separados-migratorapp-nao-superuser-nobypassrls" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        WP1-F2 — roles separados migrator/app (não-superuser, NOBYPASSRLS)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#wp1-f3-python-312313-fixo-reproducivel" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        WP1-F3 — Python 3.12/3.13 fixo + reproducível
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#wp1-f4-bandit-b110-test_ingest_command-cli" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        WP1-F4 — bandit B110 + test_ingest_command + CLI
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#wp1-f5-report-coverage-check-pedido-verificacao-implementacao" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        WP1-F5 — REPORT coverage check (pedido); verificação + implementação
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#nota-honesta-extra-regressao-encontrada" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Nota honesta extra (regressão encontrada)
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#10-wp2-security-perimeter-21-cors-22-rate-limiting-27-pip-audit-branch-hardeningwp2-security-perimeter" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        10. WP2 — security perimeter (2.1 CORS · 2.2 rate limiting · 2.7 pip-audit; branch hardening/wp2-security-perimeter)
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="10. WP2 — security perimeter (2.1 CORS · 2.2 rate limiting · 2.7 pip-audit; branch hardening/wp2-security-perimeter)">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#wp21-cors-allowlist" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        WP2.1 CORS allowlist
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#wp22-rate-limiting-in-memory-config-gated-sem-deps-novas" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        WP2.2 rate limiting (in-memory, config-gated, sem deps novas)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#wp27-pip-audit-editavel" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        WP2.7 pip-audit editável
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#gate-wp2-real-python312315-pg-app-role" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Gate WP2 (real, Python3.12/3.15, PG app-role)
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#11-wp-docs-documentacao-completa-documentation-only-nada-pushed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        11. WP-docs — documentação completa (documentation-only; nada pushed)
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="11. WP-docs — documentação completa (documentation-only; nada pushed)">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#honest-corrections-limits" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Honest corrections &amp; limits
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+
+<h1 id="relatorio-de-hardening-wp1-authnz-multi-tenant-rls">Relatório de hardening — WP1 (authN/Z + multi-tenant + RLS)<a class="headerlink" href="#relatorio-de-hardening-wp1-authnz-multi-tenant-rls" title="Permanent link">&para;</a></h1>
+<p><strong>Brief:</strong> Production Hardening Brief · <strong>WP1</strong> · <strong>Branch:</strong> <code>hardening/wp1-auth-tenancy</code> ← <code>hardening/baseline</code> ← <code>main</code>
+<strong>Commits (WP1):</strong> <code>1221cc7</code>(C1) <code>90144b6</code>(C2) <code>392758d</code>(C3) <code>096bca1</code>+<code>3767741</code>(C4) <code>847f2ae</code>(B608) <code>2ba4ca9</code>(C5) <code>5fcc22f</code>(C6) <code>e9286cb</code>(C7-RLS) + este (docs) · <strong>idioma:</strong> docs PT-PT, código/commits inglês
+<strong>Baseline:</strong> <code>docs/hardening/BASELINE.md</code> (commit <code>1b643a4</code>, <code>main</code> <code>3320049</code>; lint✅ mypy✅ 304+2; cov71%; bandit M0/H0 L1; pip-audit só editable) · <strong>Data:</strong> 2026-12-04 · Python 3.15.2 local / 3.12 CI</p>
+<blockquote>
+<p>Princípio: <strong>nada inventado</strong>. Cada número abaixo foi produzido por comando real nesta data. O que não foi verificado está em §"Não verificado". PT-PT.</p>
+</blockquote>
+<h2 id="1-gate-do-wp1-output-real-nesta-data-tree-hardeningwp1-auth-tenancy">1. Gate do WP1 (output real, nesta data, tree <code>hardening/wp1-auth-tenancy</code>)<a class="headerlink" href="#1-gate-do-wp1-output-real-nesta-data-tree-hardeningwp1-auth-tenancy" title="Permanent link">&para;</a></h2>
+<h3 id="make-lint"><code>make lint</code><a class="headerlink" href="#make-lint" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code>ruff check src/ tests/ benchmark/
+All checks passed!
+Lint passed
+</code></pre></div>
+<h3 id="mypy-strict-src"><code>mypy --strict src/</code><a class="headerlink" href="#mypy-strict-src" title="Permanent link">&para;</a></h3>
+<p><div class="highlight"><pre><span></span><code>pyproject.toml: note: unused section(s): module = ['alembic.*', 'pypdf.*', 'uvicorn.*']
+Success: no issues found in 41 source files
+</code></pre></div>
+<strong>Sem erros suprimidos; nada novo suprimido neste WP.</strong> <code>mypy --strict</code> passa sem adicionar <code># type: ignore</code>/<code># nosec</code>/<code># noqa</code>; 3 <code># type: ignore</code> <strong>pré-existentes</strong> justificados (scipy <code>import-untyped</code>, <code>arg-type</code>, <code>assignment</code>); <code># noqa: BLE001</code> pré-existentes (testes adversarial + <code>/ask</code>); <code>|| true</code> não usado. <code>pyjwt[crypto]&gt;=2.13.0</code>.</p>
+<h3 id="make-test"><code>make test</code><a class="headerlink" href="#make-test" title="Permanent link">&para;</a></h3>
+<p><div class="highlight"><pre><span></span><code>======================= 430 passed, 3 warnings in 3.12s ========================
+Tests passed
+</code></pre></div>
+(C6=416→C7=430: +7 <code>test_rls</code> +7 <code>test_rls_integration</code>.) <code>make test</code> (<code>pytest tests/ -v --tb=short</code> <strong>sem</strong> <code>-m</code>) corre unit+integração — 430 neste env (PG+Ollama up); subset unit puro <code>pytest -m "not integration"</code> = <strong>421</strong> +9 deselected. CI usa <code>-m not integration</code> + <code>-m integration</code> em processos separados (asyncpg: não misturar no mesmo run).</p>
+<h3 id="make-test-integration-postgres-real-make-up-alembic-upgrade-head"><code>make test-integration</code> (Postgres real, <code>make up</code> + <code>alembic upgrade head</code>)<a class="headerlink" href="#make-test-integration-postgres-real-make-up-alembic-upgrade-head" title="Permanent link">&para;</a></h3>
+<p><div class="highlight"><pre><span></span><code>====================== 9 passed, 421 deselected in 1.60s ========================
+Integration tests passed
+</code></pre></div>
+(2 existentes + 7 <code>test_rls_integration</code>; WP1 não reduziu integração.)</p>
+<h3 id="bandit-r-src-ll-gate-0-mediumhigh"><code>bandit -r src/ -ll</code> (gate: 0 Medium/High)<a class="headerlink" href="#bandit-r-src-ll-gate-0-mediumhigh" title="Permanent link">&para;</a></h3>
+<p><div class="highlight"><pre><span></span><code>Run metrics:
+    Total issues (by severity):
+        Undefined: 0
+        Low: 1
+        Medium: 0
+        High: 0
+    Total issues (by confidence):
+        Undefined: 0
+        Low: 0
+        Medium: 0
+        High: 1        &lt;- severidade NÃO é High; é confidence
+Files skipped (0):
+</code></pre></div>
+<strong>0 Medium / 0 High.</strong> O <strong>1 Low pré-existente</strong> <code>B110</code> try/except/pass <code>nli_transformers.py</code> (baseline; intocado). <strong>B608</strong> eliminado (cláusula COALESCE estática; f-string SQL do <code>verify</code> removido; <code>set_config</code> parametrizado; <code>_is_sqlite_url</code> estático).</p>
+<h3 id="pip-audit-gate-wp27-aqui-confirmado-sem-novas-vulns"><code>pip-audit</code> (gate §WP2.7; aqui confirmado sem novas vulns)<a class="headerlink" href="#pip-audit-gate-wp27-aqui-confirmado-sem-novas-vulns" title="Permanent link">&para;</a></h3>
+<p><div class="highlight"><pre><span></span><code>Name        Skip Reason
+----------- -------------------------------
+palimpsesto distribution marked as editable
+</code></pre></div>
+<strong>Sem vulnerabilidades.</strong> Único aviso: o próprio pacote <code>palimpsesto</code> editável (não é CVE; gap conhecido → WP2.7 usar <code>pip-audit --skip-editable</code>, como CI já faz; <strong>não</strong> suprimir).</p>
+<h3 id="cobertura-make-test-cov-gate-nao-decrescente-em-modulos-tocados">Cobertura (<code>make test-cov</code>, gate não decrescente em módulos tocados)<a class="headerlink" href="#cobertura-make-test-cov-gate-nao-decrescente-em-modulos-tocados" title="Permanent link">&para;</a></h3>
+<p><div class="highlight"><pre><span></span><code>Required test coverage of 65.0% reached. Total coverage: 75.69%
+======================= 430 passed, 3 warnings in 3.52s ========================
+</code></pre></div>
+Baseline <strong>71%</strong> → <strong>75.69%</strong>. <code>db/session.py</code> <strong>81%→85%</strong>; <code>api/rbac.py</code> novo coberto; <code>alembic</code> fora do cov; módulos tocados não descem. (<code>mypy --strict src/</code>, <code>pip-audit</code>, <code>bandit -ll</code> integrados no CI <code>.github/workflows/ci.yml</code>.)</p>
+<h3 id="migracoes-alembic-up-down-up-bds-reais-nunca-editadas-001002-novas-a-partir-de-003">Migrações Alembic (up + down + up, BDs reais; <strong>nunca</strong> editadas 001/002; novas a partir de 003)<a class="headerlink" href="#migracoes-alembic-up-down-up-bds-reais-nunca-editadas-001002-novas-a-partir-de-003" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>003</strong> (<code>tenant_id</code>): BD limpa (up/down/up) + BD semeada 001+002 (backfill→<code>default</code>, downgrade preserva dados, re-upgrade ok); dev DB→head. (C3)</li>
+<li><strong>004_rls</strong> (<code>alembic downgrade -1 &amp;&amp; alembic upgrade head</code> nesta data): downgrade <code>DROP POLICY</code> + <code>NO FORCE</code> + <code>DISABLE RLS</code>, dados intactos; re-upgrade recria; políticas nas 4 tabelas; <code>relrowsecurity</code>+<code>relforcerowsecurity</code>=t; <code>eval_runs</code> global. Verificado em BD <code>palimpsesto</code> + <code>rls_measure</code> (50k linhas). (C7)</li>
+<li>Working <code>downgrade()</code> em ambas. DB default tenant <code>'default'</code>.</li>
+</ul>
+<h2 id="2-o-que-mudou-no-wp1-resumo-detalhe-no-adr-0001">2. O que mudou no WP1 (resumo; detalhe no ADR-0001)<a class="headerlink" href="#2-o-que-mudou-no-wp1-resumo-detalhe-no-adr-0001" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>C1</strong> <code>config.py</code>: <code>auth_mode=none|api_key|oidc</code>, <code>require_auth</code> legado→<code>api_key</code>, <code>oidc_*</code>, <code>default_tenant</code>, <code>environment</code>, <code>require_rls</code>, <code>effective_auth_mode</code>, <code>fail_fast_if_insecure_production</code> (prod recusa <code>none</code>, exige segredos; <code>PALIMPSESTO_*</code>, defaults retrocompatíveis); <code>.env.example</code>.</li>
+<li><strong>C2</strong> <code>api/auth.py</code>: <code>Principal</code>/<code>Role</code>, <code>validate_oidc_token</code> (assinatura+iss+aud+exp+nbf, allow-list, sem <code>none</code>, tenant obrigatório, roles/scopes, 401 genérico, <code>WWW-Authenticate</code>), <code>JwksCache</code> (TTL + refresh rate-limited + serve-stale), <code>auth_context</code>, <code>pyjwt[crypto]&gt;=2.13.0</code>.</li>
+<li><strong>C3</strong> migração <code>003_tenant_id</code> + <code>tenant_id</code> no modelo + <code>BigIntId</code>.</li>
+<li><strong>C4</strong> <code>db/session.py</code>: camada1 <code>do_orm_execute</code> + <code>with_loader_criteria</code>, <code>before_flush</code>, <code>get_db</code>→principal, <code>raw_tenant_params</code>, COALESCE em 5 raw queries; <code>tests/test_tenant_scoping.py</code>.</li>
+<li><strong>C5</strong> <code>api/rbac.py</code>: <code>ENDPOINT_ROLES</code> 16 ops + <code>enforce_endpoint_role</code> fail-closed; router-level; <code>tests/test_rbac.py</code>.</li>
+<li><strong>C6</strong> <code>tests/test_authz_matrix.py</code>: matriz por-rota (OpenAPI), 16-casos credenciais, isolamento cross-tenant E2E, captura de logs sem segredos; fix override <code>get_db</code>.</li>
+<li><strong>C7-RLS</strong> migração <code>004_rls</code>, <code>app.tenant_id</code> LOCAL, <code>verify_rls_binding</code>, <code>PALIMPSESTO_REQUIRE_RLS</code>, testes; <code>tests/conftest.py</code> disposal de pool.</li>
+<li><code>docs/adr/0001-auth-and-tenant-isolation.md</code>, <code>.env.example</code>, README (segurança), <code>auth.py</code> docstring <code>_enforce_endpoint_role</code>→<code>enforce_endpoint_role</code>.</li>
+</ul>
+<h2 id="3-evidencia-de-isolamento-gate-verificavel">3. Evidência de isolamento (gate verificável)<a class="headerlink" href="#3-evidencia-de-isolamento-gate-verificavel" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>Per-rota:</strong> matriz por todas as 16 ops OpenAPI (não-infra): principal fraco→403 <strong>antes</strong> de validação; admin→nunca 401/403; infra <code>/</code>,<code>/health</code> fora; HEAD→GET.</li>
+<li><strong>Credenciais:</strong> 16 casos (none/api_key/oidc × variants incl. <code>alg=none</code>, <code>alg=HS256</code>, expirado, <code>aud</code>/<code>iss</code> errados, tenant em falta, sem roles, sem header, lixo, chave errada) → 401 vs 403 exato; detalhe <code>unauthorized</code>; nunca segredo.</li>
+<li><strong>Cross-tenant:</strong> tenant B vazio/fetch404/<strong>delete404 admin</strong>; tenant A intacto (C6); <strong>RLS puro SQL raw sem cláusula</strong> só-próprio-tenant + UPDATE/DELETE no-op + INSERT mismatch rejeitado + sem resíduo GUC + <code>verify_rls_binding</code> (C7).</li>
+<li><strong>Logs:</strong> 401/403 e api-key falha não emitem chave/token.</li>
+</ul>
+<h2 id="4-achados-problemas-encontrados-honestidade">4. Achados / problemas encontrados (honestidade)<a class="headerlink" href="#4-achados-problemas-encontrados-honestidade" title="Permanent link">&para;</a></h2>
+<ol>
+<li><strong><code>POSTGRES_USER</code> (docker + CI) = superuser</strong> → RLS inerte; <code>FORCE</code> não chega. Resolução doc + <code>PALIMPSESTO_REQUIRE_RLS</code> + teste probe não-superuser. <strong>Produção: role NÃO-superuser + <code>NOBYPASSRLS</code>.</strong></li>
+<li><strong><code>current_setting('app.tenant_id', true)</code> devolve <code>''</code>, não NULL</strong> após reset LOCAL em conexão pooled → política <code>NULLIF(...,'')</code>. (C7)</li>
+<li><strong><code>SET LOCAL</code> não aceita bind param</strong> → <code>set_config(..., true)</code> parametrizado. (C7)</li>
+<li><strong><code>SET ROLE</code> persiste na conexão pooled</strong> (session-level) → não usado em produção; teste reset. (C7)</li>
+<li><strong>RLS ativo + não-superuser + GUC vazio → KNN seq scan</strong> (planner não prova no-op); produção define GUC sempre → ivfflat mantido. (C7; nuance honesta)</li>
+<li><strong>Dados sintéticos degenerados</strong> (50k embeddings idênticos por subquery PG não-correlacionada) colapsam ivfflat→0 linhas; corrigido; pressuposto vetores reais. (C7)</li>
+<li><strong><code>current_setting</code>/<code>name</code> types</strong>, <code>= ANY(:names)</code> casts, <code>pg_policies</code>. (C7)</li>
+<li><strong>SQLAlchemy asyncpg + <code>pool_pre_ping</code> cross-event-loop</strong> ("Future attached to a different loop"/"Event loop is closed") — pool poisoning entre loops (TestClient/CLI); resolução disposição de pool por teste. <strong>Achado extra:</strong> sem as minhas mudanças, em <code>main</code>, <code>test_api</code>→<code>test_cli</code>, o <code>SELECT 1</code> falhava <strong>dentro</strong> de try→exit0 (teste passava vacuamente); o <code>set_config</code> nosso revelou a causa. (pré-existente; não introduzido; gate verde)</li>
+<li><strong>Segfault nativo asyncpg/SSL em Python 3.15</strong> durante <code>pytest --cov=palimpsesto.db.session</code>:<strong>reproduzido em <code>main</code> puro</strong>; não ocorre no gate oficial (<code>make test/test-cov</code> = <code>--cov=palimpsesto</code>); ambiente, não regressão. Registado.</li>
+<li><strong><code>pip-audit</code> editable</strong> (não vuln) → WP2.7 <code>--skip-editable</code>. <strong>bandit Low B110</strong> pré-existente. <strong>mypy <code>note</code> sections</strong> não-erro.</li>
+</ol>
+<h2 id="5-nao-regressoes-conhecidas-pre-existentes-nao-introduzidas">5. Não regressões conhecidas (pré-existentes, não introduzidas)<a class="headerlink" href="#5-nao-regressoes-conhecidas-pre-existentes-nao-introduzidas" title="Permanent link">&para;</a></h2>
+<ul>
+<li><code>tests/test_cli.py::test_ingest_command</code> falha quando <code>test_cli.py</code> corre <strong>isolado</strong>; <strong>reproduzido em <code>main</code> puro (<code>3320049</code>)</strong>; suite completa verde. (Causa: pool cross-loop §4.8; flake documentado na baseline.)</li>
+<li>asyncpg stale-loop (§4.8); segfault §4.9; editable §4.10; B110 §1.</li>
+<li><strong>Gate WP1 verde nesta data</strong> (§1) → não-bloqueante.</li>
+</ul>
+<h2 id="6-nao-verificado-limitacoes-honestas">6. Não verificado / limitações honestas<a class="headerlink" href="#6-nao-verificado-limitacoes-honestas" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>OIDC contra IdP real</strong> (Keycloak/Auth0): respx + chaves geradas localmente; sem teste de integração a um IdP de produção. (§4 humano secrets/IdP)</li>
+<li><strong>RLS em role não-superuser de produção real:</strong> verificado com role probe não-superuser contra PG real + <code>require_rls</code> lógica; não com topologia prod completa. </li>
+<li><strong>Performance RLS sob carga real:</strong> medição sintética 50k; sem benchmark de produção; KNN recall ivfflat/<code>probes</code>/<code>lists</code>/HNSW fora do WP1.</li>
+<li><strong><code>known_at</code></strong> fora; <strong><code>require_rls</code></strong> não re-checka periodicamente (só startup); LOCAL GUC reseta após mid-session commit (camadas1+2 seguram).</li>
+<li><strong><code>SET LOCAL</code> + <code>set_config</code></strong> em pooling: verificado; outros pools (PgBouncer transaction-mode) não testados.</li>
+</ul>
+<h2 id="7-pendente-itens-humanos-4-do-brief-nao-feitos-por-mim">7. Pendente — itens humanos (§4 do brief; <strong>não</strong> feitos por mim)<a class="headerlink" href="#7-pendente-itens-humanos-4-do-brief-nao-feitos-por-mim" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>Gold sets</strong> anotados por humano (extração/alinhamento/contradições/QA PT-PT) — sem dados reais, <code>make eval</code>/<code>eval-contradictions</code> continuam bloqueando; <strong>nada inventado</strong>.</li>
+<li><strong>Drill de restauro/backup</strong> em staging com Postgres+pgvector real + <code>pg_dump</code> restore + <code>alembic upgrade</code> + verificação RLS pós-restauro (WP9 §4).</li>
+<li><strong>Secrets management / IdP</strong> (Keycloak/Auth0), rotação, TLS, <code>PALIMPSESTO_API_KEY</code> real, JWKS TLS; produção <code>auth_mode!=none</code>, <code>environment=production</code>, <code>require_rls=true</code>, role não-superuser; nunca comitar <code>.env</code>.</li>
+<li><strong>GDPR/DPIA, consentimento, retenção, anonimização</strong> sobre dados pessoais em documents (multi-tenant agora), decisões jurídicas.</li>
+<li>Nada pushed; PR só com aprovação explícita.</li>
+</ul>
+<h2 id="8-artefatos">8. Artefatos<a class="headerlink" href="#8-artefatos" title="Permanent link">&para;</a></h2>
+<ul>
+<li>Migrações: <code>alembic/versions/003_tenant_id.py</code>, <code>004_rls.py</code>. Código: <code>api/auth.py</code>, <code>api/rbac.py</code>, <code>api/main.py</code>, <code>config.py</code>, <code>db/session.py</code>, <code>db/models.py</code>, <code>retrieval/temporal.py</code>, <code>contradictions/candidates.py</code>.</li>
+<li>Testes: <code>test_auth_oidc</code>, <code>test_rbac</code>, <code>test_authz_matrix</code>, <code>test_tenant_scoping</code>, <code>test_rls</code>, <code>test_rls_integration</code>, <code>test_config</code>, +conftest disposal.</li>
+<li>Docs: <code>docs/adr/0001-auth-and-tenant-isolation.md</code>, <code>docs/hardening/BASELINE.md</code>, este ficheiro, <code>.env.example</code>, <code>README</code>.</li>
+<li>Outputs raw desta data em <code>/tmp/opencode/gate_output.txt</code> (não versionado; conteúdo copiado verbatim em §1).</li>
+</ul>
+<h2 id="9-wp1-fix-ups-pedido-explicito-do-utilizador-nada-pushed">9. WP1 fix-ups (pedido explícito do utilizador; nada pushed)<a class="headerlink" href="#9-wp1-fix-ups-pedido-explicito-do-utilizador-nada-pushed" title="Permanent link">&para;</a></h2>
+<p><strong>Branch <code>hardening/wp1-auth-tenancy</code>.</strong> Gate re-executada; output real desta data.</p>
+<h3 id="wp1-f1-rls-fail-closed-antes-no-op-sem-guc-migracao-004-reescrita">WP1-F1 — RLS fail-closed (antes: no-op sem GUC; <strong>migração 004 reescrita</strong>)<a class="headerlink" href="#wp1-f1-rls-fail-closed-antes-no-op-sem-guc-migracao-004-reescrita" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Política <code>tenant_isolation</code>:</strong> <code>tenant_id::text = NULLIF(current_setting('app.tenant_id', true), '')</code>. <strong>GUC vazio/ausente → <code>tenant_id = NULL</code> → 0 linhas (FAIL-CLOSED).</strong> <code>''</code> tratado como vazio (pooled <code>SET LOCAL</code> reseta para <code>''</code>, não NULL). <code>USING</code>+<code>WITH CHECK</code>.</li>
+<li><strong>Bypass explícito + auditado:</strong> <code>OR (EXISTS (SELECT 1 FROM pg_roles WHERE rolname='rls_bypass') AND pg_has_role(current_user,'rls_bypass','MEMBER'))</code>. <code>EXISTS</code> (pg_has_role erra com role inexistente). <strong>Bypass NÃO é GUC</strong> — <strong>PG16 <code>GRANT SET ON PARAMETER</code> não restringe GUC custom <code>app.*</code> (testado)</strong>; por role <strong>não é auto-concedível</strong> (<code>GRANT rls_bypass TO app</code>→permission denied, testado); <code>app</code> <strong>não</strong> é membro. <code>set_rls_bypass(actor,reason)</code> recusa não-membros + <strong>audita</strong> <code>palimpsesto.audit</code>. <strong>Migrações</strong> como <code>migrator</code>; <code>alembic/env.py</code> audita <code>role</code>/<code>rls_bypass_member</code>. <strong>Sem tenant → 0 linhas; conexões raw/admin precisam de role <code>migrator</code>/<code>rls_bypass</code>, não no-op.</strong></li>
+<li><code>verify_rls_binding</code> reforçado (rejeita <code>rolsuper</code>/<code>rolbypassrls</code>/<code>rls_bypass</code>-member; exige role; <code>PALIMPSESTO_REQUIRE_RLS</code>→fail-fast). ADR-0001 atualizado. <strong>Q2 KNN re-medido sob política final:</strong> <code>Index Scan idx_chunks_embedding</code> ~12ms + <code>pg_authid</code>; <code>Rows Removed by Filter</code>. <strong>v1→v2 modo(b):</strong> unscoped+seqscan→<strong>fail-closed 0 linhas</strong>. </li>
+<li><strong><code>make test</code>:</strong> <code>-m not integration</code>; integração separada <strong>como <code>app</code></strong>.</li>
+</ul>
+<h3 id="wp1-f2-roles-separados-migratorapp-nao-superuser-nobypassrls">WP1-F2 — roles separados <code>migrator</code>/<code>app</code> (não-superuser, <code>NOBYPASSRLS</code>)<a class="headerlink" href="#wp1-f2-roles-separados-migratorapp-nao-superuser-nobypassrls" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>rls_bypass</code> NOLOGIN; <code>migrator</code> (member, <strong>dono</strong> + <code>GRANT CREATE schema</code> + <code>ALTER DEFAULT PRIVILEGES...GRANT app</code>); <code>app</code> não-member + <code>GRANT ALL</code>; <code>NOBYPASSRLS</code>; <code>NOSUPERUSER</code>. <code>migrator</code> corre Alembic (migration <strong>001 <code>CREATE EXTENSION IF NOT EXISTS</code> no-op sem superuser</strong>; testado); app só lê/escreve. </li>
+<li><code>docker-init.sql</code> (compose fresh-volume) + <code>docker-compose.yml</code> app role + <strong><code>docker-compose.production.yml</code></strong> (<code>PALIMPSESTO_ENVIRONMENT=production</code>, <strong><code>PALIMPSESTO_REQUIRE_RLS=true</code></strong>, auth hints) + <code>PALIMPSESTO_REQUIRE_RLS=true</code> <strong>perfil production</strong>. <strong>CI</strong>: provisiona roles, migra como <code>migrator</code>, <strong>testes como <code>app</code></strong>; <strong>unit-tests <code>-m not integration</code> sem <code>PALIMPSESTO_DATABASE_URL=app</code></strong> (não quebrar <code>test_default_settings</code>). <code>PALIMPSESTO_DATABASE_URL</code> app vs <code>DATABASE_URL</code> migrator. <code>env.py</code> audit micro-txn committed. </li>
+<li><strong>Corrigido pré-existente:</strong> <code>docker-compose</code>/CI <code>POSTGRES_USER|DB=palipsesto</code>→<strong><code>palimpsesto</code></strong>. </li>
+<li><strong><code>alembic env.py</code> commit:</strong> audit antes de <code>context.begin_transaction</code> <strong>não commitava</strong>; corrigido micro-txn.</li>
+</ul>
+<h3 id="wp1-f3-python-312313-fixo-reproducivel">WP1-F3 — Python <strong>3.12/3.13</strong> fixo + reproducível<a class="headerlink" href="#wp1-f3-python-312313-fixo-reproducivel" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>requires-python="&gt;=3.12,&lt;3.14"</code>, Dockerfile <code>python:3.12-slim-bookworm</code>, <strong>CI <code>['3.12','3.13']</code></strong>. <strong>pin <code>fastapi==0.165.0</code></strong> (fresh3.12 puxava fastapi0.165.1+otel1.46.0 incompatíveis→500; verificado). <strong>Gate re-executada Python 3.12.16 (<code>mise</code>):</strong> ruff✅ mypy <code>--strict</code>(41)✅ <strong><code>pytest -m not integration --cov</code>: 440 passed + cov 73.38%</strong>✅ <strong><code>-m integration</code>(app): 11+1 skipped</strong>✅ <strong>bandit <code>-ll</code> 0/0/0</strong>✅ <strong>pip-audit <code>--skip-editable</code></strong>✅. (3.15 local também verde.)</li>
+<li><em>honesto:</em> <code>StarletteDeprecationWarning: httpx2</code> pré-existente (não-erro); CI não executável localmente.</li>
+</ul>
+<h3 id="wp1-f4-bandit-b110-test_ingest_command-cli">WP1-F4 — bandit B110 + <code>test_ingest_command</code> + CLI<a class="headerlink" href="#wp1-f4-bandit-b110-test_ingest_command-cli" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>B110 <code>nli_transformers</code>: corrigido</strong> (remover <code>try/except/pass</code> redundante; torch já exigido por <code>from_pretrained</code>; <strong>guard externo</strong> <code>logger.warning</code>+<code>_available=False</code>, <strong>nada suprimido</strong>). bandit <strong>Low0/Med0/High0</strong>. </li>
+<li><strong><code>test_ingest_command</code> causa-raiz:</strong> asyncpg pool + <strong><code>asyncio.run</code> cross-event-loop</strong> + <code>pool_pre_ping</code> ("Future attached to a different loop"/"Event loop is closed"); WP1 fix = conftest <code>_dispose_shared_db_pool</code> por teste; <code>test_cli</code> isolado <strong>16/16</strong>; <strong>não quarentenado</strong>. </li>
+<li><strong>CLI <code>palimpsesto health</code>:</strong> <code>SELECT 1</code> <strong>não engolido</strong> → print + <code>raise</code> → <strong>exit non-zero</strong>; teste <code>test_health_command_fails_when_select1_fails</code>. <em>(Antes <code>except→print→exit0</code> vacuamente + mascarava <code>_bind_rls_tenant</code>/asyncpg.)</em></li>
+</ul>
+<h3 id="wp1-f5-report-coverage-check-pedido-verificacao-implementacao">WP1-F5 — REPORT coverage check (pedido); verificação + implementação<a class="headerlink" href="#wp1-f5-report-coverage-check-pedido-verificacao-implementacao" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>Requisito</th>
+<th>Onde (teste + REPORT)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>cross-tenant parametrizado por rota OpenAPI</strong></td>
+<td><code>test_authz_matrix.py::test_cross_tenant_isolation_per_route</code> — <code>@pytest.mark.parametrize(API_OPERATIONS)</code> <strong>16 routes</strong>: tenant-B admin, marcador <code>TENANT_A_SECRET_MARKER</code> nunca na resposta + tenant-A intacto. + <code>TestCrossTenantIsolation</code>.</td>
+</tr>
+<tr>
+<td><strong>matriz papel×endpoint</strong></td>
+<td><code>test_rbac.py</code> unit role matrix (<code>reader</code>/<code>editor</code>/<code>admin</code>, <code>_WEAK_ROLES_FOR</code>, registry↔OpenAPI both ways, unregistered→403, missing-route→403) + <code>test_authz_matrix</code> <code>test_every_openapi_route_rejects_weak_principal</code> / <code>...passes_sufficient_principal</code>.</td>
+</tr>
+<tr>
+<td><strong>token (alg=none, aud, exp)</strong></td>
+<td><code>test_auth_oidc</code> + <code>test_authz_matrix::test_credential_matrix</code> (16-cases incl. <code>alg=none</code>, <code>HS256</code>, <code>exp</code>, <code>nbf</code>, <code>aud</code>, <code>iss</code>, missing tenant, no roles, malformed, wrong key, missing header, garbage; 401 vs403; nunca segredo).</td>
+</tr>
+<tr>
+<td><strong>log sem segredos</strong></td>
+<td><code>test_authz_matrix::TestSecretFreeLogging</code> (token/key nunca em logs; 401/403/api_key) + <code>test_auth_oidc</code>.</td>
+</tr>
+<tr>
+<td><strong>migração 004 sobre BD semeada</strong></td>
+<td>verificado <code>mig004_seed</code> (migrator): <code>alembic upgrade 003</code>→seed 2 tenants→<strong>004 →4 policies, dados intactos</strong>→<code>downgrade -1</code>→0 policies, intacto→<code>upgrade</code>. + <code>test_rls_integration</code>. Output abaixo.</td>
+</tr>
+<tr>
+<td>camada ORM/raw + cláusula COALESCE + static guard</td>
+<td><code>test_tenant_scoping</code>.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Migração 004 sobre BD semeada (output real <code>mig004_seed</code>, Python3.12, role migrator):</strong>
+<div class="highlight"><pre><span></span><code>alembic upgrade 003_tenant_id   -&gt; 3 migrations ran
+INSERT ... ('A','tenant-a'),('B','tenant-b'); seeded count=2
+alembic upgrade head            Running upgrade 003_tenant_id -&gt; 004_rls
+pg_policies tenant_isolation    chunks contradictions document_versions documents (4)
+data intact                     count=2; tenants tenant-a,tenant-b
+alembic downgrade -1            Running downgrade 004_rls -&gt; 003_tenant_id; policies=0; data intact count=2
+alembic upgrade head            Running upgrade 003_tenant_id -&gt; 004_rls
+</code></pre></div></p>
+<p><strong>Gate Python 3.12.16 (real):</strong> <code>ruff</code>✅ · <code>mypy --strict</code> 41✅ · <strong><code>-m not integration --cov</code> 440 passed cov73.38%</strong>✅ · <code>-m integration</code>(app) <strong>11+1</strong>✅ · <code>bandit -ll</code> <strong>0/0/0</strong>✅ · <code>pip-audit --skip-editable</code>✅.</p>
+<h3 id="nota-honesta-extra-regressao-encontrada">Nota honesta extra (regressão encontrada)<a class="headerlink" href="#nota-honesta-extra-regressao-encontrada" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>make test</code> no meu branch: <code>make test</code> + <code>_dispose_shared_db_pool</code> + <code>make test-...</code>. <code>test_config</code> <code>test_default_settings</code> precisa env <strong>limpa</strong> (não passar <code>PALIMPSESTO_DATABASE_URL</code> a unit tests). asyncpg pool disposal por teste é a correção causa-raiz; nada pushed.</li>
+</ul>
+<h2 id="10-wp2-security-perimeter-21-cors-22-rate-limiting-27-pip-audit-branch-hardeningwp2-security-perimeter">10. WP2 — security perimeter (2.1 CORS · 2.2 rate limiting · 2.7 pip-audit; branch <code>hardening/wp2-security-perimeter</code>)<a class="headerlink" href="#10-wp2-security-perimeter-21-cors-22-rate-limiting-27-pip-audit-branch-hardeningwp2-security-perimeter" title="Permanent link">&para;</a></h2>
+<p>Nada pushed; output real desta data; gate WP2 verde.</p>
+<h3 id="wp21-cors-allowlist">WP2.1 CORS allowlist<a class="headerlink" href="#wp21-cors-allowlist" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>PALIMPSESTO_CORS_ORIGINS</code> (lista); <strong><code>_validate_cors_config</code></strong>: <code>PALIMPSESTO_ENVIRONMENT=production</code> + <code>"*"</code> → <strong>ValueError fail-fast</strong>; <code>allow_credentials</code> só quando sem <code>*</code>; <strong>dev retrocompatível <code>["*"]</code></strong>; prod profile sugere allowlist. <code>tests/test_cors.py</code> (4).</li>
+<li>Gate: <code>mypy --strict</code> 42 + <code>ruff</code> + <code>make test</code>.</li>
+</ul>
+<h3 id="wp22-rate-limiting-in-memory-config-gated-sem-deps-novas">WP2.2 rate limiting (in-memory, config-gated, sem deps novas)<a class="headerlink" href="#wp22-rate-limiting-in-memory-config-gated-sem-deps-novas" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>PALIMPSESTO_RATE_LIMIT_ENABLED</code> <strong>default false</strong> (retrocompatível; prod profile <code>true</code>); <code>PALIMPSESTO_RATE_LIMIT_REQUESTS=100</code>, <code>PALIMPSESTO_RATE_LIMIT_WINDOW_SECONDS=60</code>, <code>PALIMPSESTO_RATE_LIMIT_AUTH_REQUESTS=20</code>. </li>
+<li><code>RateLimitMiddleware</code> + <code>RateLimiter</code> sliding-window per client IP; <strong>dois tiers</strong>: geral + <strong>mais estrito para requests sem credenciais</strong> (<code>Authorization</code>/<code>X-API-Key</code> ausentes). <strong>429 + <code>Retry-After</code></strong>; infra <code>/</code>,<code>/health</code> isentos. Ordem CORS outermost. <code>tests/test_rate_limit.py</code> (8).</li>
+<li><em>honesto:</em> in-memory por-processo; <strong>multi-worker precisa store partilhado (Redis)</strong>; <em>nota:</em> não há endpoint <code>/login</code>/auth dedicado no app (auth=header em todas as rotas); "auth endpoints mais estritos" implementado como <strong>tier estrito para requests não-autenticados</strong> + todas as rotas já atrás de auth; <code>Retry-After</code> segundos.</li>
+<li><em>honesto:</em> my app uses <code>asyncio</code> single loop; <code>RateLimiter</code> in-memory.</li>
+</ul>
+<h3 id="wp27-pip-audit-editavel">WP2.7 pip-audit editável<a class="headerlink" href="#wp27-pip-audit-editavel" title="Permanent link">&para;</a></h3>
+<ul>
+<li>baseline gap <code>palipsesto editable</code> → <strong><code>pip-audit --skip-editable</code></strong>; CI já usava; <strong><code>make audit</code></strong>; CI WP1 também <code>pip-audit --skip-editable</code>. <strong>não suprimir</strong> vulnerabilidades reais; só salta o próprio pacote editável (não está no PyPI). Gate: <code>make audit</code> exit 0; nenhuma vuln. </li>
+<li><code>pip-audit</code> bare mostraria <code>palipsesto Dependency not found on PyPI</code> (não vuln).</li>
+</ul>
+<h3 id="gate-wp2-real-python312315-pg-app-role">Gate WP2 (real, Python3.12/3.15, PG app-role)<a class="headerlink" href="#gate-wp2-real-python312315-pg-app-role" title="Permanent link">&para;</a></h3>
+<p><code>ruff</code>✅ · <code>mypy --strict</code> 42✅ · <code>make test</code> <strong>452 passed</strong>✅ · <code>make test-integration</code>(app) <strong>11+1</strong>✅ · <code>bandit -ll</code> <strong>0/0/0</strong>✅ · <code>make audit</code>/<code>pip-audit --skip-editable</code>✅.</p>
+<h2 id="11-wp-docs-documentacao-completa-documentation-only-nada-pushed">11. WP-docs — documentação completa (documentation-only; nada pushed)<a class="headerlink" href="#11-wp-docs-documentacao-completa-documentation-only-nada-pushed" title="Permanent link">&para;</a></h2>
+<p><strong>Branch <code>docs/codebase-documentation</code></strong> (off <code>hardening/wp2-security-perimeter</code>). <strong>Sem mudança de comportamento:</strong> <code>scripts/check_docs_only.py</code> AST-equivalence (<code>documentation-only diff verified</code>; só <code>src/</code>/<code>tests/</code>/<code>alembic/</code>/<code>benchmark/</code>; docstrings + <code>*</code> metadados FastAPI <code>summary/description/responses/tags/examples</code> removidos; comments invisíveis). Nada inventado; findings→<code>FINDINGS.md</code>. </p>
+<p><strong>Phase1 tooling (pinned; pip-audit):</strong> <code>docs</code> extra; <strong>ruff pydocstyle D google</strong>; <strong>interrogate 100% src/ (308→100, was 84.1%)</strong>; <strong>pydoclint google</strong> (<code>allow_init_docstring</code>, <code>check-return-types=false</code>, <code>check-style-mismatch=false</code>, <code>arg-type-hints-in-docstring=false</code>; <code>DOC301</code> conflito com D107 resolvido); <strong>mkdocs strict + material + mermaid + mkdocstrings</strong>; <code>scripts/gen_module_map.py</code>/<code>gen_config_docs.py</code>/<code>gen_openapi.py</code>/<code>check_docs_only.py</code>; <code>make docs*</code>; <strong>CI <code>docs</code> job</strong>; no <code>|| true</code>. </p>
+<p><strong>Phase2 docstrings</strong> bottom-up (config→db→alembic→domain→auth→api→cli→scripts→Makefile→tests); <strong>interrogate 100%</strong>. </p>
+<p><strong>Phase3 <code>docs/</code> (PT-PT):</strong> index/LIMITATIONS/architecture(C4+ERD+flows+state)/concepts/reference/guides/ops/adr/GLOSSARY/MODULE_MAP + <code>CONTRIBUTING</code> + <code>CHANGELOG</code> + <code>QUESTIONS</code> + <code>hardening/FINDINGS</code>. <strong>Generated:</strong> <code>reference/configuration.md</code> (36 <code>PALIMPSESTO_*</code>, from <code>config.py</code>, drift-fail), <code>docs/openapi.json</code>, <code>MODULE_MAP.md</code>. <code>mkdocs --strict</code> <strong>0 warnings</strong>. </p>
+<p><strong>Phase4 diagrams (13 mermaid, render-verified <code>@mermaid-js/mermaid-cli</code> 13/13):</strong> C4 context/container/component; <strong>ERD</strong>; <strong>sequences</strong> ingest/<code>as_of</code>/<code>POST /ask</code>(nli_status+no_evidence)/<code>GET /diff</code>/auth+tenant; <strong>state machines verified</strong>: <code>version_status</code> (every state+transition+guard; <strong><code>revogada</code> never produced</strong>; <code>_update_version_status</code>+<code>_close_previous</code>+<code>is_valid_at</code>; unverified marked), <code>nli_status</code>, <strong><code>contradiction_status</code> <code>VALID_TRANSITIONS</code></strong> (candidata→pendente→confirmada→resolvida/pendente; terminal; <strong>409</strong>; idempotent; <code>reopen</code>; <code>resolve_if_inactive</code>; note <code>PATCH</code> not <code>POST /review</code>), ingest pipeline; deployment; security layers. </p>
+<p><strong>Phase5 verify:</strong> full gate Python3.12 (ruff/mypy strict42/test452/int11+1/bandit0/0/0/interrogate100/<code>mkdocs --strict</code>/drift/<code>pip-audit</code>); AST-no-code-change; <strong>claim audit</strong>: enums (<code>VersionStatus</code>4/<code>ContradictionStatus</code>6/<code>NLIStatus</code>ok+unavailable/<code>ChangeType</code>), routes↔<code>openapi.json</code>, <code>ENDPOINT_ROLES</code>16, migrations4, config36. <code>FINDINGS</code>/<code>QUESTIONS</code>. </p>
+<h3 id="honest-corrections-limits">Honest corrections &amp; limits<a class="headerlink" href="#honest-corrections-limits" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong><code>PATCH /contradictions/{id}</code> (editor)+<code>DELETE</code>(admin), não <code>POST /contradictions/{id}/review</code>.</strong> (docs reais; finding.) </li>
+<li>contradiction invalid transition <strong>409</strong>. <code>version_status=revogada</code> <strong>não produzido</strong>. <code>known_at</code>/N↔M <strong>not implemented</strong>. <code>nli_score</code> <strong>não-calibrado</strong>. <code>nli_status=unavailable</code>. <strong><code>_close_previous_*</code> <code>noqa</code>/<code>try-except</code> pré-existentes; <code>#type:ignore</code>×3 pré-existentes.</strong> <code>check-return-types=false</code>. <code>docs/index.html</code> excluído. <strong>NOT production ready;</strong> <code>make test-cov</code>/<code>pip-audit</code>... ver LIMITATIONS. </li>
+</ul>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Voltar ao topo
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.instant", "navigation.sections", "navigation.top", "content.code.copy", "search.suggest"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copiado para \u00e1rea de transfer\u00eancia", "clipboard.copy": "Copiar para \u00e1rea de transfer\u00eancia", "search.result.more.one": "Mais 1 nesta p\u00e1gina", "search.result.more.other": "Mais # nesta p\u00e1gina", "search.result.none": "Nenhum resultado encontrado", "search.result.one": "1 resultado encontrado", "search.result.other": "# resultados encontrados", "search.result.placeholder": "Digite para iniciar a busca", "search.result.term.missing": "Ausente", "select.version": "Selecione a vers\u00e3o"}, "version": null}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>

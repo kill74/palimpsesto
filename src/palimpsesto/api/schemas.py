@@ -26,6 +26,7 @@ class DocumentResponse(BaseModel):
     updated_at: datetime
 
     class Config:
+        """Pydantic ORM-mode config."""
         from_attributes = True
 
 
@@ -54,6 +55,7 @@ class VersionResponse(BaseModel):
     raw_path: str | None
 
     class Config:
+        """Pydantic ORM-mode config."""
         from_attributes = True
 
 

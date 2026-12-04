@@ -48,10 +48,12 @@ class GoldPair:
 
     @property
     def is_contradiction_gold(self) -> bool:
+        """Whether the gold label is `contradiction`."""
         return self.gold_label == "contradiction"
 
 
 def load_gold(path: str | Path) -> list[GoldPair]:
+    """Load human-annotated contradiction gold pairs from a YAML file."""
     import yaml
 
     with Path(path).open(encoding="utf-8") as fh:
@@ -202,6 +204,7 @@ async def _score_pair(
 async def evaluate(
     gold_path: str, nli_mode: str = "fake", nli_model: str | None = None
 ) -> dict[str, Any]:
+    """CLI entry point."""
     pairs = load_gold(gold_path)
     if len(pairs) < MIN_GOLD_PAIRS:
         return {
@@ -299,6 +302,7 @@ async def evaluate(
 
 
 def main() -> None:
+    """CLI entry point."""
     import sys
 
     gold = GOLD_PATH_DEFAULT

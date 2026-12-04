@@ -48,6 +48,7 @@ def ingest(
         console.print(f"[bold]Valid to:[/bold] {valid_to}")
 
     async def run_ingest() -> None:
+        """Async body of the `ingest` command."""
         async with db.session() as session:
             pipeline = IngestionPipeline(session)
             try:
@@ -85,12 +86,12 @@ def ask(
     ),
 ) -> None:
     """Ask a question and get answer with sources."""
-
     console.print(f"[bold]Question:[/bold] {question}")
     if as_of:
         console.print(f"[bold]As of:[/bold] {as_of}")
 
     async def run_ask() -> None:
+        """Async body of the `ask` command."""
         async with db.session() as session:
             from palimpsesto.api.routes.ask import ask as ask_endpoint
 
@@ -125,6 +126,7 @@ def search(
         console.print(f"[bold]As of:[/bold] {as_of}")
 
     async def run_search() -> None:
+        """Async body of the `search` command."""
         async with db.session() as session:
             from palimpsesto.api.routes.search import search as search_endpoint
 
@@ -158,6 +160,7 @@ def diff(
     console.print(f"[bold]From:[/bold] v{from_version} → [bold]To:[/bold] v{to_version}")
 
     async def run_diff() -> None:
+        """Async body of the `diff` command."""
         async with db.session() as session:
             from sqlalchemy import select
 
@@ -200,6 +203,7 @@ def contradictions(
     from palimpsesto.api.schemas import ContradictionUpdate
 
     async def run_contradictions() -> None:
+        """Async body of the `contradictions` command."""
         async with db.session() as session:
             from palimpsesto.api.routes.contradictions import (
                 list_contradictions,
@@ -247,6 +251,7 @@ def health() -> None:
     """Check system health."""
 
     async def run_health() -> None:
+        """Async body of the `health` command."""
         async with db.session() as session:
             from sqlalchemy import text
 
@@ -370,6 +375,7 @@ def display_diff_response(response: Any, verbose: bool = False) -> None:
 
 
 def _show_verbose(response: Any) -> None:
+    """Print verbose diagnostics to stderr."""
     console.print("\n[bold]Sinais (nli_ab, nli_ba, nli_score, similarity, summary):[/bold]")
     for change in response.changes:
         sim = change.similarity

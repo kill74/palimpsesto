@@ -85,6 +85,7 @@ class Document(Base):
     )
 
     def __repr__(self) -> str:
+        """Developer-friendly repr."""
         return f"<Document(id={self.id}, title='{self.title}')>"
 
 
@@ -137,6 +138,7 @@ class DocumentVersion(Base):
     )
 
     def __repr__(self) -> str:
+        """Developer-friendly repr."""
         return (
             f"<DocumentVersion(id={self.id}, doc={self.document_id}, "
             f"v={self.version_no}, valid_from={self.valid_from}, "
@@ -174,6 +176,7 @@ class Chunk(Base):
     version: Mapped[DocumentVersion] = relationship("DocumentVersion", back_populates="chunks")
 
     def __repr__(self) -> str:
+        """Developer-friendly repr."""
         return f"<Chunk(id={self.id}, version={self.version_id}, section='{self.section}')>"
 
 
@@ -223,6 +226,7 @@ class Contradiction(Base):
     chunk_b: Mapped[Chunk] = relationship("Chunk", foreign_keys=[chunk_b_id])
 
     def __repr__(self) -> str:
+        """Developer-friendly repr."""
         return (
             f"<Contradiction(id={self.id}, a={self.chunk_a_id}, "
             f"b={self.chunk_b_id}, score={self.nli_score}, "
@@ -242,4 +246,5 @@ class EvalRun(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     def __repr__(self) -> str:
+        """Developer-friendly repr."""
         return f"<EvalRun(id={self.id}, git_sha='{self.git_sha}')>"

@@ -68,6 +68,7 @@ class Section:
 
     @property
     def key(self) -> str:
+        """Sort key for alignment (positional order)."""
         return self.title or f"section_{self.index}"
 
 
@@ -82,6 +83,7 @@ class SectionMatch:
 
     @property
     def title(self) -> str | None:
+        """Section title, if any."""
         if self.section_b is not None:
             return self.section_b.title
         if self.section_a is not None:

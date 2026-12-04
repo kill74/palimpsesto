@@ -53,6 +53,7 @@ class TemporalRetriever:
         min_score: float | None = None,
         hybrid_alpha: float | None = None,
     ) -> None:
+        """Bind session; retrieval knobs default to settings."""
         self.session = session
         self.embedding_dim = embedding_dim or settings.embedding_dim
         self.top_k = top_k or settings.retrieval_top_k
@@ -78,6 +79,9 @@ class TemporalRetriever:
 
         Returns:
             List of search results.
+
+        Raises:
+            RetrievalError: If the underlying retrieval query fails.
         """
         top_k = top_k if top_k is not None else self.top_k
         min_score = min_score if min_score is not None else self.min_score

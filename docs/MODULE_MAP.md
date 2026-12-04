@@ -1,0 +1,109 @@
+# Module map (generated)
+
+> Gerado por `scripts/gen_module_map.py`. Não editar à mão. `cov` = docstrings `(covered/total)`; `pub` = símbolos públicos.
+
+| ficheiro | propósito | pub | cov | estado |
+|---|---|---|---|---|
+| `src/palimpsesto/__init__.py` | Palimpsesto - Base de conhecimento com memória temporal para documentos versionados. | 0 | 1/1 | — |
+| `src/palimpsesto/api/__init__.py` | API package. | 0 | 1/1 | — |
+| `src/palimpsesto/api/auth.py` | Authentication (none \| api_key \| oidc), principal model and production config validation | 13 | 22/22 | — |
+| `src/palimpsesto/api/main.py` | FastAPI application for Palimpsesto. | 3 | 4/4 | — |
+| `src/palimpsesto/api/ratelimit.py` | In-memory per-client rate limiting (WP2.2). | 6 | 11/11 | — |
+| `src/palimpsesto/api/rbac.py` | RBAC: central endpoint -> minimum role registry + enforcement (WP1 authZ). | 2 | 3/3 | — |
+| `src/palimpsesto/api/routes/__init__.py` | API routes. | 0 | 1/1 | — |
+| `src/palimpsesto/api/routes/ask.py` | Ask routes - question answering with sources. | 1 | 3/3 | — |
+| `src/palimpsesto/api/routes/contradictions.py` | Contradiction routes. | 4 | 5/5 | — |
+| `src/palimpsesto/api/routes/diff.py` | Diff routes. | 2 | 3/3 | — |
+| `src/palimpsesto/api/routes/documents.py` | Document routes. | 7 | 9/9 | — |
+| `src/palimpsesto/api/routes/search.py` | Search routes. | 1 | 2/2 | — |
+| `src/palimpsesto/api/routes/supersedes.py` | Supersedes routes. | 1 | 2/2 | — |
+| `src/palimpsesto/api/schemas.py` | Pydantic schemas for API request/response models. | 20 | 23/23 | — |
+| `src/palimpsesto/cli/__init__.py` | CLI package. | 0 | 1/1 | — |
+| `src/palimpsesto/cli/main.py` | Main CLI entry point for Palimpsesto. | 10 | 18/18 | — |
+| `src/palimpsesto/config.py` | Application configuration using pydantic-settings. | 3 | 7/7 | — |
+| `src/palimpsesto/contradictions/__init__.py` | Contradictions package (Phase 3). | 0 | 1/1 | — |
+| `src/palimpsesto/contradictions/candidates.py` | Contradiction candidate generation (PALIMPSESTO.md §6 F6, phase 3). | 4 | 6/6 | — |
+| `src/palimpsesto/contradictions/detection.py` | Contradiction detection with three configurable modes (RQ2 ablation). | 3 | 5/5 | — |
+| `src/palimpsesto/contradictions/service.py` | Phase-3 contradiction service: scan candidates -> detect -> persist. | 4 | 11/11 | — |
+| `src/palimpsesto/contradictions/states.py` | Contradiction lifecycle state machine (PALIMPSESTO.md §7). | 5 | 6/6 | — |
+| `src/palimpsesto/db/__init__.py` | Database package. | 0 | 1/1 | — |
+| `src/palimpsesto/db/models.py` | Database models using SQLAlchemy 2.0 with type annotations. | 9 | 15/15 | — |
+| `src/palimpsesto/db/session.py` | Database connection and session management with tenant scoping (WP1). | 10 | 19/19 | — |
+| `src/palimpsesto/ingest/__init__.py` | Ingestion package. | 0 | 1/1 | — |
+| `src/palimpsesto/ingest/chunking.py` | Text chunking strategies for document indexing. | 5 | 8/8 | — |
+| `src/palimpsesto/ingest/hash.py` | Content hashing for document versioning. | 3 | 4/4 | — |
+| `src/palimpsesto/ingest/parsing.py` | Document parsing for supported formats (PDF, DOCX, Markdown, TXT). | 8 | 10/10 | — |
+| `src/palimpsesto/ingest/pipeline.py` | Main ingestion pipeline for document versioning. | 4 | 12/12 | — |
+| `src/palimpsesto/ingest/snapshot.py` | File snapshot management for document versioning. | 6 | 8/8 | — |
+| `src/palimpsesto/llm/__init__.py` | LLM package. | 0 | 1/1 | — |
+| `src/palimpsesto/llm/client.py` | LLM client for Ollama integration. | 7 | 10/10 | — |
+| `src/palimpsesto/llm/nli.py` | NLI (natural language inference) classifier abstraction. | 15 | 21/21 | — |
+| `src/palimpsesto/llm/nli_transformers.py` | Dedicated multilingual NLI backend via HuggingFace transformers. | 3 | 9/9 | — |
+| `src/palimpsesto/retrieval/__init__.py` | Retrieval package. | 0 | 1/1 | — |
+| `src/palimpsesto/retrieval/temporal.py` | Temporal retrieval engine with hybrid search (BM25 + vectors). | 4 | 13/13 | — |
+| `src/palimpsesto/temporal/__init__.py` | Temporal package. | 0 | 1/1 | — |
+| `src/palimpsesto/temporal/align.py` | Section alignment between two document versions. | 8 | 12/12 | — |
+| `src/palimpsesto/temporal/analyzer.py` | Temporal operations including diff and supersedes detection. | 7 | 19/19 | — |
+| `src/palimpsesto/temporal/classify.py` | Classification of section changes between document versions. | 9 | 13/13 | — |
+| `src/palimpsesto/temporal/summarize.py` | Semantic summary for `alterada_no_significado` changes. | 3 | 5/5 | — |
+| `tests/__init__.py` | Tests package. | 0 | 1/1 | — |
+| `tests/conftest.py` | Test configuration and fixtures. | 7 | 9/9 | — |
+| `tests/test_adversarial_phase2x.py` | Fase 2.x adversarial cases (no Ollama; deterministic + conservative). | 6 | 7/9 | — |
+| `tests/test_align.py` | Fase 2 tests: section alignment. | 20 | 1/26 | — |
+| `tests/test_api.py` | Tests for API endpoints. | 26 | 27/28 | — |
+| `tests/test_auth_oidc.py` | WP1: OIDC/JWT authentication + principal model unit tests. | 33 | 12/35 | — |
+| `tests/test_authz_matrix.py` | WP1-C6: auth matrix parametrized over the OpenAPI route list. | 16 | 5/20 | — |
+| `tests/test_chunking.py` | Tests for text chunking. | 20 | 21/21 | — |
+| `tests/test_classify.py` | Fase 2 tests: change classification. | 19 | 2/21 | — |
+| `tests/test_cli.py` | Tests for CLI commands. | 18 | 20/23 | — |
+| `tests/test_config.py` | Tests for configuration. | 22 | 19/26 | — |
+| `tests/test_cors.py` | WP2.1 CORS allowlist: production forbids `*` origins; default retrocompatível. | 4 | 1/5 | — |
+| `tests/test_diff_integration.py` | Fase 2 integration test (marked; skipped if no DB/Ollama). | 2 | 3/3 | — |
+| `tests/test_e2e_api_integration.py` | End-to-end integration: ingest férias v1->v3, GET /diff via API (real DB + Ollama). | 1 | 1/4 | — |
+| `tests/test_eval_contradictions.py` | Tests for eval_contradictions (tooling, synthetic; no real gold; B8 still blocked). | 7 | 1/8 | — |
+| `tests/test_hash.py` | Tests for content hashing. | 17 | 18/18 | — |
+| `tests/test_llm.py` | Tests for LLM client. | 21 | 22/22 | — |
+| `tests/test_models.py` | Tests for database models. | 23 | 24/24 | — |
+| `tests/test_nli.py` | Fase 2 tests: NLI classifier (no Ollama needed). | 23 | 1/24 | — |
+| `tests/test_parsing.py` | Tests for document parsing. | 20 | 21/21 | — |
+| `tests/test_phase3_contradictions.py` | Phase 3 contradiction tests (no real Ollama; synthetic pairs marked synthetic). | 31 | 2/35 | — |
+| `tests/test_pipeline.py` | Tests for ingestion pipeline. | 20 | 21/21 | — |
+| `tests/test_rate_limit.py` | WP2.2 in-memory rate limiting: sliding window, 429 + Retry-After, two tiers. | 8 | 1/12 | — |
+| `tests/test_rbac.py` | WP1: RBAC registry coverage + endpoint role enforcement (fail-closed). | 20 | 7/27 | — |
+| `tests/test_retrieval.py` | Tests for retrieval engine. | 20 | 21/21 | — |
+| `tests/test_rls.py` | Row-level security wiring — unit tests (no Postgres required). | 9 | 6/14 | — |
+| `tests/test_rls_integration.py` | Row-level security against real Postgres — tenant isolation layer 3 (fail-closed). | 11 | 14/16 | — |
+| `tests/test_search_integration.py` | BM25 search against real Postgres — regression for the `:version_ids` bind. | 1 | 3/4 | — |
+| `tests/test_security_audit.py` | Audit regressions: tsquery injection + path traversal. | 8 | 1/9 | — |
+| `tests/test_snapshot.py` | Tests for snapshot management. | 14 | 15/15 | — |
+| `tests/test_summarize.py` | Fase 2 tests: semantic summary + grounding verification. | 15 | 1/17 | — |
+| `tests/test_temporal.py` | Tests for temporal analyzer. | 23 | 24/24 | — |
+| `tests/test_tenant_scoping.py` | WP1: tenant scoping in the session layer (data layer, not routes). | 13 | 6/15 | — |
+| `alembic/env.py` | Alembic environment configuration. | 2 | 3/3 | — |
+| `alembic/versions/001_initial_schema.py` | Initial schema. | 2 | 3/3 | — |
+| `alembic/versions/002_contradictions_phase3.py` | Phase 3 contradictions: additive nullable columns on `contradictions`. | 2 | 1/3 | — |
+| `alembic/versions/003_tenant_id.py` | WP1: tenant isolation — add `tenant_id` to tenant-scoped tables. | 2 | 1/3 | — |
+| `alembic/versions/004_rls.py` | WP1: row-level security — database-level tenant isolation (layer 3). | 2 | 1/3 | — |
+| `scripts/check_docs_only.py` | Verify a diff changes no executable code — documentation-only proof. | 1 | 8/14 | — |
+| `scripts/gen_config_docs.py` | Generate `docs/reference/configuration.md` from the settings model. | 1 | 3/3 | — |
+| `scripts/gen_module_map.py` | Generate `docs/MODULE_MAP.md`: inventory of every module + docstring coverage. | 1 | 5/6 | — |
+| `scripts/gen_openapi.py` | Generate `docs/openapi.json` from the app factory (production-safe config). | 1 | 2/2 | — |
+| `benchmark/__init__.py` | Benchmark harnesses (evaluation + annotation drafting; no production code). | 0 | 1/1 | — |
+| `benchmark/eval_contradictions.py` | Contradiction evaluation + calibration (Phase 3, B8). | 9 | 11/14 | — |
+| `benchmark/eval_diff.py` | Diff semantic evaluation (Fase 2 §13 + task). | 9 | 13/16 | — |
+| `benchmark/eval_nli_backends.py` | NLI backend benchmark (Fase 2.x): transformers vs Ollama on same pairs. | 2 | 4/6 | — |
+| `benchmark/make_benchmark_draft.py` | Scaffold a DRAFT benchmark question set for human annotation (Fase 4 §12). | 1 | 2/2 | — |
+| `benchmark/make_contradiction_draft.py` | Generate contradiction candidates as a DRAFT for human annotation (B8). | 2 | 3/4 | — |
+| `benchmark/run_eval.py` | Fase 4 evaluation pipeline (PALIMPSESTO.md §12, §13, F8). | 4 | 6/10 | — |
+
+## Infra (não-Python)
+
+- `Makefile` — ver ficheiro; comentários *why*; documentado em `docs/`.
+- `Dockerfile` — ver ficheiro; comentários *why*; documentado em `docs/`.
+- `docker-compose.yml` — ver ficheiro; comentários *why*; documentado em `docs/`.
+- `docker-compose.production.yml` — ver ficheiro; comentários *why*; documentado em `docs/`.
+- `docker-init.sql` — ver ficheiro; comentários *why*; documentado em `docs/`.
+- `.github/workflows/ci.yml` — ver ficheiro; comentários *why*; documentado em `docs/`.
+- `.github/workflows/release.yml` — ver ficheiro; comentários *why*; documentado em `docs/`.
+- `.env.example` — ver ficheiro; comentários *why*; documentado em `docs/`.
+- `alembic.ini` — ver ficheiro; comentários *why*; documentado em `docs/`.

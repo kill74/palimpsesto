@@ -1,0 +1,26 @@
+# Glossário (PT-PT)
+
+- **Tempo válido:** intervalo `[valid_from, valid_to)`; `valid_to NULL` = aberto; `as_of`.
+- **`as_of`:** data/instante de consulta sobre tempo válido.
+- **`known_at`:** tempo de conhecimento; **not implemented**.
+- **`supersedes`:** link `supersedes_id` entre versões; versão anterior `substituida` + `valid_to` fechado.
+- **`version_status`:** `agendada`/`vigente`/`substituida`/`revogada`.
+- **`contradiction_status`:** `candidata`/`pendente`/`confirmada`/`rejeitada`/`descartada`/`resolvida`.
+- **`nli_status`:** `ok`/`unavailable`.
+- **`nli_score`:** pontuação NLI clamped [0,1]; **não calibrado**.
+- **`no_evidence`:** recusa por evidência insuficiente.
+- **NLI:** entailment/neutral/contradiction.
+- **`alignment_mode`:** `semantic`/`positional`; 1↔1 (não N↔M).
+- **Tenant:** `tenant_id`; `app.tenant_id`; `default`.
+- **RLS:** PostgreSQL row-level security; `tenant_isolation`; `FORCE`; `rls_bypass`.
+- **`app.tenant_id`:** GUC transacional LOCAL.
+- **`migrator`/`app`:** roles BD; `migrator`→rls_bypass+dono; `app` não-superuser.
+- **ORM criteria / raw COALESCE:** camadas1/2 tenant.
+- **`auth_mode`:** `none`/`api_key`/`oidc`.
+- **Principal / Role:** `admin`/`editor`/`reader`.
+- **RBAC:** `ENDPOINT_ROLES`, fail-closed.
+- **JWKS / OIDC.** **`alg=none` nunca.**
+- **CORS allowlist.** **Rate limit 429+Retry-After.**
+- **`nli_status=unavailable`.** **prompt-injection** (docs=dados). **tsquery sanitização.** **path-traversal.**
+- **`mypy --strict`.** **`bandit -ll`.** **`pip-audit`.**
+- **`known_at`, N↔M:** not implemented.

@@ -224,8 +224,10 @@ async def test_every_openapi_route_rejects_weak_principal(
 async def test_every_openapi_route_passes_sufficient_principal(
     oidc, api_client: AsyncClient, method: str, path: str
 ) -> None:
-    """An admin token passes authZ on every route (status may be 4xx/5xx
-    later — never 401/403)."""
+    """An admin token passes authZ on every route.
+
+    Status may be 4xx/5xx later — never 401/403.
+    """
     private_key, jwks = oidc
     url = (
         path.replace("{document_id}", "1")

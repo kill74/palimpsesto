@@ -42,6 +42,17 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+docs = [
+    "mkdocs==1.6.1",
+    "mkdocs-material==9.8.2",
+    "mkdocstrings[python]==1.0.8",
+    "mkdocstrings-python==2.0.11",
+    "pymdown-extensions==13.1.2",
+    "mkdocs-gen-files==0.6.0",
+    "mkdocs-literate-nav==0.6.3",
+    "pydoclint==0.12.0",
+    "interrogate==1.7.0",
+]
 nli = [
     "transformers>=4.40.0",
     "torch>=2.2.0",
@@ -112,6 +123,7 @@ select = [
     "LOG",  # logging
     "G",    # flake8-logging-format
     "INP",  # flake8-import-conventions
+    "D",    # pydocstyle (Google convention)
 ]
 ignore = [
     "B008",   # function call in default arg (FastAPI Depends/Query idiom)
@@ -130,9 +142,13 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/*" = ["T20", "ARG", "PT"]
+"tests/*" = ["T20", "ARG", "PT", "D101", "D102", "D103", "D104", "D105", "D106", "D107"]
 "src/palimpsesto/cli/*" = ["T20"]
+"scripts/*" = ["T20"]
 "benchmark/*" = ["T20"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
 
 [tool.mypy]
 python_version = "3.12"
@@ -183,3 +199,29 @@ omit = ["*/tests/*"]
 [tool.coverage.report]
 show_missing = true
 fail_under = 65
+
+
+[tool.interrogate]
+fail-under = 100
+exclude = ["tests", "benchmark", "scripts", "alembic", "docs"]
+ignore-init-method = true
+ignore-magic = true
+ignore-module = false
+ignore-nested-functions = false
+ignore-nested-classes = false
+ignore-overloaded-functions = false
+ignore-property-decorators = false
+ignore-setters = false
+ignore-semiprivate = false
+ignore-private = false
+
+[tool.pydoclint]
+style = "google"
+arg-type-hints-in-docstring = false
+arg-type-hints-in-signature = true
+check-return-types = false
+check-yield-types = true
+check-class-attributes = false
+# ruff pydocstyle D107 requires __init__ docstrings; pydoclint DOC301 conflicts.
+check-style-mismatch = false
+allow_init_docstring = true

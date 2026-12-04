@@ -204,3 +204,21 @@ Nada pushed; output real desta data; gate WP2 verde.
 
 ### Gate WP2 (real, Python3.12/3.15, PG app-role)
 `ruff`✅ · `mypy --strict` 42✅ · `make test` **452 passed**✅ · `make test-integration`(app) **11+1**✅ · `bandit -ll` **0/0/0**✅ · `make audit`/`pip-audit --skip-editable`✅.
+
+## 11. WP-docs — documentação completa (documentation-only; nada pushed)
+
+**Branch `docs/codebase-documentation`** (off `hardening/wp2-security-perimeter`). **Sem mudança de comportamento:** `scripts/check_docs_only.py` AST-equivalence (`documentation-only diff verified`; só `src/`/`tests/`/`alembic/`/`benchmark/`; docstrings + `*` metadados FastAPI `summary/description/responses/tags/examples` removidos; comments invisíveis). Nada inventado; findings→`FINDINGS.md`. 
+
+**Phase1 tooling (pinned; pip-audit):** `docs` extra; **ruff pydocstyle D google**; **interrogate 100% src/ (308→100, was 84.1%)**; **pydoclint google** (`allow_init_docstring`, `check-return-types=false`, `check-style-mismatch=false`, `arg-type-hints-in-docstring=false`; `DOC301` conflito com D107 resolvido); **mkdocs strict + material + mermaid + mkdocstrings**; `scripts/gen_module_map.py`/`gen_config_docs.py`/`gen_openapi.py`/`check_docs_only.py`; `make docs*`; **CI `docs` job**; no `|| true`. 
+
+**Phase2 docstrings** bottom-up (config→db→alembic→domain→auth→api→cli→scripts→Makefile→tests); **interrogate 100%**. 
+
+**Phase3 `docs/` (PT-PT):** index/LIMITATIONS/architecture(C4+ERD+flows+state)/concepts/reference/guides/ops/adr/GLOSSARY/MODULE_MAP + `CONTRIBUTING` + `CHANGELOG` + `QUESTIONS` + `hardening/FINDINGS`. **Generated:** `reference/configuration.md` (36 `PALIMPSESTO_*`, from `config.py`, drift-fail), `docs/openapi.json`, `MODULE_MAP.md`. `mkdocs --strict` **0 warnings**. 
+
+**Phase4 diagrams (13 mermaid, render-verified `@mermaid-js/mermaid-cli` 13/13):** C4 context/container/component; **ERD**; **sequences** ingest/`as_of`/`POST /ask`(nli_status+no_evidence)/`GET /diff`/auth+tenant; **state machines verified**: `version_status` (every state+transition+guard; **`revogada` never produced**; `_update_version_status`+`_close_previous`+`is_valid_at`; unverified marked), `nli_status`, **`contradiction_status` `VALID_TRANSITIONS`** (candidata→pendente→confirmada→resolvida/pendente; terminal; **409**; idempotent; `reopen`; `resolve_if_inactive`; note `PATCH` not `POST /review`), ingest pipeline; deployment; security layers. 
+
+**Phase5 verify:** full gate Python3.12 (ruff/mypy strict42/test452/int11+1/bandit0/0/0/interrogate100/`mkdocs --strict`/drift/`pip-audit`); AST-no-code-change; **claim audit**: enums (`VersionStatus`4/`ContradictionStatus`6/`NLIStatus`ok+unavailable/`ChangeType`), routes↔`openapi.json`, `ENDPOINT_ROLES`16, migrations4, config36. `FINDINGS`/`QUESTIONS`. 
+
+### Honest corrections & limits
+- **`PATCH /contradictions/{id}` (editor)+`DELETE`(admin), não `POST /contradictions/{id}/review`.** (docs reais; finding.) 
+- contradiction invalid transition **409**. `version_status=revogada` **não produzido**. `known_at`/N↔M **not implemented**. `nli_score` **não-calibrado**. `nli_status=unavailable`. **`_close_previous_*` `noqa`/`try-except` pré-existentes; `#type:ignore`×3 pré-existentes.** `check-return-types=false`. `docs/index.html` excluído. **NOT production ready;** `make test-cov`/`pip-audit`... ver LIMITATIONS. 
