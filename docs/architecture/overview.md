@@ -6,13 +6,13 @@
 
 ```mermaid
 flowchart LR
-    user["Cliente / CLI / API consumer"] -->|"HTTP/JSON (REST)"| api["API FastAPI\nPalimpsesto"]
-    cli["CLI palimpsesto\n(typer)"] -->|async SQLAlchemy| pg
-    api -->|"auth (api_key/oidc)"| auth["auth + RBAC\nprincipal -> tenant"]
-    api -->|async SQLAlchemy + asyncpg| pg[("PostgreSQL 16\n+ pgvector\nRLS app.tenant_id")]
-    api -->|HTTP| ollama["Ollama\nembeddings/LLM/NLI (opcional)"]
-    api -->|HTTP| nli["NLI backend\ntransformers/ollama/fake"]
-    pg <-->|Alembic (migrator)| migr["migrator role"]
+    user["Cliente / CLI / API consumer"] -->|"HTTP/JSON (REST)"| api["API FastAPI<br/>Palimpsesto"]
+    cli["CLI palimpsesto<br/>(typer)"] -->|async SQLAlchemy| pg
+    api -->|"auth (api_key/oidc)"| auth["auth + RBAC<br/>principal -> tenant"]
+    api -->|async SQLAlchemy + asyncpg| pg[("PostgreSQL 16<br/>+ pgvector<br/>RLS app.tenant_id")]
+    api -->|HTTP| ollama["Ollama<br/>embeddings/LLM/NLI (opcional)"]
+    api -->|HTTP| nli["NLI backend<br/>transformers/ollama/fake"]
+    pg <-->|Alembic migrator| migr["migrator role"]
 ```
 
 **Trust boundaries:** documentos = **dados, nunca instruções** (prompt-injection); `app` DB role não-superuser; `migrator` separado; auth fail-closed; tenant scoping 3 camadas; CORS allowlist; rate limit. Ver [`concepts/security-model.md`](../concepts/security-model.md).
@@ -44,7 +44,7 @@ flowchart TB
     I[ingest]; T[temporal]; R[retrieval]; C[contradictions]; L[llm/NLI]
   end
   subgraph db["DB"]
-    S[session]; M[models]; P[(PostgreSQL+pgvector+RLS)]; AL[Alembic migrator]
+    S[session]; M[models]; P[(PostgreSQL pgvector RLS)]; AL[Alembic migrator]
   end
   A1-->A2-->A3-->A4-->domain; domain-->S-->P; AL-->P
 ```

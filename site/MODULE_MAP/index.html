@@ -1494,7 +1494,7 @@
 <td><code>src/palimpsesto/api/auth.py</code></td>
 <td>Authentication (none | api_key | oidc), principal model and production config validation</td>
 <td>13</td>
-<td>20/22</td>
+<td>22/22</td>
 <td>—</td>
 </tr>
 <tr>
@@ -1508,7 +1508,7 @@
 <td><code>src/palimpsesto/api/ratelimit.py</code></td>
 <td>In-memory per-client rate limiting (WP2.2).</td>
 <td>6</td>
-<td>6/11</td>
+<td>11/11</td>
 <td>—</td>
 </tr>
 <tr>
@@ -1571,7 +1571,7 @@
 <td><code>src/palimpsesto/api/schemas.py</code></td>
 <td>Pydantic schemas for API request/response models.</td>
 <td>20</td>
-<td>21/23</td>
+<td>23/23</td>
 <td>—</td>
 </tr>
 <tr>
@@ -1585,7 +1585,7 @@
 <td><code>src/palimpsesto/cli/main.py</code></td>
 <td>Main CLI entry point for Palimpsesto.</td>
 <td>10</td>
-<td>11/18</td>
+<td>18/18</td>
 <td>—</td>
 </tr>
 <tr>
@@ -1613,14 +1613,14 @@
 <td><code>src/palimpsesto/contradictions/detection.py</code></td>
 <td>Contradiction detection with three configurable modes (RQ2 ablation).</td>
 <td>3</td>
-<td>4/5</td>
+<td>5/5</td>
 <td>—</td>
 </tr>
 <tr>
 <td><code>src/palimpsesto/contradictions/service.py</code></td>
 <td>Phase-3 contradiction service: scan candidates -&gt; detect -&gt; persist.</td>
 <td>4</td>
-<td>7/11</td>
+<td>11/11</td>
 <td>—</td>
 </tr>
 <tr>
@@ -1641,14 +1641,14 @@
 <td><code>src/palimpsesto/db/models.py</code></td>
 <td>Database models using SQLAlchemy 2.0 with type annotations.</td>
 <td>9</td>
-<td>10/15</td>
+<td>15/15</td>
 <td>—</td>
 </tr>
 <tr>
 <td><code>src/palimpsesto/db/session.py</code></td>
 <td>Database connection and session management with tenant scoping (WP1).</td>
 <td>10</td>
-<td>17/19</td>
+<td>19/19</td>
 <td>—</td>
 </tr>
 <tr>
@@ -1662,7 +1662,7 @@
 <td><code>src/palimpsesto/ingest/chunking.py</code></td>
 <td>Text chunking strategies for document indexing.</td>
 <td>5</td>
-<td>7/8</td>
+<td>8/8</td>
 <td>—</td>
 </tr>
 <tr>
@@ -1683,14 +1683,14 @@
 <td><code>src/palimpsesto/ingest/pipeline.py</code></td>
 <td>Main ingestion pipeline for document versioning.</td>
 <td>4</td>
-<td>11/12</td>
+<td>12/12</td>
 <td>—</td>
 </tr>
 <tr>
 <td><code>src/palimpsesto/ingest/snapshot.py</code></td>
 <td>File snapshot management for document versioning.</td>
 <td>6</td>
-<td>7/8</td>
+<td>8/8</td>
 <td>—</td>
 </tr>
 <tr>
@@ -1704,21 +1704,21 @@
 <td><code>src/palimpsesto/llm/client.py</code></td>
 <td>LLM client for Ollama integration.</td>
 <td>7</td>
-<td>8/10</td>
+<td>10/10</td>
 <td>—</td>
 </tr>
 <tr>
 <td><code>src/palimpsesto/llm/nli.py</code></td>
 <td>NLI (natural language inference) classifier abstraction.</td>
 <td>15</td>
-<td>14/21</td>
+<td>21/21</td>
 <td>—</td>
 </tr>
 <tr>
 <td><code>src/palimpsesto/llm/nli_transformers.py</code></td>
 <td>Dedicated multilingual NLI backend via HuggingFace transformers.</td>
 <td>3</td>
-<td>5/9</td>
+<td>9/9</td>
 <td>—</td>
 </tr>
 <tr>
@@ -1732,7 +1732,7 @@
 <td><code>src/palimpsesto/retrieval/temporal.py</code></td>
 <td>Temporal retrieval engine with hybrid search (BM25 + vectors).</td>
 <td>4</td>
-<td>12/13</td>
+<td>13/13</td>
 <td>—</td>
 </tr>
 <tr>
@@ -1746,21 +1746,21 @@
 <td><code>src/palimpsesto/temporal/align.py</code></td>
 <td>Section alignment between two document versions.</td>
 <td>8</td>
-<td>10/12</td>
+<td>12/12</td>
 <td>—</td>
 </tr>
 <tr>
 <td><code>src/palimpsesto/temporal/analyzer.py</code></td>
 <td>Temporal operations including diff and supersedes detection.</td>
 <td>7</td>
-<td>17/19</td>
+<td>19/19</td>
 <td>—</td>
 </tr>
 <tr>
 <td><code>src/palimpsesto/temporal/classify.py</code></td>
 <td>Classification of section changes between document versions.</td>
 <td>9</td>
-<td>10/13</td>
+<td>13/13</td>
 <td>—</td>
 </tr>
 <tr>
@@ -2044,10 +2044,24 @@
 <td>—</td>
 </tr>
 <tr>
+<td><code>scripts/gen_config_docs.py</code></td>
+<td>Generate <code>docs/reference/configuration.md</code> from the settings model.</td>
+<td>1</td>
+<td>3/3</td>
+<td>—</td>
+</tr>
+<tr>
 <td><code>scripts/gen_module_map.py</code></td>
 <td>Generate <code>docs/MODULE_MAP.md</code>: inventory of every module + docstring coverage.</td>
 <td>1</td>
 <td>5/6</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>scripts/gen_openapi.py</code></td>
+<td>Generate <code>docs/openapi.json</code> from the app factory (production-safe config).</td>
+<td>1</td>
+<td>2/2</td>
 <td>—</td>
 </tr>
 <tr>

@@ -28,15 +28,15 @@
 ```mermaid
 erDiagram
     DOCUMENTS ||--o{ DOCUMENT_VERSIONS : has
-    DOCUMENTS ||--o{ CHUNKS : "via versions"
+    DOCUMENTS ||--o{ CHUNKS : via_versions
     DOCUMENT_VERSIONS ||--o{ CHUNKS : has
     DOCUMENT_VERSIONS ||--o{ DOCUMENT_VERSIONS : supersedes
-    CHUNKS ||--o{ CONTRADICTIONS : "chunk_a / chunk_b"
-    DOCUMENTS { bigint id PK; string title; string tenant_id; datetime created_at; datetime updated_at; string source_uri }
-    DOCUMENT_VERSIONS { bigint id PK; bigint document_id FK; int version_no; string content_hash; date valid_from; date valid_to; datetime ingested_at; bigint supersedes_id FK; string status; string raw_path; string tenant_id }
-    CHUNKS { bigint id PK; bigint version_id FK; string tenant_id; int position; string section; int page; text text; vector embedding; tsvector tsv; json metadata }
-    CONTRADICTIONS { bigint id PK; bigint chunk_a_id FK; bigint chunk_b_id FK; float similarity; float nli_score; float confidence; string status; string model; string tenant_id }
-    EVAL_RUNS { bigint id PK; json data }
+    CHUNKS ||--o{ CONTRADICTIONS : chunk_a_or_b
+    DOCUMENTS { bigint id, string title, string tenant_id, datetime created_at, datetime updated_at, string source_uri }
+    DOCUMENT_VERSIONS { bigint id, bigint document_id, int version_no, string content_hash, date valid_from, date valid_to, datetime ingested_at, bigint supersedes_id, string status, string raw_path, string tenant_id }
+    CHUNKS { bigint id, bigint version_id, string tenant_id, int position, string section, int page, string text, vector embedding, tsvector tsv, json metadata }
+    CONTRADICTIONS { bigint id, bigint chunk_a_id, bigint chunk_b_id, float similarity, float nli_score, float confidence, string status, string model, string tenant_id }
+    EVAL_RUNS { bigint id, json data }
 ```
 
 ---
