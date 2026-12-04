@@ -99,7 +99,9 @@ jobs:
       run: make docs-check
     - name: Docs-only proof (no executable code changed)
       if: github.head_ref == 'docs/codebase-documentation' || startsWith(github.head_ref, 'docs/')
-      run: python scripts/check_docs_only.py origin/main HEAD
+      run: |
+        BASE=$(git merge-base origin/${{ github.base_ref }} HEAD 2>/dev/null || echo origin/main)
+        python scripts/check_docs_only.py "$BASE" HEAD
     - name: pip-audit
       run: pip-audit --skip-editable
 

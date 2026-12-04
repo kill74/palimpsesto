@@ -17,7 +17,7 @@ O v0.1.x era **single-tenant sem auth** (só `PALIMPSESTO_REQUIRE_AUTH` opcional
 
 ### RBAC fail-closed (C5)
 
-- `src/palimpsesto/api/rbac.py`: `ENDPOINT_ROLES` **explícito para todas as 16 operações API**; `enforce_endpoint_role` como dependência router-level (`app.include_router(..., dependencies=[Depends(enforce_endpoint_role)])`), **corre antes** das route deps e da validação de corpo → 403-before-422; **fail-closed**: endpoint não registado → 403 mesmo para `admin`; `scope["route"]` ausente → 403; **HEAD→GET**; só `/` e `/health` fora do registry; `POST /contradictions/{id}/review` = `admin`, restantes `reader`/`editor`. `auth_context` corre antes → `request.state.principal` disponível para `get_db`.
+- `src/palimpsesto/api/rbac.py`: `ENDPOINT_ROLES` **explícito para todas as 16 operações API**; `enforce_endpoint_role` como dependência router-level (`app.include_router(..., dependencies=[Depends(enforce_endpoint_role)])`), **corre antes** das route deps e da validação de corpo → 403-before-422; **fail-closed**: endpoint não registado → 403 mesmo para `admin`; `scope["route"]` ausente → 403; **HEAD→GET**; só `/` e `/health` fora do registry; **`PATCH /contradictions/{id}` = `editor`** (transição state-machine, **409** invalid), **`DELETE /contradictions/{id}` = `admin`**, `POST /documents*` = `editor`, `DELETE /documents/{id}` = `admin`, restantes `reader`. (Nota: não é `POST /contradictions/{id}/review`.) `auth_context` corre antes → `request.state.principal` disponível para `get_db`.
 
 ### Isolamento multi-tenant — 3 camadas (C3/C4 + 004_rls)
 
