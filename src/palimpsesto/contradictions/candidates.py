@@ -111,8 +111,11 @@ async def find_candidates(
 
 
 async def _get_vigent_chunks(session: AsyncSession, as_of: date) -> list[CandidateChunk]:
-    """Chunks from versions valid at `as_of`, across documents."""
-    query = text("""
+    """Chunks from versions valid at `as_of`, across documents (tenant-scoped)."""
+    from palimpsesto.db.session import raw_tenant_filter
+
+    tenant_sql, tenant_params = raw_tenant_filter(session, "d")
+    query = text(f"""
         SELECT
             c.id, c.version_id, dv.document_id, d.title, dv.version_no,
             c.section, c.page, c.text, c.embedding
@@ -122,9 +125,12 @@ async def _get_vigent_chunks(session: AsyncSession, as_of: date) -> list[Candida
         WHERE dv.valid_from <= :as_of
           AND (dv.valid_to IS NULL OR :as_of < dv.valid_to)
           AND dv.status != 'revogada'
+          {tenant_sql}
         ORDER BY dv.document_id, dv.version_no, c.position
     """)
-    rows = (await session.execute(query, {"as_of": as_of})).fetchall()
+    params: dict[str, object] = {"as_of": as_of}
+    params.update(tenant_params)
+    rows = (await session.execute(query, params)).fetchall()
     chunks: list[CandidateChunk] = []
     for r in rows:
         emb = r[8]

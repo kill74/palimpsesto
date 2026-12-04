@@ -12,6 +12,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from palimpsesto.config import settings
+from palimpsesto.db.session import raw_tenant_filter
 
 _TSQUERY_SAFE_RE = re.compile(r"[^\w\-]", re.UNICODE)
 
@@ -113,8 +114,9 @@ class TemporalRetriever:
             raise RetrievalError(f"Search failed: {e}") from e
 
     async def _get_valid_versions(self, as_of: date) -> list[tuple[Any, ...]]:
-        """Get all document versions valid at the given date."""
-        query = text("""
+        """Get all document versions valid at the given date (tenant-scoped)."""
+        tenant_sql, tenant_params = raw_tenant_filter(self.session, "d")
+        query = text(f"""
             SELECT
                 dv.id,
                 dv.document_id,
@@ -128,9 +130,12 @@ class TemporalRetriever:
             WHERE dv.valid_from <= :as_of
               AND (dv.valid_to IS NULL OR :as_of < dv.valid_to)
               AND dv.status != 'revogada'
+              {tenant_sql}
             ORDER BY dv.document_id, dv.version_no
         """)
-        result = await self.session.execute(query, {"as_of": as_of})
+        params: dict[str, Any] = {"as_of": as_of}
+        params.update(tenant_params)
+        result = await self.session.execute(query, params)
         return [tuple(r) for r in result.fetchall()]
 
     async def _bm25_search(
@@ -146,8 +151,9 @@ class TemporalRetriever:
 
         # Convert query to tsquery
         tsquery = self._build_tsquery(query)
+        tenant_sql, tenant_params = raw_tenant_filter(self.session, "c")
 
-        query_sql = text("""
+        query_sql = text(f"""
             SELECT
                 c.id,
                 c.version_id,
@@ -159,14 +165,18 @@ class TemporalRetriever:
             FROM chunks c
             WHERE c.version_id = ANY(:version_ids)
               AND c.tsv @@ to_tsquery('portuguese', :tsquery)
+              {tenant_sql}
             ORDER BY rank DESC
             LIMIT :limit
         """)
 
-        result = await self.session.execute(
-            query_sql,
-            {"tsquery": tsquery, "version_ids": version_ids, "limit": top_k},
-        )
+        params: dict[str, Any] = {
+            "tsquery": tsquery,
+            "version_ids": version_ids,
+            "limit": top_k,
+        }
+        params.update(tenant_params)
+        result = await self.session.execute(query_sql, params)
         rows = result.fetchall()
 
         # Filter by minimum score
@@ -205,7 +215,8 @@ class TemporalRetriever:
         if not query_embedding:
             return []
 
-        query_sql = text("""
+        tenant_sql, tenant_params = raw_tenant_filter(self.session, "c")
+        query_sql = text(f"""
             SELECT
                 c.id,
                 c.version_id,
@@ -217,18 +228,18 @@ class TemporalRetriever:
             FROM chunks c
             WHERE c.version_id = ANY(:version_ids)
               AND c.embedding IS NOT NULL
+              {tenant_sql}
             ORDER BY c.embedding <=> :query_embedding::vector
             LIMIT :limit
         """)
 
-        result = await self.session.execute(
-            query_sql,
-            {
-                "query_embedding": str(query_embedding),
-                "version_ids": version_ids,
-                "limit": top_k,
-            },
-        )
+        params: dict[str, Any] = {
+            "query_embedding": str(query_embedding),
+            "version_ids": version_ids,
+            "limit": top_k,
+        }
+        params.update(tenant_params)
+        result = await self.session.execute(query_sql, params)
         rows = result.fetchall()
 
         # Filter by minimum score
@@ -271,7 +282,8 @@ class TemporalRetriever:
 
         if query_embedding:
             # Hybrid search with both BM25 and vector
-            query_sql = text("""
+            tenant_sql, tenant_params = raw_tenant_filter(self.session, "c")
+            query_sql = text(f"""
                 SELECT
                     c.id,
                     c.version_id,
@@ -284,20 +296,20 @@ class TemporalRetriever:
                 FROM chunks c
                 WHERE c.version_id = ANY(:version_ids)
                   AND (c.tsv @@ to_tsquery('portuguese', :tsquery) OR c.embedding IS NOT NULL)
+                  {tenant_sql}
                 ORDER BY score DESC
                 LIMIT :limit
             """)
 
-            result = await self.session.execute(
-                query_sql,
-                {
-                    "query_embedding": str(query_embedding),
-                    "tsquery": tsquery,
-                    "version_ids": version_ids,
-                    "alpha": alpha,
-                    "limit": top_k,
-                },
-            )
+            params: dict[str, Any] = {
+                "query_embedding": str(query_embedding),
+                "tsquery": tsquery,
+                "version_ids": version_ids,
+                "alpha": alpha,
+                "limit": top_k,
+            }
+            params.update(tenant_params)
+            result = await self.session.execute(query_sql, params)
         else:
             # Fall back to BM25 only
             return await self._bm25_search(query, version_ids, top_k, min_score)

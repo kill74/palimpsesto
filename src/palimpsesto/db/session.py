@@ -1,20 +1,106 @@
-"""Database connection and session management."""
+"""Database connection and session management with tenant scoping (WP1).
+
+The session layer is the single place where tenant isolation is injected:
+
+- `Database.session(tenant_id=...)` stores the tenant in `session.info`.
+- A global `do_orm_execute` listener adds `with_loader_criteria(tenant_id)`
+  to EVERY ORM SELECT executed on a session that carries a tenant — route
+  handlers never add tenant filters themselves.
+- A global `before_flush` listener fills `tenant_id` on inserts.
+
+Raw `text()` SQL bypasses ORM criteria by construction: callers must bind
+the tenant explicitly (`retrieval/temporal.py`); a static test
+(`tests/test_tenant_scoping.py`) fails if raw SQL touches tenant tables
+without a `tenant_id` clause.
+
+Sessions created outside `Database.session()` (unit-test sessionmakers)
+carry no tenant in `session.info` and are therefore unscoped — used only
+by hermetic tests.
+"""
 
 from __future__ import annotations
 
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from typing import Any
 
-from sqlalchemy import create_engine
+from fastapi import Request
+from sqlalchemy import create_engine, event
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
     async_sessionmaker,
     create_async_engine,
 )
+from sqlalchemy.orm import ORMExecuteState, Session, with_loader_criteria
+from sqlalchemy.sql.selectable import Select
 
 from palimpsesto.config import settings
 from palimpsesto.db.models import Base
+
+# ---------------------------------------------------------------------------
+# Tenant scoping events (registered once, globally, on Session)
+# ---------------------------------------------------------------------------
+
+
+def _session_tenant(session: Session) -> str | None:
+    """Tenant bound to this session, or None for unscoped (test) sessions."""
+    value = session.info.get("tenant_id")
+    return value if isinstance(value, str) else None
+
+
+def _tenant_scope_selects(execute_state: ORMExecuteState) -> None:
+    """Inject `tenant_id = :tenant` into every ORM SELECT on a scoped session.
+
+    Applies to all SELECT statements (entity, column and relationship
+    loads); duplicate criteria are plain ANDs. Core/`text()` statements are
+    not `Select` instances and are skipped — see the static guard test.
+    """
+    tenant = _session_tenant(execute_state.session)
+    if tenant is None or not execute_state.is_select:
+        return
+
+    statement = execute_state.statement
+    if not isinstance(statement, Select):
+        return
+
+    # Entities in this statement that carry a tenant column.
+    entities: dict[Any, None] = {}
+    for description in statement.column_descriptions:
+        entity = description.get("entity")
+        if entity is None or not hasattr(entity, "__table__"):
+            continue
+        if "tenant_id" in entity.__table__.columns:
+            entities[entity] = None
+
+    if not entities:
+        return
+
+    def _criteria(cls: Any) -> Any:
+        return cls.tenant_id == tenant
+
+    criteria = [
+        with_loader_criteria(entity, _criteria, include_aliases=True) for entity in entities
+    ]
+    execute_state.statement = statement.options(*criteria)
+
+
+def _tenant_fill_inserts(session: Session, _flush_context: Any, _instances: Any) -> None:
+    """Set `tenant_id` on newly inserted tenant-scoped rows."""
+    tenant = _session_tenant(session)
+    if tenant is None:
+        return
+
+    for obj in session.new:
+        table = getattr(obj, "__table__", None)
+        if table is None or "tenant_id" not in table.columns:
+            continue  # e.g. eval_runs (global) has no tenant column
+        if getattr(obj, "tenant_id", None) is None:
+            obj.tenant_id = tenant
+
+
+event.listen(Session, "do_orm_execute", _tenant_scope_selects)
+event.listen(Session, "before_flush", _tenant_fill_inserts)
 
 
 class Database:
@@ -37,9 +123,14 @@ class Database:
         )
 
     @asynccontextmanager
-    async def session(self) -> AsyncGenerator[AsyncSession, None]:
-        """Create a new database session."""
+    async def session(self, tenant_id: str | None = None) -> AsyncGenerator[AsyncSession, None]:
+        """Create a new database session scoped to `tenant_id`.
+
+        Defaults to `settings.default_tenant` so CLI/benchmark/maintenance
+        paths keep working without a principal.
+        """
         async with self.session_factory() as session:
+            session.info["tenant_id"] = tenant_id or settings.default_tenant
             try:
                 yield session
                 await session.commit()
@@ -66,9 +157,34 @@ class Database:
 db = Database()
 
 
-async def get_db() -> AsyncGenerator[AsyncSession, None]:
-    """Dependency for FastAPI to get database session."""
-    async with db.session() as session:
+def _principal_tenant(request: Request) -> str:
+    """Tenant for this request: principal's tenant, else the default tenant."""
+    principal = getattr(request.state, "principal", None)
+    tenant = getattr(principal, "tenant_id", None)
+    return tenant if isinstance(tenant, str) else settings.default_tenant
+
+
+def raw_tenant_filter(session: AsyncSession, alias: str) -> tuple[str, dict[str, Any]]:
+    """Tenant scope for raw `text()` SQL: static clause + bound parameter.
+
+    The tenant VALUE is always bound as a query parameter — never
+    interpolated — so this cannot be an injection vector. Returns an empty
+    clause for sessions without a tenant (hermetic unit tests).
+    Guarded by `tests/test_tenant_scoping.py`.
+    """
+    tenant = session.info.get("tenant_id")
+    if isinstance(tenant, str):
+        return f"AND {alias}.tenant_id = :tenant_id", {"tenant_id": tenant}
+    return "", {}
+
+
+async def get_db(request: Request) -> AsyncGenerator[AsyncSession, None]:
+    """FastAPI dependency: session scoped to the request principal's tenant.
+
+    `auth_context` (router-level) runs before route dependencies, so
+    `request.state.principal` is already set when this executes.
+    """
+    async with db.session(tenant_id=_principal_tenant(request)) as session:
         yield session
 
 
