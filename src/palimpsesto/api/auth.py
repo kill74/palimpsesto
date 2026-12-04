@@ -320,7 +320,7 @@ async def auth_context(
 
     Runs as a router-level dependency, i.e. BEFORE route dependencies such as
     `get_db` (verified), so the session layer can read `request.state.principal`.
-    Role enforcement (authZ) is applied in `_enforce_endpoint_role` (rbac).
+    Role enforcement (authZ) is applied in `enforce_endpoint_role` (rbac).
     """
     mode = settings.effective_auth_mode
 
