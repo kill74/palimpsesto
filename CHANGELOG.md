@@ -4,6 +4,33 @@ All notable changes. Conventional Commits. Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.1.4] — 2026-12-04
+
+**NOT production ready.** Security hardening + full documentation; human-owned items pending (`docs/hardening/REPORT.md`, `docs/LIMITATIONS.md`, `docs/hardening/FINDINGS.md`, `docs/QUESTIONS.md`). No invented results.
+
+### Added — WP1 authentication, authorization & multi-tenant (`hardening/wp1-auth-tenancy`, PR #5)
+- `PALIMPSESTO_AUTH_MODE=none|api_key|oidc` (legacy `require_auth`→`api_key`); production fail-fast `fail_fast_if_insecure_production`; `PALIMPSESTO_*`.
+- OIDC/JWT `Principal`, JWKS (`pyjwt[crypto]>=2.13.0`, TTL + kid refresh + serve-stale, iss/aud/exp/nbf, allow-list, `alg=none` never, tenant claim, `nli...`); 401 generic; secret-free logs.
+- RBAC `ENDPOINT_ROLES` 16 ops `admin>editor>reader`, `enforce_endpoint_role` fail-closed 403-before-422; `PATCH /contradictions/{id}`=editor, `DELETE`=admin (not `POST /review`).
+- Tenant isolation 3 layers; migrations `003_tenant_id`, `004_rls`; **RLS fail-closed** `tenant_id::text=NULLIF(current_setting('app.tenant_id',true),'')` + `OR pg_has_role('rls_bypass')` + `EXISTS` + `FORCE`; `app.tenant_id` transaction-LOCAL `set_config`; `set_rls_bypass`; `verify_rls_binding` + `PALIMPSESTO_REQUIRE_RLS`.
+- Roles `migrator`/`app`/`rls_bypass` (non-superuser, `NOBYPASSRLS`); `docker-init.sql`; `docker-compose.production.yml`; `PALIMPSESTO_REQUIRE_RLS=true` production; Alembic as `migrator`.
+- Cross-tenant tests parametrized per OpenAPI route; role×endpoint; token (`alg=none`/`aud`/`exp`); secret-free; `mypy --strict`; bandit `-ll`.
+- Python `>=3.12,<3.14` (CI 3.12+3.13; Docker 3.12; `fastapi==0.165.0`+`opentelemetry-api==1.45.3`); `make test -m not integration`; `palimpsesto health` `SELECT 1` non-swallowed; `test_ingest_command` root-cause; **bandit B110 removed**; `pip-audit --skip-editable`.
+- pre-existing `palipsesto`→`palimpsesto` (docker/CI); `check_docs_only` CI; (`hardening/wp1-auth-tenancy` fixups 1-5).
+
+### Added — WP2 security perimeter (`hardening/wp2-security-perimeter`, PR #6)
+- **CORS allowlist**: `PALIMPSESTO_CORS_ORIGINS`, production forbids `*`, credentials only without `*`. 
+- **Rate limiting**: `PALIMPSESTO_RATE_LIMIT_*`, `RateLimitMiddleware`, in-memory sliding-window per IP, general + stricter unauthenticated tier, `429`+`Retry-After`, `/`+`/health` exempt, default off / production on. 
+- **`pip-audit --skip-editable`**; `make audit`.
+
+### Added — WP-docs full documentation (`docs/codebase-documentation`, PR #9)
+- **Documentation-only** (AST-equivalence proof `scripts/check_docs_only.py`); docstrings **interrogate 100%**, ruff pydocstyle D google, **pydoclint**, English code / **PT-PT docs**; `mkdocs` strict + material + mermaid + mkdocstrings; `docs/` site; generated `reference/configuration.md`, `docs/openapi.json`, `docs/MODULE_MAP.md`; **verified mermaid 13/13** (`mkdocs-material==9.8.2`, `mkdocstrings==1.0.8`, `mkdocstrings-python==2.0.11`, `pymdown-extensions==13.1.2`); `docs-check`; CI `docs`; `docs` extra; `CONTRIBUTING`; `docs/LIMITATIONS`; `docs/hardening/REPORT`, `BASELINE`, **`FINDINGS`**, `docs/QUESTIONS`; `docs/adr/0001`; `docs/GLOSSARY`; **`benchmark/` documented**; `docs/CHANGELOG`.
+- `docs/hardening/FINDINGS`: note `PATCH` vs `POST /review`; `revogada` never produced; `nli_score` uncalibrated; etc. **Nothing invented.**
+
+### Fixed (pre-existing)
+- asyncpg cross-event-loop pool poisoning (`test_ingest_command`, `test_cli` ordering; `tests/conftest` disposal).
+- **`test_default_settings`** env isolation; `test_ingest...`; `docs/index.html` conflict (excluded); `nli_transformers` B110; silent CLI `SELECT 1`; `app.tenant_id` `''`/`NULLIF`; `SET ROLE` pooled; `alembic` audit micro-txn commit; `_is_sqlite_url` order.
+
 ## [0.1.3] — 2026-12-04
 
 ### Fixes
