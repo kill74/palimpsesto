@@ -183,3 +183,24 @@ alembic upgrade head            Running upgrade 003_tenant_id -> 004_rls
 
 ### Nota honesta extra (regressão encontrada)
 - `make test` no meu branch: `make test` + `_dispose_shared_db_pool` + `make test-...`. `test_config` `test_default_settings` precisa env **limpa** (não passar `PALIMPSESTO_DATABASE_URL` a unit tests). asyncpg pool disposal por teste é a correção causa-raiz; nada pushed.
+
+## 10. WP2 — security perimeter (2.1 CORS · 2.2 rate limiting · 2.7 pip-audit; branch `hardening/wp2-security-perimeter`)
+
+Nada pushed; output real desta data; gate WP2 verde.
+
+### WP2.1 CORS allowlist
+- `PALIMPSESTO_CORS_ORIGINS` (lista); **`_validate_cors_config`**: `PALIMPSESTO_ENVIRONMENT=production` + `"*"` → **ValueError fail-fast**; `allow_credentials` só quando sem `*`; **dev retrocompatível `["*"]`**; prod profile sugere allowlist. `tests/test_cors.py` (4).
+- Gate: `mypy --strict` 42 + `ruff` + `make test`.
+
+### WP2.2 rate limiting (in-memory, config-gated, sem deps novas)
+- `PALIMPSESTO_RATE_LIMIT_ENABLED` **default false** (retrocompatível; prod profile `true`); `PALIMPSESTO_RATE_LIMIT_REQUESTS=100`, `PALIMPSESTO_RATE_LIMIT_WINDOW_SECONDS=60`, `PALIMPSESTO_RATE_LIMIT_AUTH_REQUESTS=20`. 
+- `RateLimitMiddleware` + `RateLimiter` sliding-window per client IP; **dois tiers**: geral + **mais estrito para requests sem credenciais** (`Authorization`/`X-API-Key` ausentes). **429 + `Retry-After`**; infra `/`,`/health` isentos. Ordem CORS outermost. `tests/test_rate_limit.py` (8).
+- *honesto:* in-memory por-processo; **multi-worker precisa store partilhado (Redis)**; *nota:* não há endpoint `/login`/auth dedicado no app (auth=header em todas as rotas); "auth endpoints mais estritos" implementado como **tier estrito para requests não-autenticados** + todas as rotas já atrás de auth; `Retry-After` segundos.
+- *honesto:* my app uses `asyncio` single loop; `RateLimiter` in-memory.
+
+### WP2.7 pip-audit editável
+- baseline gap `palipsesto editable` → **`pip-audit --skip-editable`**; CI já usava; **`make audit`**; CI WP1 também `pip-audit --skip-editable`. **não suprimir** vulnerabilidades reais; só salta o próprio pacote editável (não está no PyPI). Gate: `make audit` exit 0; nenhuma vuln. 
+- `pip-audit` bare mostraria `palipsesto Dependency not found on PyPI` (não vuln).
+
+### Gate WP2 (real, Python3.12/3.15, PG app-role)
+`ruff`✅ · `mypy --strict` 42✅ · `make test` **452 passed**✅ · `make test-integration`(app) **11+1**✅ · `bandit -ll` **0/0/0**✅ · `make audit`/`pip-audit --skip-editable`✅.

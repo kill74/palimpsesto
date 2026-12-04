@@ -66,6 +66,10 @@ test-cov: ## Run tests with coverage
 	pytest tests/ -v --tb=short --cov=palimpsesto --cov-report=term-missing --cov-report=html
 	@echo "$(GREEN)Coverage report generated$(NC)"
 
+# WP2.7 dependency audit (skips the local editable package itself)
+audit: ## pip-audit --skip-editable
+	pip-audit --skip-editable
+
 # Linting
 lint: ## Run linters
 	@echo "$(YELLOW)Running linters...$(NC)"

@@ -12,6 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
 from palimpsesto import __version__
+from palimpsesto.api.ratelimit import RateLimitMiddleware
 from palimpsesto.api.rbac import enforce_endpoint_role
 from palimpsesto.api.routes import api_router
 from palimpsesto.config import settings
@@ -59,6 +60,10 @@ app = FastAPI(
     redoc_url=None if _is_production else "/redoc",
     openapi_url=None if _is_production else "/openapi.json",
 )
+
+# Add CORS middleware
+# WP2.2 rate limiting (config-gated PALIMPSESTO_RATE_LIMIT_ENABLED; default off)
+app.add_middleware(RateLimitMiddleware)
 
 # Add CORS middleware
 app.add_middleware(
