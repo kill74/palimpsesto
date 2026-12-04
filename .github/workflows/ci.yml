@@ -59,16 +59,29 @@ jobs:
         pip install pip-audit
         pip-audit --skip-editable
 
-    - name: Run database migrations
+    - name: Provision PostgreSQL roles (RLS + separated migrator/app)
+      run: |
+        docker exec "${{ job.services.db.id }}" psql -U palimpsesto -d palimpsesto -c "CREATE EXTENSION IF NOT EXISTS vector"
+        docker cp docker-init.sql "${{ job.services.db.id }}:/tmp/docker-init.sql"
+        docker exec "${{ job.services.db.id }}" psql -U palimpsesto -d palimpsesto -f /tmp/docker-init.sql
+
+    - name: Run database migrations (as non-superuser migrator)
+      env:
+        DATABASE_URL: postgresql+asyncpg://migrator:migrator_dev@localhost:5432/palimpsesto
       run: alembic upgrade head
 
     - name: Run unit tests (coverage gate)
+      env:
+        PALIMPSESTO_DATABASE_URL: postgresql+asyncpg://app:app_dev@localhost:5432/palimpsesto
       run: |
         pytest tests/ -v --tb=short -m "not integration" --cov=palimpsesto --cov-report=term-missing --cov-fail-under=65
 
     # Separate process: async tests share the global engine; mixing unit +
     # integration in one run trips "Future attached to a different loop".
-    - name: Run integration tests (real Postgres)
+    # Integration tests run as the non-superuser `app` role (RLS is real).
+    - name: Run integration tests (real Postgres, as app)
+      env:
+        PALIMPSESTO_DATABASE_URL: postgresql+asyncpg://app:app_dev@localhost:5432/palimpsesto
       run: |
         pytest tests/ -v --tb=short -m integration --cov=palimpsesto --cov-append --cov-report=term-missing
 

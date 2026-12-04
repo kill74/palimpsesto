@@ -18,7 +18,7 @@ from sqlalchemy.dialects import postgresql
 
 from palimpsesto.config import Settings
 from palimpsesto.db.models import Base
-from palimpsesto.db.session import Database, _bind_rls_tenant, verify_rls_binding
+from palimpsesto.db.session import Database, _bind_rls_tenant, set_rls_bypass, verify_rls_binding
 
 
 async def test_bind_rls_tenant_sets_transaction_local_guc() -> None:
@@ -80,8 +80,17 @@ async def test_verify_rls_binding_rejects_non_postgresql() -> None:
         await verify_rls_binding(session)
 
 
+async def test_verify_rls_binding_rejects_missing_rls_bypass_role() -> None:
+    session = _pg_session(dialect="postgresql", execute_results=[_scalar_result(False)])
+    with pytest.raises(RuntimeError, match="`rls_bypass` role missing"):
+        await verify_rls_binding(session)
+
+
 async def test_verify_rls_binding_rejects_bypass_role() -> None:
-    session = _pg_session(dialect="postgresql", execute_results=[_scalar_result(True)])
+    session = _pg_session(
+        dialect="postgresql",
+        execute_results=[_scalar_result(True), _scalar_result(True)],  # role exists; this role bypasses
+    )
     with pytest.raises(RuntimeError, match="bypasses row-level security"):
         await verify_rls_binding(session)
 
@@ -89,7 +98,7 @@ async def test_verify_rls_binding_rejects_bypass_role() -> None:
 async def test_verify_rls_binding_rejects_missing_policies() -> None:
     session = _pg_session(
         dialect="postgresql",
-        execute_results=[_scalar_result(False), _all_result([])],
+        execute_results=[_scalar_result(True), _scalar_result(False), _all_result([])],
     )
     with pytest.raises(RuntimeError, match="tenant_isolation policies missing"):
         await verify_rls_binding(session)
@@ -99,7 +108,11 @@ async def test_verify_rls_binding_passes_when_bound() -> None:
     tables = sorted(_tenant_tables())
     session = _pg_session(
         dialect="postgresql",
-        execute_results=[_scalar_result(False), _all_result([(name,) for name in tables])],
+        execute_results=[
+            _scalar_result(True),  # rls_bypass role provisioned
+            _scalar_result(False),  # this role does not bypass
+            _all_result([(name,) for name in tables]),
+        ],
     )
     assert await verify_rls_binding(session) is None
     # every tenant-scoped table is checked (from the ORM metadata, no hardcoded list)
@@ -110,3 +123,15 @@ def test_require_rls_config_gated_default_off() -> None:
     """Safe backwards-compatible default; opt in with PALIMPSESTO_REQUIRE_RLS."""
     assert Settings(_env_file=None).require_rls is False
     assert Settings(_env_file=None, require_rls=True).require_rls is True
+
+
+async def test_set_rls_bypass_audits_member_and_refuses_non_member(caplog: pytest.LogCaptureFixture) -> None:
+    """Explicit + audited bypass; refuses roles outside `rls_bypass`."""
+    ok = _pg_session(dialect="postgresql", execute_results=[_scalar_result(True)])
+    with caplog.at_level("WARNING", logger="palimpsesto.audit"):
+        await set_rls_bypass(ok, actor="migrator", reason="schema migration")
+    assert any("RLS BYPASS" in rec.message and "migrator" in rec.message for rec in caplog.records)
+
+    denied = _pg_session(dialect="postgresql", execute_results=[_scalar_result(False)])
+    with pytest.raises(RuntimeError, match="not a member of `rls_bypass`"):
+        await set_rls_bypass(denied, actor="app", reason="nope")

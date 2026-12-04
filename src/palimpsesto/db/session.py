@@ -23,6 +23,7 @@ by hermetic tests (SQLite has no RLS, so layer 3 does not exist there).
 
 from __future__ import annotations
 
+import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from typing import Any
@@ -40,6 +41,8 @@ from sqlalchemy.sql.selectable import Select
 
 from palimpsesto.config import settings
 from palimpsesto.db.models import Base
+
+audit_logger = logging.getLogger("palimpsesto.audit")
 
 # ---------------------------------------------------------------------------
 # Tenant scoping events (registered once, globally, on Session)
@@ -213,6 +216,29 @@ async def _bind_rls_tenant(session: AsyncSession, tenant: str) -> None:
     await session.execute(select(func.set_config("app.tenant_id", tenant, True)))
 
 
+async def set_rls_bypass(session: AsyncSession, *, actor: str, reason: str) -> None:
+    """Explicit, audited RLS bypass for migrations/admin paths.
+
+    Bypass is NOT a GUC: it is membership of the `rls_bypass` role, which
+    cannot be self-granted. This helper refuses unless the current role is
+    already a member (e.g. `migrator`), and emits an audit record (logger
+    `palimpsesto.audit`) capturing who is bypassing and why. It performs
+    no privilege change. App code never calls this; migrations use a
+    `migrator` connection (see `alembic/env.py`).
+    """
+    member = (
+        await session.execute(text("SELECT pg_has_role(current_user, 'rls_bypass', 'MEMBER')"))
+    ).scalar()
+    if not member:
+        raise RuntimeError(
+            "RLS bypass refused: current role is not a member of `rls_bypass`; "
+            "connect with `migrator`/admin and call set_rls_bypass explicitly"
+        )
+    audit_logger.warning(
+        "RLS BYPASS actor=%s reason=%s", actor, reason, extra={"audit": True, "actor": actor}
+    )
+
+
 async def verify_rls_binding(session: AsyncSession) -> None:
     """Fail fast if RLS would not actually bind this connection (WP1).
 
@@ -234,16 +260,32 @@ async def verify_rls_binding(session: AsyncSession) -> None:
             f"got dialect {bind.dialect.name!r} (row-level security does not exist there)"
         )
 
+    # app role must NOT ignore RLS nor be able to activate the bypass:
+    # rolsuper / rolbypassrls / rls_bypass-membership are all refused.
+    rls_bypass_role_exists = (
+        await session.execute(
+            text("SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'rls_bypass')")
+        )
+    ).scalar()
+    if not rls_bypass_role_exists:
+        raise RuntimeError(
+            "PALIMPSESTO_REQUIRE_RLS: `rls_bypass` role missing — provision "
+            "it (CREATE ROLE rls_bypass NOLOGIN) before enabling RLS"
+        )
     bypass = (
         await session.execute(
-            text("SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user")
+            text(
+                "SELECT rolsuper OR rolbypassrls OR pg_has_role(current_user, 'rls_bypass', 'MEMBER') "
+                "FROM pg_roles WHERE rolname = current_user"
+            )
         )
     ).scalar()
     if bypass:
         raise RuntimeError(
             "PALIMPSESTO_REQUIRE_RLS: the database role bypasses row-level "
-            "security (superuser/BYPASSRLS) — tenant isolation layer 3 would "
-            "be inert; connect with a regular (non-superuser) role"
+            "security (superuser/BYPASSRLS/rls_bypass member) — tenant "
+            "isolation layer 3 would be inert; connect with a regular "
+            "non-superuser role outside rls_bypass"
         )
 
     tenant_tables = {

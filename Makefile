@@ -48,7 +48,7 @@ logs: ## Show logs from all services
 # Testing
 test: ## Run tests
 	@echo "$(YELLOW)Running tests...$(NC)"
-	pytest tests/ -v --tb=short
+	pytest tests/ -v --tb=short -m "not integration"
 	@echo "$(GREEN)Tests passed$(NC)"
 
 test-unit: ## Run unit tests only

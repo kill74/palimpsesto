@@ -1,15 +1,18 @@
-"""Row-level security against real Postgres — tenant isolation layer 3.
+"""Row-level security against real Postgres — tenant isolation layer 3 (fail-closed).
 
-Requires `make up` (Postgres) + `alembic upgrade head`; skipped when
-unreachable.
+Requires `make up` (Postgres) + `alembic upgrade head`. SKIPPED when
+unreachable. **Run as the `app` role** (non-superuser, no BYPASSRLS, NOT
+a member of `rls_bypass`) — e.g. `PALIMPSESTO_DATABASE_URL=
+postgresql+asyncpg://app:app_dev@localhost:5432/palimpsesto`. The policy
+only binds non-superuser roles; RLS policy is what scopes these raw SQL
+statements, which carry no tenant clause.
 
-The `tenant_isolation` policy only binds non-superuser roles (docker/CI
-`POSTGRES_USER` is superuser and ignores RLS even with FORCE), so when
-the app role bypasses RLS the test switches to a non-superuser probe
-role with `SET ROLE` — the same policy path production uses. When the
-app role is already non-superuser (production-like), it is exercised
-directly. All statements are raw SQL with no tenant clause: only the
-RLS policy can be doing any scoping here.
+Fail-closed model (migration 004_rls):
+- unset/empty `app.tenant_id` GUC -> 0 rows;
+- `app.tenant_id = X` -> only tenant X;
+- explicit bypass = membership of `rls_bypass` (migrator/admin; NOT app;
+  cannot be self-granted); `app.tenant_id` itself is app-managed scope,
+  not a security boundary against a compromised app role.
 """
 
 from __future__ import annotations
@@ -17,18 +20,18 @@ from __future__ import annotations
 import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from palimpsesto.db.models import Base
-from palimpsesto.db.session import db, verify_rls_binding
+from palimpsesto.db.session import db, set_rls_bypass, verify_rls_binding
 
 pytestmark = pytest.mark.integration
-
-PROBE_ROLE = "palimpsesto_rls_probe"
 
 TENANT_TABLES = sorted(
     name for name, table in Base.metadata.tables.items() if "tenant_id" in table.columns
 )
+
+MIGRATOR_URL = "postgresql+asyncpg://migrator:migrator_dev@localhost:5432/palimpsesto"
 
 
 async def _reachable() -> bool:
@@ -40,48 +43,33 @@ async def _reachable() -> bool:
         return False
 
 
-async def _seed() -> None:
-    """Two tenants, seeded on an unscoped connection (no GUC -> policy no-op)."""
-    async with db.engine.begin() as conn:
-        await conn.execute(text("TRUNCATE documents CASCADE"))
-        await conn.execute(
-            text(
-                "INSERT INTO documents (title, tenant_id) "
-                "VALUES ('Doc A', 'tenant-a'), ('Doc B', 'tenant-b')"
-            )
-        )
-
-
 async def _app_role_bypasses_rls(session: AsyncSession) -> bool:
-    """True if the connected role ignores RLS (superuser/BYPASSRLS)."""
+    """True if the connected role ignores RLS (superuser/BYPASSRLS/rls_bypass)."""
     bypass = (
         await session.execute(
-            text("SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user")
+            text(
+                "SELECT rolsuper OR rolbypassrls OR pg_has_role(current_user, 'rls_bypass', 'MEMBER') "
+                "FROM pg_roles WHERE rolname = current_user"
+            )
         )
     ).scalar()
     return bool(bypass)
 
 
-async def _bind_probe(session: AsyncSession) -> None:
-    """Make RLS bind `session`.
-
-    If the app role itself bypasses RLS, switch to a created-on-the-fly
-    non-superuser probe role. SET ROLE is transaction/session-scoped and
-    dies with this session.
-    """
-    if not await _app_role_bypasses_rls(session):
-        return  # app role already bound — production-like configuration
-    await session.execute(
-        text(
-            "DO $$ BEGIN "
-            f"IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '{PROBE_ROLE}') "
-            f"THEN CREATE ROLE {PROBE_ROLE}; END IF; "
-            "END $$"
-        )
-    )
-    await session.execute(text(f"GRANT ALL ON ALL TABLES IN SCHEMA public TO {PROBE_ROLE}"))
-    await session.execute(text(f"GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO {PROBE_ROLE}"))
-    await session.execute(text(f"SET ROLE {PROBE_ROLE}"))
+async def _seed() -> None:
+    """Two tenants, seeded as `migrator` (owns tables + rls_bypass member; no GUC needed)."""
+    engine = create_async_engine(MIGRATOR_URL)
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(text("TRUNCATE documents CASCADE"))
+            await conn.execute(
+                text(
+                    "INSERT INTO documents (title, tenant_id) "
+                    "VALUES ('Doc A', 'tenant-a'), ('Doc B', 'tenant-b')"
+                )
+            )
+    finally:
+        await engine.dispose()
 
 
 async def _scalar_count(session: AsyncSession, sql: str) -> int:
@@ -91,7 +79,7 @@ async def _scalar_count(session: AsyncSession, sql: str) -> int:
 
 @pytest.fixture
 async def pg() -> bool:
-    """Skip the whole test when Postgres or migration 004_rls is unavailable."""
+    """Skip when Postgres/migration is unavailable; warn if running as a bypass role."""
     if not await _reachable():
         pytest.skip("no real database available")
     async with db.engine.begin() as conn:
@@ -119,39 +107,48 @@ async def test_tenant_isolation_policy_on_every_tenant_table(pg: bool) -> None:
         forced = (
             await conn.execute(
                 text(
-                    "SELECT c.relname FROM pg_class c "
+                    "SELECT c.relname::text FROM pg_class c "
                     "WHERE c.relrowsecurity AND c.relforcerowsecurity "
                     "AND c.relname::text = ANY(:names)"
                 ).bindparams(names=TENANT_TABLES)
             )
         ).all()
     assert sorted(r[0] for r in rows) == TENANT_TABLES
-    # FORCE: the policy binds the table owner too
-    assert sorted(r[0] for r in forced) == TENANT_TABLES
+    assert sorted(r[0] for r in forced) == TENANT_TABLES  # FORCE binds owner too
+
+
+async def test_fail_closed_no_guc_returns_zero_rows(pg: bool) -> None:
+    """FAIL-CLOSED: unset OR empty `app.tenant_id` -> no rows, even on a raw connection."""
+    await _seed()
+    # raw connection, app role, NO app.tenant_id bound at all:
+    async with db.engine.connect() as conn:
+        count_no_guc = int(
+            (await conn.execute(text("SELECT count(*) FROM documents"))).scalar() or 0
+        )
+        await conn.execute(text("SET app.tenant_id=''"))
+        count_empty_guc = int(
+            (await conn.execute(text("SELECT count(*) FROM documents"))).scalar() or 0
+        )
+    assert count_no_guc == 0
+    assert count_empty_guc == 0
 
 
 async def test_scoped_session_sees_only_own_tenant(pg: bool) -> None:
-    """Raw SQL with no tenant clause is scoped purely by the RLS policy."""
+    """With app.tenant_id bound, raw SQL sees only that tenant's rows."""
     await _seed()
 
     async with db.session(tenant_id="tenant-a") as session:
-        await _bind_probe(session)
         count_a = await _scalar_count(session, "SELECT count(*) FROM documents")
     async with db.session(tenant_id="tenant-b") as session:
-        await _bind_probe(session)
         count_b = await _scalar_count(session, "SELECT count(*) FROM documents")
-    async with db.engine.connect() as conn:
-        await conn.execute(text("RESET ROLE"))  # undo probe SET ROLE from _bind_probe
-        count_all = int((await conn.execute(text("SELECT count(*) FROM documents"))).scalar() or 0)
 
-    assert (count_a, count_b, count_all) == (1, 1, 2)
+    assert (count_a, count_b) == (1, 1)
 
 
 async def test_guc_is_transaction_scoped_no_leak(pg: bool) -> None:
     """app.tenant_id (LOCAL) dies with the transaction; pooled connections stay clean."""
     await _seed()
     async with db.session(tenant_id="tenant-a") as session:
-        await _bind_probe(session)
         assert await _scalar_count(session, "SELECT count(*) FROM documents") == 1
         guc_inside = (
             await session.execute(text("SELECT current_setting('app.tenant_id', true)"))
@@ -162,17 +159,19 @@ async def test_guc_is_transaction_scoped_no_leak(pg: bool) -> None:
         guc_after = (
             await conn.execute(text("SELECT current_setting('app.tenant_id', true)"))
         ).scalar()
-        count_all = int((await conn.execute(text("SELECT count(*) FROM documents"))).scalar() or 0)
-    assert not guc_after  # unset on a pooled connection — no tenant residue
-    assert count_all == 2
+        # a raw connection never sees tenant-a's data again once it has no GUC:
+        count_no_guc = int(
+            (await conn.execute(text("SELECT count(*) FROM documents"))).scalar() or 0
+        )
+    assert not guc_after  # unset/empty on a pooled connection — no tenant residue
+    assert count_no_guc == 0  # ...and fail-closed
 
 
 async def test_cross_tenant_write_is_blocked(pg: bool) -> None:
-    """USING on UPDATE/DELETE: tenant-a cannot touch tenant-b rows; INSERT checked."""
+    """USING on UPDATE/DELETE: tenant-a cannot touch tenant-b rows."""
     await _seed()
 
     async with db.session(tenant_id="tenant-a") as session:
-        await _bind_probe(session)
         updated = await session.execute(
             text("UPDATE documents SET title='pwned' WHERE title='Doc B'")
         )
@@ -180,13 +179,17 @@ async def test_cross_tenant_write_is_blocked(pg: bool) -> None:
         deleted = await session.execute(text("DELETE FROM documents WHERE title='Doc B'"))
         assert deleted.rowcount == 0
 
-    async with db.engine.connect() as conn:
-        intact = int(
-            (
-                await conn.execute(text("SELECT count(*) FROM documents WHERE title='Doc B'"))
-            ).scalar()
-            or 0
-        )
+    engine = create_async_engine(MIGRATOR_URL)
+    try:
+        async with engine.connect() as conn:
+            intact = int(
+                (
+                    await conn.execute(text("SELECT count(*) FROM documents WHERE title='Doc B'"))
+                ).scalar()
+                or 0
+            )
+    finally:
+        await engine.dispose()
     assert intact == 1  # tenant-b row untouched
 
 
@@ -196,30 +199,64 @@ async def test_insert_with_mismatched_tenant_rejected(pg: bool) -> None:
 
     with pytest.raises(DBAPIError):
         async with db.session(tenant_id="tenant-a") as session:
-            await _bind_probe(session)
             await session.execute(
                 text("INSERT INTO documents (title, tenant_id) VALUES ('X', 'tenant-b')")
             )
 
-    async with db.engine.connect() as conn:
-        injected = int(
-            (await conn.execute(text("SELECT count(*) FROM documents WHERE title='X'"))).scalar()
-            or 0
-        )
+    engine = create_async_engine(MIGRATOR_URL)
+    try:
+        async with engine.connect() as conn:
+            injected = int(
+                (
+                    await conn.execute(text("SELECT count(*) FROM documents WHERE title='X'"))
+                ).scalar()
+                or 0
+            )
+    finally:
+        await engine.dispose()
     assert injected == 0
 
 
-async def test_verify_rls_binding_passes_under_non_superuser_role(pg: bool) -> None:
+async def test_rls_bypass_member_sees_all_and_app_cannot_self_grant(pg: bool) -> None:
+    """Explicit bypass = `rls_bypass` membership; `app` cannot grant it to itself."""
+    await _seed()
+
+    # migrator (member of rls_bypass, no GUC) sees every tenant:
+    engine = create_async_engine(MIGRATOR_URL)
+    try:
+        async with engine.connect() as conn:
+            count = int((await conn.execute(text("SELECT count(*) FROM documents"))).scalar() or 0)
+    finally:
+        await engine.dispose()
+    assert count == 2
+
+    # app (not a member) cannot grant itself membership:
+    with pytest.raises(DBAPIError):
+        async with db.session(tenant_id="tenant-a") as session:
+            await session.execute(text("GRANT rls_bypass TO app"))
+
+
+async def test_set_rls_bypass_audited_and_refused_for_app(pg: bool) -> None:
+    """`set_rls_bypass` is explicit + audited; refuses non-members (app)."""
+    async with db.session(tenant_id="tenant-a") as session:
+        if await _app_role_bypasses_rls(session):
+            pytest.skip("connected role already bypasses RLS; run as `app`")
+        with pytest.raises(RuntimeError, match="not a member of `rls_bypass`"):
+            await set_rls_bypass(session, actor="test", reason="unit check")
+
+
+async def test_verify_rls_binding_passes_for_app(pg: bool) -> None:
     """The PALIMPSESTO_REQUIRE_RLS startup check passes when RLS truly binds."""
     async with db.session(tenant_id="tenant-a") as session:
-        await _bind_probe(session)
+        if await _app_role_bypasses_rls(session):
+            pytest.skip("connected role bypasses RLS; run as `app`")
         await verify_rls_binding(session)  # no raise
 
 
 async def test_verify_rls_binding_rejects_bypass_role(pg: bool) -> None:
-    """...and fails fast when the connected role ignores RLS (superuser)."""
+    """...and fails fast when the connected role ignores RLS (superuser/bypass member)."""
     async with db.session(tenant_id="tenant-a") as session:
         if not await _app_role_bypasses_rls(session):
-            pytest.skip("app role is not a superuser/BYPASSRLS role")
+            pytest.skip("app role is not a superuser/BYPASSRLS/rls_bypass role")
         with pytest.raises(RuntimeError, match="bypasses row-level security"):
             await verify_rls_binding(session)
