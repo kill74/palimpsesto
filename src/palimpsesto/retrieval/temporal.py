@@ -12,7 +12,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from palimpsesto.config import settings
-from palimpsesto.db.session import raw_tenant_filter
+from palimpsesto.db.session import raw_tenant_params
 
 _TSQUERY_SAFE_RE = re.compile(r"[^\w\-]", re.UNICODE)
 
@@ -115,8 +115,8 @@ class TemporalRetriever:
 
     async def _get_valid_versions(self, as_of: date) -> list[tuple[Any, ...]]:
         """Get all document versions valid at the given date (tenant-scoped)."""
-        tenant_sql, tenant_params = raw_tenant_filter(self.session, "d")
-        query = text(f"""
+        tenant_params = raw_tenant_params(self.session)
+        query = text("""
             SELECT
                 dv.id,
                 dv.document_id,
@@ -130,7 +130,7 @@ class TemporalRetriever:
             WHERE dv.valid_from <= :as_of
               AND (dv.valid_to IS NULL OR :as_of < dv.valid_to)
               AND dv.status != 'revogada'
-              {tenant_sql}
+              AND d.tenant_id = COALESCE(:tenant_id, d.tenant_id)
             ORDER BY dv.document_id, dv.version_no
         """)
         params: dict[str, Any] = {"as_of": as_of}
@@ -151,9 +151,9 @@ class TemporalRetriever:
 
         # Convert query to tsquery
         tsquery = self._build_tsquery(query)
-        tenant_sql, tenant_params = raw_tenant_filter(self.session, "c")
+        tenant_params = raw_tenant_params(self.session)
 
-        query_sql = text(f"""
+        query_sql = text("""
             SELECT
                 c.id,
                 c.version_id,
@@ -165,7 +165,7 @@ class TemporalRetriever:
             FROM chunks c
             WHERE c.version_id = ANY(:version_ids)
               AND c.tsv @@ to_tsquery('portuguese', :tsquery)
-              {tenant_sql}
+              AND c.tenant_id = COALESCE(:tenant_id, c.tenant_id)
             ORDER BY rank DESC
             LIMIT :limit
         """)
@@ -215,8 +215,8 @@ class TemporalRetriever:
         if not query_embedding:
             return []
 
-        tenant_sql, tenant_params = raw_tenant_filter(self.session, "c")
-        query_sql = text(f"""
+        tenant_params = raw_tenant_params(self.session)
+        query_sql = text("""
             SELECT
                 c.id,
                 c.version_id,
@@ -228,7 +228,7 @@ class TemporalRetriever:
             FROM chunks c
             WHERE c.version_id = ANY(:version_ids)
               AND c.embedding IS NOT NULL
-              {tenant_sql}
+              AND c.tenant_id = COALESCE(:tenant_id, c.tenant_id)
             ORDER BY c.embedding <=> :query_embedding::vector
             LIMIT :limit
         """)
@@ -282,8 +282,8 @@ class TemporalRetriever:
 
         if query_embedding:
             # Hybrid search with both BM25 and vector
-            tenant_sql, tenant_params = raw_tenant_filter(self.session, "c")
-            query_sql = text(f"""
+            tenant_params = raw_tenant_params(self.session)
+            query_sql = text("""
                 SELECT
                     c.id,
                     c.version_id,
@@ -296,7 +296,7 @@ class TemporalRetriever:
                 FROM chunks c
                 WHERE c.version_id = ANY(:version_ids)
                   AND (c.tsv @@ to_tsquery('portuguese', :tsquery) OR c.embedding IS NOT NULL)
-                  {tenant_sql}
+                  AND c.tenant_id = COALESCE(:tenant_id, c.tenant_id)
                 ORDER BY score DESC
                 LIMIT :limit
             """)

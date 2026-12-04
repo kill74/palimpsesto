@@ -1,8 +1,9 @@
 """WP1: tenant scoping in the session layer (data layer, not routes).
 
 - Static guard: raw `text()` SQL touching tenant tables must carry a
-  `tenant_id` clause (or the documented `{tenant_sql}` marker produced by
-  `TemporalRetriever._tenant_filter`).- Behaviour: ORM SELECTs on a scoped session never see other tenants;
+  `tenant_id` clause (the static guard written by hand at each call site:
+  `AND <alias>.tenant_id = COALESCE(:tenant_id, <alias>.tenant_id)`).
+- Behaviour: ORM SELECTs on a scoped session never see other tenants;
   inserts are filled with the session tenant; unscoped sessions (hermetic
   unit tests) keep seeing everything; `_get_valid_versions` is scoped.
 """
@@ -19,14 +20,12 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.pool import StaticPool
 
 from palimpsesto.db.models import Base, Document, DocumentVersion
-from palimpsesto.db.session import raw_tenant_filter
+from palimpsesto.db.session import raw_tenant_params
 from palimpsesto.retrieval.temporal import TemporalRetriever
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SRC = REPO_ROOT / "src"
 TENANT_TABLES = ("documents", "document_versions", "chunks", "contradictions")
-# Raw SQL is scoped either by a literal `tenant_id` clause or by the
-# `{tenant_sql}` fragment built by `TemporalRetriever._tenant_filter`.
 SQL_TEXT_RE = re.compile(r"(?<![\w])text\(\s*f?\"\"\"(.*?)\"\"\"", re.DOTALL)
 
 
@@ -42,7 +41,7 @@ def test_raw_sql_on_tenant_tables_is_tenant_scoped() -> None:
             )
             if not touches_tenant_table:
                 continue
-            if "tenant_id" in sql or "{tenant_sql}" in sql:
+            if "tenant_id" in sql:
                 continue
             offenders.append(f"{path.relative_to(REPO_ROOT)}: {sql.strip()[:80]}...")
 
@@ -150,21 +149,20 @@ class TestOrmSelectScoping:
 
 
 class TestRetrieverRawSqlScoping:
-    async def test_tenant_filter_fragment_binds_param(self, scoped_factory) -> None:
+    async def test_tenant_params_bound_from_session(self, scoped_factory) -> None:
         async with scoped_factory() as session:
             session.info["tenant_id"] = "tenant-a"
 
-            clause, params = raw_tenant_filter(session, "c")
+            params = raw_tenant_params(session)
 
-        assert "c.tenant_id = :tenant_id" in clause
         assert params == {"tenant_id": "tenant-a"}
 
-    async def test_tenant_filter_absent_without_session_tenant(self, scoped_factory) -> None:
+    async def test_tenant_params_null_without_session_tenant(self, scoped_factory) -> None:
+        """Unscoped session -> NULL -> COALESCE keeps the clause a no-op."""
         async with scoped_factory() as session:
-            clause, params = raw_tenant_filter(session, "d")
+            params = raw_tenant_params(session)
 
-        assert clause == ""
-        assert params == {}
+        assert params == {"tenant_id": None}
 
     async def test_get_valid_versions_is_tenant_scoped(self, scoped_factory) -> None:
         ids = await _seed_two_tenants(scoped_factory)

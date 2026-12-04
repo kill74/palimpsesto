@@ -112,10 +112,10 @@ async def find_candidates(
 
 async def _get_vigent_chunks(session: AsyncSession, as_of: date) -> list[CandidateChunk]:
     """Chunks from versions valid at `as_of`, across documents (tenant-scoped)."""
-    from palimpsesto.db.session import raw_tenant_filter
+    from palimpsesto.db.session import raw_tenant_params
 
-    tenant_sql, tenant_params = raw_tenant_filter(session, "d")
-    query = text(f"""
+    tenant_params = raw_tenant_params(session)
+    query = text("""
         SELECT
             c.id, c.version_id, dv.document_id, d.title, dv.version_no,
             c.section, c.page, c.text, c.embedding
@@ -125,7 +125,7 @@ async def _get_vigent_chunks(session: AsyncSession, as_of: date) -> list[Candida
         WHERE dv.valid_from <= :as_of
           AND (dv.valid_to IS NULL OR :as_of < dv.valid_to)
           AND dv.status != 'revogada'
-          {tenant_sql}
+          AND d.tenant_id = COALESCE(:tenant_id, d.tenant_id)
         ORDER BY dv.document_id, dv.version_no, c.position
     """)
     params: dict[str, object] = {"as_of": as_of}

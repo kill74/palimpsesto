@@ -164,18 +164,22 @@ def _principal_tenant(request: Request) -> str:
     return tenant if isinstance(tenant, str) else settings.default_tenant
 
 
-def raw_tenant_filter(session: AsyncSession, alias: str) -> tuple[str, dict[str, Any]]:
-    """Tenant scope for raw `text()` SQL: static clause + bound parameter.
+def raw_tenant_params(session: AsyncSession) -> dict[str, Any]:
+    """Bound tenant parameter for raw `text()` SQL.
 
-    The tenant VALUE is always bound as a query parameter — never
-    interpolated — so this cannot be an injection vector. Returns an empty
-    clause for sessions without a tenant (hermetic unit tests).
+    Raw queries write the static guard clause
+    `AND <alias>.tenant_id = COALESCE(:tenant_id, <alias>.tenant_id)`
+    directly in the SQL text — never interpolated, so there is no injection
+    surface and no string-built SQL for bandit (B608) to flag. The COALESCE
+    form is also the only variant Postgres accepts: an untyped `:tenant_id`
+    used with `IS NULL` fails server-side type inference
+    (AmbiguousParameterError, verified against psql PREPARE). This helper
+    supplies only the bound VALUE: the session's tenant, or NULL for
+    unscoped (hermetic test) sessions, which makes the clause a no-op.
     Guarded by `tests/test_tenant_scoping.py`.
     """
     tenant = session.info.get("tenant_id")
-    if isinstance(tenant, str):
-        return f"AND {alias}.tenant_id = :tenant_id", {"tenant_id": tenant}
-    return "", {}
+    return {"tenant_id": tenant if isinstance(tenant, str) else None}
 
 
 async def get_db(request: Request) -> AsyncGenerator[AsyncSession, None]:
