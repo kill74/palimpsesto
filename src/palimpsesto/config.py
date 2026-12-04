@@ -139,6 +139,14 @@ class Settings(BaseSettings):
     )
     local_files_only: bool = Field(default=False, description="Offline NLI HF cache")
 
+    # WP2.2 rate limiting (in-memory; config-gated; safe backwards-compatible)
+    rate_limit_enabled: bool = Field(default=False, description="Enable in-memory rate limiting")
+    rate_limit_requests: int = Field(default=100, ge=1, description="Max requests per window per client")
+    rate_limit_window_seconds: int = Field(default=60, ge=1, description="Rate limit window (seconds)")
+    rate_limit_auth_requests: int = Field(
+        default=20, ge=1, description="Stricter max per window for unauthenticated requests"
+    )
+
     # Logging
     log_level: str = Field(
         default="INFO",
@@ -178,6 +186,16 @@ class Settings(BaseSettings):
                 raise ValueError("auth_mode=oidc requires: " + ", ".join(missing))
         if any(alg.lower() == "none" for alg in self.oidc_algorithms):
             raise ValueError("PALIMPSESTO_OIDC_ALGORITHMS must never include 'none'")
+        return self
+
+    @model_validator(mode="after")
+    def _validate_cors_config(self) -> Settings:
+        """CORS allowlist: production forbids `*` origins (WP2.1)."""
+        if self.environment.lower() == "production" and "*" in self.cors_origins:
+            raise ValueError(
+                "PALIMPSESTO_CORS_ORIGINS must not contain '*' in production; "
+                "list explicit allowed origins"
+            )
         return self
 
     @property
