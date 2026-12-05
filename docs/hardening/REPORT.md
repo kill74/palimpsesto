@@ -256,3 +256,10 @@ Nada pushed; output real desta data; gate WP2 verde.
 - **Resultado real:** 256 gerados → **150 escritos** (88 `value_at`, 45 `changed_between`, 9 `no_evidence`, 8 `first_version_with`); 14 documentos reais; todos os spans answerable reconstruem o gold; nenhum `questions.yaml` criado.
 - **Comandos:** `python3 -m scripts.data.build_questions --root . --target 150 --seed 42`; `pytest tests/test_constructed_questions.py` → 2 passed; `ruff check scripts/data` clean. Nada pushed.
 - **PARAGEM (não feita por mim, honestamente):** revisão humana de naturalidade/correção PT-PT das perguntas e dos `no_evidence`, depois renomear para `questions.yaml` só após verificação. Até lá, **não conta** para B8 (é `constructed`, não `human_verified`).
+
+## 16. DA4 — validação externa (proxy) com recusa de dados sem licença (nada pushed)
+
+- `scripts/data/eval_external_nli.py`: banner **«EXTERNAL VALIDATION — NOT B8 — domain/label mismatch»**; mapeamento ASSIN explícito e **perda reconhecida** (`none→neutral`, `entailment→entailment`, `paraphrase→entailment`): **não mede contradição**. Bootstrap 95% CI, matriz de confusão, taxa de abstain, limiar treinado **só em DEV** (`validation`), `threshold_source=external_proxy`, `calibrated=proxy`, **nunca** `calibrated=true`. Persistência em `eval_runs` com dataset hash, split, mapping e git SHA.
+- **Decisão legal:** ASSIN/ASSIN2 (`license: unknown`) recusados por `check_licence` — nenhum dado real de validação externa inventado. PORTULAN também não verificado (Q15).
+- **Comando real:** `make eval-external-nli` (stand-in **SINTÉTICO** `tests/fixtures/eval_synthetic.jsonl`, `--synthetic`) → banner impresso, n_test=3, n_dev=1, git_sha real, persistido em `eval_runs` (consulta psql confirmou linha). `pytest tests/test_external_nli.py` → 5 passed; `ruff check` clean. Nada pushed.
+- **PARAGEM:** sem dataset humano rotulado com **licença verificada**, a secção de validação externa de `docs/eval/RESULTS.md` fica vazia com o motivo. O stand-in sintético **não é** validação externa.

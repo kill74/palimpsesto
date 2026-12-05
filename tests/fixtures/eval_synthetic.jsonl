@@ -1,0 +1,4 @@
+{"split": "validation", "premise": "O prazo é 30 dias.", "hypothesis": "O prazo é 30 dias.", "gold_label": "entailment"}
+{"split": "test", "premise": "O prazo é 30 dias.", "hypothesis": "O prazo é 60 dias.", "gold_label": "none"}
+{"split": "test", "premise": "A associação tem 12 membros.", "hypothesis": "A associação tem doze membros.", "gold_label": "paraphrase"}
+{"split": "test", "premise": "A reunião é em janeiro.", "hypothesis": "A reunião é em março.", "gold_label": "none"}
