@@ -248,3 +248,11 @@ Nada pushed; output real desta data; gate WP2 verde.
 - Todos os itens: `label_source: auto_proposed`, `verified: false`, `annotator: null`, `evidence` com revisões antigas/novas, edit summary e permalink. **Nunca** escrito em `contradiction_gold.yaml`.
 - **Comandos:** `python3 -m scripts.data.build_candidates --root . --target 160 --seed 42`; `pytest tests/test_miner.py` → 13 passed; verificação YAML: 160/160 com proveniência e 0 `human_verified`. `ruff check scripts/data` clean. Nada pushed.
 - Risco residual: regime de mudança real tem poucos `date_change`/`modality_change`; controlos `unrelated` são pares entre documentos (não provam contradição). Humano precisa rever no DA5.
+
+## 15. DA3 — benchmark construído (gold lido mecanicamente) e PARAGEM humana (nada pushed)
+
+- **Li §12 primeiro:** `benchmark/annotation_guidelines.md` exige perguntas **escritas/verificadas por humano**, 2.º anotador e concordância. Por isso o pipeline **para no draft**: `data/benchmark/questions.draft.yaml`, **nunca** `questions.yaml`.
+- `scripts/data/build_questions.py`: templates PT-PT `value_at` / `changed_between` / `first_version_with` / `no_evidence`; gold lido **mecanicamente** de versões reais, com `answer_span` (revision_id + offsets) verificado por reconstrução do texto normalizado; `label_source: constructed`, `answerable`, `paraphrased: false`, `synthetic: false`. Seed 42.
+- **Resultado real:** 256 gerados → **150 escritos** (88 `value_at`, 45 `changed_between`, 9 `no_evidence`, 8 `first_version_with`); 14 documentos reais; todos os spans answerable reconstruem o gold; nenhum `questions.yaml` criado.
+- **Comandos:** `python3 -m scripts.data.build_questions --root . --target 150 --seed 42`; `pytest tests/test_constructed_questions.py` → 2 passed; `ruff check scripts/data` clean. Nada pushed.
+- **PARAGEM (não feita por mim, honestamente):** revisão humana de naturalidade/correção PT-PT das perguntas e dos `no_evidence`, depois renomear para `questions.yaml` só após verificação. Até lá, **não conta** para B8 (é `constructed`, não `human_verified`).
