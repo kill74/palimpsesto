@@ -87,6 +87,12 @@ class Settings(BaseSettings):
         description="Data directory for storing files",
     )
 
+    # Data acquisition (DA0): identifying contact placeholder for fetchers.
+    contact: str = Field(
+        default="palimpsesto@example.invalid",
+        description="Identifying contact used in the data-fetch User-Agent (placeholder; set a real address before fetching)",
+    )
+
     cors_origins: list[str] = Field(
         default=["*"],
         description="CORS allowed origins; restrict in production",
@@ -141,8 +147,12 @@ class Settings(BaseSettings):
 
     # WP2.2 rate limiting (in-memory; config-gated; safe backwards-compatible)
     rate_limit_enabled: bool = Field(default=False, description="Enable in-memory rate limiting")
-    rate_limit_requests: int = Field(default=100, ge=1, description="Max requests per window per client")
-    rate_limit_window_seconds: int = Field(default=60, ge=1, description="Rate limit window (seconds)")
+    rate_limit_requests: int = Field(
+        default=100, ge=1, description="Max requests per window per client"
+    )
+    rate_limit_window_seconds: int = Field(
+        default=60, ge=1, description="Rate limit window (seconds)"
+    )
     rate_limit_auth_requests: int = Field(
         default=20, ge=1, description="Stricter max per window for unauthenticated requests"
     )

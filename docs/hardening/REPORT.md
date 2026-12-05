@@ -222,3 +222,12 @@ Nada pushed; output real desta data; gate WP2 verde.
 ### Honest corrections & limits
 - **`PATCH /contradictions/{id}` (editor)+`DELETE`(admin), não `POST /contradictions/{id}/review`.** (docs reais; finding.) 
 - contradiction invalid transition **409**. `version_status=revogada` **não produzido**. `known_at`/N↔M **not implemented**. `nli_score` **não-calibrado**. `nli_status=unavailable`. **`_close_previous_*` `noqa`/`try-except` pré-existentes; `#type:ignore`×3 pré-existentes.** `check-return-types=false`. `docs/index.html` excluído. **NOT production ready;** `make test-cov`/`pip-audit`... ver LIMITATIONS. 
+
+## 12. DA0 — pre-flight legal/técnico e infraestrutura de proveniência (branch atual, nada pushed)
+
+**Pre-flight real (2026-12-05, `curl` com UA identificador):** rede disponível para `pt.wikipedia.org`, `dumps.wikimedia.org`, `eur-lex.europa.eu`, `huggingface.co`; `www.dr.dre.pt` não resolve, DRE correto é `diariodarepublica.pt`.
+- `docs/data/SOURCES.md`: decisões **USAR** EUR-Lex (reutilização por Decisão 2011/833/EU; consolidados CC BY 4.0; robots `Crawl-delay: 10`) e Wikipédia PT (**só dumps** — robots desautoriza `/w/api.php` e `/api/`; CC BY-SA, não redistribuir); **NÃO USAR** DRE (robots = SPA sem termos), ASSIN/ASSIN2 (`license: unknown`, rótulos não mapeiam para contradição; ASSIN2 só pt-BR), PORTULAN sem verificação. Pendências em `docs/QUESTIONS.md` Q13–Q16.
+- **Spec ausente:** o brief cita `PALIMPSESTO_LIMITATIONS_CLOSURE.md` e «§12» como ficheiros do repo; **não existem**. Regra real lida em `benchmark/annotation_guidelines.md` (10–20 docs, 100–200 perguntas, escritas por humano, 2.º anotador) → DA3 vai **parar** após construir o pipeline, sem substituir perguntas humanas (Q16).
+- Implementado: `scripts/data/{client,manifest,pii,selection}.py` (UA identificador, 1 req/s, `Retry-After`, backoff com jitter, cache ETag/If-Modified-Since; validador de manifesto com 9 campos obrigatórios; PII com NIF-checksum/IBAN; seleção determinística por seed); `PALIMPSESTO_CONTACT` em `config.py` + docs geradas. `docs/data/SOURCES.md`.
+- **Comandos e resultado real:** `python3 -m pytest tests/test_data_fetch.py -q` → **21 passed**; `ruff check src/ tests/ scripts/ benchmark/` → clean; `mypy --strict src/` → 42 ficheiros, 0 erros. Nada pushed.
+- Risco residual: decisões legais dependem de confirmação humana (Q13–Q16); nenhum texto real ainda obtido nesta WP.

@@ -5,8 +5,9 @@
 
 | variável | tipo | default | descrição |
 |---|---|---|---|
-| `PALIMPSESTO_API_KEY` | `str | None` | `None` | API key for api_key mode |
+| `PALIMPSESTO_API_KEY` | `Union` | `None` | API key for api_key mode |
 | `PALIMPSESTO_AUTH_MODE` | `Literal` | `'none'` | Authentication mode: none \| api_key \| oidc |
+| `PALIMPSESTO_CONTACT` | `str` | `'palimpsesto@example.invalid'` | Identifying contact used in the data-fetch User-Agent (placeholder; set a real address before fetching) |
 | `PALIMPSESTO_CONTRADICTION_THRESHOLD` | `float` | `0.7` | NLI score threshold for contradiction detection |
 | `PALIMPSESTO_CORS_ORIGINS` | `list` | `['*']` | CORS allowed origins; restrict in production |
 | `PALIMPSESTO_DATA_DIR` | `Path` | `PosixPath('data')` | Data directory for storing files |
@@ -25,10 +26,10 @@
 | `PALIMPSESTO_NLI_BACKEND` | `str` | `'transformers'` | NLI backend: transformers \| ollama \| fake |
 | `PALIMPSESTO_NLI_MODEL` | `str` | `'MoritzLaurer/mDeBERTa-v3-base-mnli-xnli'` | NLI model name for contradiction detection |
 | `PALIMPSESTO_OIDC_ALGORITHMS` | `list` | (fábrica) | JWT algorithm allow-list; `none` is never accepted |
-| `PALIMPSESTO_OIDC_AUDIENCE` | `str | None` | `None` | OIDC expected `aud` claim |
-| `PALIMPSESTO_OIDC_ISSUER` | `str | None` | `None` | OIDC expected `iss` claim |
+| `PALIMPSESTO_OIDC_AUDIENCE` | `Union` | `None` | OIDC expected `aud` claim |
+| `PALIMPSESTO_OIDC_ISSUER` | `Union` | `None` | OIDC expected `iss` claim |
 | `PALIMPSESTO_OIDC_JWKS_CACHE_TTL` | `int` | `600` | Seconds to cache the JWKS before refetching |
-| `PALIMPSESTO_OIDC_JWKS_URL` | `str | None` | `None` | JWKS endpoint URL |
+| `PALIMPSESTO_OIDC_JWKS_URL` | `Union` | `None` | JWKS endpoint URL |
 | `PALIMPSESTO_OIDC_ROLES_CLAIM` | `str` | `'roles'` | Token claim carrying the role list |
 | `PALIMPSESTO_OIDC_SCOPES_CLAIM` | `str` | `'scopes'` | Token claim carrying OAuth scopes |
 | `PALIMPSESTO_OIDC_TENANT_CLAIM` | `str` | `'tenant_id'` | Token claim carrying the tenant id |

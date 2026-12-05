@@ -52,8 +52,8 @@ coverage.xml
 # Docker
 docker-compose.override.yml
 
-# Data
-data/
+# Data: only the repo-root fetched corpus (docs/data and scripts/data are source).
+/data/
 *.log
 
 # OS
