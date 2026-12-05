@@ -285,3 +285,10 @@ Nada pushed; output real desta data; gate WP2 verde.
   - `make docs-check` (3.12.16): ruff/mypy/interrogate (0 violações)/pydoclint/`mkdocs --strict`/drift ✅ após regenerar `docs/reference/configuration.md` com a mesma versão pinned.
 - **Correção de ambiente (não código):** BD local fora do estado CI (dono do schema + `app` em `rls_bypass`) causou 6 falhas de RLS; reprovisionado como CI → verde. Nenhum check foi enfraquecido.
 - **Nada pushed.** Veredito final: **HUMAN-BLOCKED, 0/40 human_verified**.
+
+## 19. Fecho DA0–DA6 (gate final real, nada pushed)
+
+- **Gate final:** `ruff check src/ tests/ benchmark/ scripts/` ✅ · `mypy --strict src/` ✅ 42 ficheiros · `pytest -m 'not integration'` **509 passed, 12 deselected** ✅ · `pytest -m integration` (app role, RLS real) **11 passed, 1 skipped** ✅ · `bandit -r src/ -ll -q` ✅ · `pip-audit --skip-editable` ✅ 0 vulns · `make docs-check` (py3.12.16) ✅.
+- **Reprodutibilidade:** `make data-fetch` → `{"verified": 90, "drift": 0, "missing": 0, "status": "no-op"}`; teste de drift/missing incluído. Ingestão reexecutada após reset da BD → 90/90 hashes verificados, **14 docs / 84 versões / 263 chunks** no tenant `benchmark` (contagens corrigidas para SQL com tenant explícito; RLS GUC é transacional).
+- **Estado final dos dados:** corpus 14 docs/90 versões (Wikipédia PT, CC BY-SA, 1 excluído por PII); 160 candidatos `auto_proposed`; 150 perguntas `constructed`; 0 `human_verified`; 0 datasets externos licenciados (stand-in sintético 1 run em `eval_runs`).
+- **Veredito: B8 / Fase 4 — HUMAN-BLOCKED, 0/40.** Próximos passos humanos: rever candidatos com `make annotate-contradictions ANNOTATOR=<id>` até ≥40; 2.º humano para κ; spot-check das 150 perguntas; confirmar licenças em `QUESTIONS.md` Q13–Q17. Nada pushed; PR só após aprovação.

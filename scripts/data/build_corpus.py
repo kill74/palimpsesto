@@ -16,6 +16,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import yaml
+
 from scripts.data.client import PoliteClient
 from scripts.data.fetchers.wikipedia_dump import (
     WikipediaDumpFetcher,
@@ -214,8 +216,6 @@ def build(
     manifest = {"version": 1, "seed": seed, "entries": entries}
     validate_manifest(manifest)
     manifest_path = data_dir / "manifest.yaml"
-    import yaml
-
     manifest_path.write_text(
         yaml.safe_dump(manifest, allow_unicode=True, sort_keys=False), encoding="utf-8"
     )
@@ -238,6 +238,25 @@ def build(
     }
 
 
+def verify(root: Path) -> dict[str, Any]:
+    """Verify stored content against the manifest; report drift, never accept it."""
+    manifest = yaml.safe_load((root / "data/manifest.yaml").read_text(encoding="utf-8"))
+    ok = drift = missing = 0
+    for entry in manifest["entries"]:
+        path = root / entry["local_path"]
+        if not path.exists():
+            missing += 1
+        elif sha256(path) != entry["sha256"]:
+            drift += 1
+        else:
+            ok += 1
+    if drift or missing:
+        raise RuntimeError(
+            f"corpus drift: {drift} changed, {missing} missing; upstream change must be reviewed"
+        )
+    return {"verified": ok, "drift": drift, "missing": missing, "status": "no-op"}
+
+
 def main() -> None:
     """CLI entry point (prints a JSON summary; no invented metrics)."""
     import argparse
@@ -247,13 +266,18 @@ def main() -> None:
     parser.add_argument("--docs", type=int, default=N_DOCS)
     parser.add_argument("--seed", type=int, default=SEED)
     parser.add_argument("--skip-download", action="store_true")
+    parser.add_argument("--verify", action="store_true", help="Check hashes only; no re-fetch")
     args = parser.parse_args()
-    summary = build(
-        Path(args.root).resolve(),
-        n_docs=args.docs,
-        seed=args.seed,
-        skip_download=args.skip_download,
-    )
+    root = Path(args.root).resolve()
+    if args.verify:
+        summary: dict[str, Any] = verify(root)
+    else:
+        summary = build(
+            root,
+            n_docs=args.docs,
+            seed=args.seed,
+            skip_download=args.skip_download,
+        )
     print(json.dumps(summary, ensure_ascii=False, indent=2))
 
 

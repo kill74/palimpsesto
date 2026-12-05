@@ -9,6 +9,7 @@ from pathlib import Path
 import httpx
 import pytest
 import respx
+from scripts.data.build_corpus import verify
 from scripts.data.client import PoliteClient, PoliteClientError
 from scripts.data.manifest import (
     REQUIRED_FIELDS,
@@ -106,6 +107,36 @@ def test_seeded_selection_is_deterministic() -> None:
     assert len(a) == 10
     assert len({d["id"] for d in a}) == 10
     assert select_documents(candidates, n=10, seed=43) != a
+
+
+def test_verify_detects_drift_and_is_idempotent(tmp_path: Path) -> None:
+    """Hash match => no-op; changed/missing content => explicit error."""
+    import hashlib
+
+    import yaml
+
+    root = tmp_path
+    target = root / "data/normalized/doc.md"
+    target.parent.mkdir(parents=True)
+    target.write_text("conteúdo", encoding="utf-8")
+    (root / "data/manifest.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "version": 1,
+                "entries": [
+                    {
+                        "local_path": "data/normalized/doc.md",
+                        "sha256": hashlib.sha256("conteúdo".encode()).hexdigest(),
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert verify(root)["status"] == "no-op"
+    target.write_text("conteúdo alterado", encoding="utf-8")
+    with pytest.raises(RuntimeError, match="drift"):
+        verify(root)
 
 
 # ---------- polite HTTP client ----------

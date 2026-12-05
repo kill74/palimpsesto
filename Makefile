@@ -160,6 +160,10 @@ eval-nli: ## Benchmark NLI backends (transformers vs Ollama)
 	PALIMPSESTO_LLM_MODEL=qwen2.5:0.5b python benchmark/eval_nli_backends.py
 	@echo "$(GREEN)Diff evaluation complete$(NC)"
 
+data-fetch: ## Verify corpus from manifest (idempotent; hash drift => error)
+	@echo "$(YELLOW)Verifying corpus hashes (no re-fetch; no content committed)...$(NC)"
+	python -m scripts.data.build_corpus --root . --verify
+
 eval-external-nli: ## External NLI proxy (EXTERNAL VALIDATION — NOT B8); synthetic stand-in in CI
 	@echo "$(YELLOW)EXTERNAL VALIDATION — NOT B8 — domain/label mismatch$(NC)"
 	python -m scripts.data.eval_external_nli --dataset tests/fixtures/eval_synthetic.jsonl --dataset-id synthetic_nli --synthetic --persist

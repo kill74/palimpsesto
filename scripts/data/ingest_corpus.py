@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +29,8 @@ async def ingest(root: Path, tenant: str = "benchmark", limit: int | None = None
     import os
 
     os.environ["PALIMPSESTO_ENVIRONMENT"] = "development"
+    from sqlalchemy import text
+
     from palimpsesto.db.session import db
     from palimpsesto.ingest.pipeline import IngestionPipeline
 
@@ -43,30 +46,53 @@ async def ingest(root: Path, tenant: str = "benchmark", limit: int | None = None
         pipeline = IngestionPipeline(session)
         for entry in entries:
             path = root / entry["local_path"]
-            key = (entry["doc_id"], entry["revision_id"])
+            key = (str(entry["doc_id"]), str(entry["revision_id"]))
             if key in seen:
                 continue
             seen.add(key)
             version = await pipeline.ingest_document(
                 path,
                 entry["title"],
-                date_from(entry["valid_from"]),
+                date.fromisoformat(str(entry["valid_from"])[:10]),
                 source_uri=entry["url"],
             )
             if version.content_hash != entry["sha256"]:
                 raise RuntimeError(f"content hash drift for {entry['url']}")
             hash_verified += 1
             ingested += 1
-        await session.commit()
 
-        from sqlalchemy import func, select
-
-        from palimpsesto.db.models import Chunk, Document, DocumentVersion
-
-        n_docs = await session.scalar(select(func.count()).select_from(Document))
-        n_versions = await session.scalar(select(func.count()).select_from(DocumentVersion))
-        n_chunks = await session.scalar(select(func.count()).select_from(Chunk))
-        titles = (await session.scalars(select(Document.title).order_by(Document.title))).all()
+    # The first session commits on exit; counts are read in a fresh scoped
+    # session so the transaction-local RLS GUC is active for the queries.
+    # Raw SQL must bind the tenant explicitly (db/session.py rule).
+    async with db.session(tenant_id=tenant) as session:
+        n_docs = (
+            await session.execute(
+                text("SELECT count(*) FROM documents WHERE tenant_id = :t"), {"t": tenant}
+            )
+        ).scalar_one()
+        n_versions = (
+            await session.execute(
+                text("SELECT count(*) FROM document_versions WHERE tenant_id = :t"), {"t": tenant}
+            )
+        ).scalar_one()
+        n_chunks = (
+            await session.execute(
+                text(
+                    "SELECT count(*) FROM chunks c JOIN document_versions v ON v.id = c.version_id "
+                    "WHERE v.tenant_id = :t"
+                ),
+                {"t": tenant},
+            )
+        ).scalar_one()
+        titles = [
+            row[0]
+            for row in (
+                await session.execute(
+                    text("SELECT title FROM documents WHERE tenant_id = :t ORDER BY title"),
+                    {"t": tenant},
+                )
+            ).all()
+        ]
     await db.close()
     return {
         "tenant": tenant,
@@ -80,13 +106,6 @@ async def ingest(root: Path, tenant: str = "benchmark", limit: int | None = None
     }
 
 
-def date_from(value: str) -> Any:
-    """Parse an ISO date from the manifest."""
-    from datetime import date
-
-    return date.fromisoformat(value[:10])
-
-
 def main() -> None:
     """CLI entry point."""
     import argparse
@@ -96,13 +115,8 @@ def main() -> None:
     parser.add_argument("--tenant", default="benchmark")
     parser.add_argument("--limit", type=int, default=None)
     args = parser.parse_args()
-    print(
-        json.dumps(
-            asyncio.run(ingest(Path(args.root).resolve(), args.tenant, args.limit)),
-            ensure_ascii=False,
-            indent=2,
-        )
-    )
+    result = asyncio.run(ingest(Path(args.root).resolve(), args.tenant, args.limit))
+    print(json.dumps(result, ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":
