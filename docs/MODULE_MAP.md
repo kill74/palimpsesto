@@ -60,7 +60,7 @@
 | `tests/test_config.py` | Tests for configuration. | 22 | 19/26 | — |
 | `tests/test_constructed_questions.py` | Tests for the constructed QA pipeline (DA3). Synthetic fixtures only. | 2 | 3/3 | — |
 | `tests/test_cors.py` | WP2.1 CORS allowlist: production forbids `*` origins; default retrocompatível. | 4 | 1/5 | — |
-| `tests/test_data_fetch.py` | Tests for the data-acquisition layer (DA0/DA1). No live network in CI. | 13 | 14/16 | — |
+| `tests/test_data_fetch.py` | Tests for the data-acquisition layer (DA0/DA1). No live network in CI. | 14 | 15/17 | — |
 | `tests/test_diff_integration.py` | Fase 2 integration test (marked; skipped if no DB/Ollama). | 2 | 3/3 | — |
 | `tests/test_e2e_api_integration.py` | End-to-end integration: ingest férias v1->v3, GET /diff via API (real DB + Ollama). | 1 | 1/4 | — |
 | `tests/test_eval_contradictions.py` | Tests for eval_contradictions (tooling, synthetic; no real gold; B8 still blocked). | 7 | 1/8 | — |
@@ -95,7 +95,7 @@
 | `scripts/data/__init__.py` | Data acquisition layer for Palimpsesto (DA0–DA4). | 0 | 1/1 | — |
 | `scripts/data/annotate.py` | Human annotation CLI for contradiction candidates (DA5). | 13 | 14/15 | — |
 | `scripts/data/build_candidates.py` | Build DA2 contradiction candidates from the real corpus (independent miner). | 2 | 3/3 | — |
-| `scripts/data/build_corpus.py` | Fetch, select, PII-scan and normalize a real PT-PT corpus (DA1). | 3 | 5/6 | — |
+| `scripts/data/build_corpus.py` | Fetch, select, PII-scan and normalize a real PT-PT corpus (DA1). | 4 | 6/7 | — |
 | `scripts/data/build_questions.py` | Constructed temporal QA from real stored versions (DA3). | 3 | 5/6 | — |
 | `scripts/data/client.py` | Polite, resumable HTTP client for data fetchers (DA1). | 3 | 7/10 | — |
 | `scripts/data/eval_external_nli.py` | External NLI proxy evaluation (DA4) — EXTERNAL VALIDATION, NOT B8. | 9 | 12/13 | — |
@@ -103,7 +103,7 @@
 | `scripts/data/fetchers/base.py` | Common fetcher interface for versioned PT-PT sources (DA1). | 5 | 6/6 | — |
 | `scripts/data/fetchers/eurlex.py` | EUR-Lex fetcher (DA1) — currently blocked by an AWS WAF challenge. | 6 | 8/8 | — |
 | `scripts/data/fetchers/wikipedia_dump.py` | Wikipedia PT dump fetcher (DA1). | 5 | 9/11 | — |
-| `scripts/data/ingest_corpus.py` | Ingest the fetched corpus through Palimpsesto's normal pipeline (DA1.4). | 3 | 4/4 | — |
+| `scripts/data/ingest_corpus.py` | Ingest the fetched corpus through Palimpsesto's normal pipeline (DA1.4). | 2 | 3/3 | — |
 | `scripts/data/manifest.py` | Manifest schema + validator (DA0). | 3 | 4/4 | — |
 | `scripts/data/miner.py` | Independent contradiction/change miner (DA2). | 8 | 10/10 | — |
 | `scripts/data/pii.py` | PII scanner for fetched PT-PT text (DA1). | 2 | 4/4 | — |
