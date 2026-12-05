@@ -271,3 +271,17 @@ Nada pushed; output real desta data; gate WP2 verde.
 - `progress()` imprime contagem real vs gate ≥40, equilíbrio de classes e **estimativa** rotulada como tal (~30 s/item).
 - **Verificação real:** `pytest tests/test_annotate.py` → 9 passed; export com 0 revisões → recusa explícita (sem ficheiro vazio); `benchmark/eval_contradictions.py benchmark/data/contradiction_gold.yaml` (0 pares) → `blocked: true`, "NOT inventing data". `ruff check` clean. Nada pushed.
 - **Estado real: 0/40 human_verified.** Nenhum rótulo humano foi criado por mim.
+
+## 18. DA6 — datasheet, resultados, limitações, CI e gate completo
+
+- `docs/data/DATASHEET.md` (PT-PT): fontes, licenças, seleção/estratos/seeds, PII, vieses, uso e **o que não suporta afirmar**; `docs/eval/RESULTS.md` com secções separadas B8 (`0/40`), `constructed` (150), `external` (0 datasets licenciados + stand-in sintético), todas com proveniência; `docs/limitations.yaml` **novo** (L8/L9 `human_blocked`, nunca `eliminated`); `docs/LIMITATIONS.md` atualizado; `.github/workflows/ci.yml` inclui `scripts/` no ruff e job `data-gates` (testes sem rede; nenhum `|| true`).
+- **Gate real (Python 3.15.2 local; docs Python 3.12.16 via mise):**
+  - `ruff check src/ tests/ benchmark/ scripts/` ✅
+  - `mypy --strict src/` ✅ 42 ficheiros, 0 erros
+  - `make test`: **508 passed**, 12 deselected ✅
+  - Integração (após recriar schema como `migrator` e revogar `rls_bypass` de `app` — estado do ambiente, **não** alteração de código): **11 passed, 1 skipped** ✅
+  - `bandit -r src/ -ll -q` ✅ 0 achados; `pip-audit --skip-editable` ✅ 0 vulnerabilidades
+  - `pytest` data-layer (56 testes) ✅; `make eval-external-nli` ✅ banner + persistência
+  - `make docs-check` (3.12.16): ruff/mypy/interrogate (0 violações)/pydoclint/`mkdocs --strict`/drift ✅ após regenerar `docs/reference/configuration.md` com a mesma versão pinned.
+- **Correção de ambiente (não código):** BD local fora do estado CI (dono do schema + `app` em `rls_bypass`) causou 6 falhas de RLS; reprovisionado como CI → verde. Nenhum check foi enfraquecido.
+- **Nada pushed.** Veredito final: **HUMAN-BLOCKED, 0/40 human_verified**.
