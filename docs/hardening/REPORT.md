@@ -240,3 +240,11 @@ Nada pushed; output real desta data; gate WP2 verde.
 - **Ingestão real pelo pipeline normal** (`IngestionPipeline`, tenant `benchmark`, `PALIMPSESTO_ENVIRONMENT=development`, Alembic `004_rls`): **90/90 versões ingeridas, 90/90 hashes verificados, 16 documentos, 86 versões distintas, 270 chunks** (alguns hashes duplicados colapsados pelo pipeline). Comando: `PALIMPSESTO_ENVIRONMENT=development python3 -m scripts.data.ingest_corpus --root . --tenant benchmark`.
 - **Testes:** `pytest tests/test_wikipedia_fetch.py tests/test_data_fetch.py` → 27 passed (após correção); `ruff check scripts/data` clean. Nada pushed.
 - Risco residual: filtro de variante PT-PT é heurístico (alguns artigos sobre temas estrangeiros, mas escritos em pt.wikipedia); EUR-Lex/DRE/ASSIN bloqueados por decisão legal (Q13–Q17). Nenhum texto real commitado (`data/` gitignored).
+
+## 14. DA2 — miner independente e candidatos estratificados (nada pushed)
+
+- Miner `scripts/data/miner.py` usa **`difflib` e regras transparentes**; **não importa** `palimpsesto.temporal.align`, `llm.nli` nem `contradictions` (teste AST de leakage). Tipos: numeric/date/negation/modality/entity/addition/deletion/rewording/cosmetic/unrelated (controlos negativos entre secções/doc不同).
+- Corpo real: 90 versões → pares adjacentes + não-adjacentes → **pool 533** → amostra estratificada com seed 42: **160 candidatos** (`data/candidates/contradictions.draft.yaml`); estratos: numeric 36, entity 23, cosmetic 17, rewording 32, unrelated 20, addition 18, deletion 9, negation 4, date 1. ~64 itens de mudança semântica (perto do alvo 60–80); nenhum rótulo inventado como verificado.
+- Todos os itens: `label_source: auto_proposed`, `verified: false`, `annotator: null`, `evidence` com revisões antigas/novas, edit summary e permalink. **Nunca** escrito em `contradiction_gold.yaml`.
+- **Comandos:** `python3 -m scripts.data.build_candidates --root . --target 160 --seed 42`; `pytest tests/test_miner.py` → 13 passed; verificação YAML: 160/160 com proveniência e 0 `human_verified`. `ruff check scripts/data` clean. Nada pushed.
+- Risco residual: regime de mudança real tem poucos `date_change`/`modality_change`; controlos `unrelated` são pares entre documentos (não provam contradição). Humano precisa rever no DA5.
