@@ -52,8 +52,9 @@ coverage.xml
 # Docker
 docker-compose.override.yml
 
-# Data: only the repo-root fetched corpus (docs/data and scripts/data are source).
+# Data: only fetched corpora and generated benchmark drafts, not source dirs.
 /data/
+/benchmark/data/
 *.log
 
 # OS

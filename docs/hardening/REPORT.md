@@ -263,3 +263,11 @@ Nada pushed; output real desta data; gate WP2 verde.
 - **Decisão legal:** ASSIN/ASSIN2 (`license: unknown`) recusados por `check_licence` — nenhum dado real de validação externa inventado. PORTULAN também não verificado (Q15).
 - **Comando real:** `make eval-external-nli` (stand-in **SINTÉTICO** `tests/fixtures/eval_synthetic.jsonl`, `--synthetic`) → banner impresso, n_test=3, n_dev=1, git_sha real, persistido em `eval_runs` (consulta psql confirmou linha). `pytest tests/test_external_nli.py` → 5 passed; `ruff check` clean. Nada pushed.
 - **PARAGEM:** sem dataset humano rotulado com **licença verificada**, a secção de validação externa de `docs/eval/RESULTS.md` fica vazia com o motivo. O stand-in sintético **não é** validação externa.
+
+## 17. DA5 — CLI de anotação humana (nada pushed; nenhuma revisão humana feita por mim)
+
+- `scripts/data/annotate.py` + `make annotate-contradictions` (exige `ANNOTATOR=<id humano>`): state JSON resumable/autosave, ordem embaralhada com seed, **blind mode** (`--blind` esconde o rótulo proposto), undo, `c/e/n/s/q`.
+- **Gates honestos:** `apply_review` rejeita `llm:*`/id vazio; `write_gold` escreve **só** itens revistos por humano com `label_source: human_verified`, `annotator`, `date`; recusa path de draft e recusa escrever ficheiro vazio. κ (`kappa_humans`) calculado apenas sobre sobreposição de **dois perfis humanos**; sem segundo humano devolve `None` → relatório diz «agreeement not measurable».
+- `progress()` imprime contagem real vs gate ≥40, equilíbrio de classes e **estimativa** rotulada como tal (~30 s/item).
+- **Verificação real:** `pytest tests/test_annotate.py` → 9 passed; export com 0 revisões → recusa explícita (sem ficheiro vazio); `benchmark/eval_contradictions.py benchmark/data/contradiction_gold.yaml` (0 pares) → `blocked: true`, "NOT inventing data". `ruff check` clean. Nada pushed.
+- **Estado real: 0/40 human_verified.** Nenhum rótulo humano foi criado por mim.

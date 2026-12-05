@@ -179,6 +179,12 @@ benchmark-draft: ## Scaffold Fase4 question draft (NOT gold; NOT invented)
 	@echo "$(YELLOW)Scaffolding benchmark draft...$(NC)"
 	python benchmark/make_benchmark_draft.py benchmark/data/questions.draft.yaml examples
 
+annotate-contradictions: ## Human review of DA2 candidates (export with ARGS=--export)
+	@echo "$(YELLOW)Human annotation — only actual reviews count toward B8$(NC)"
+	@test -n "$(ANNOTATOR)" || (echo "Set ANNOTATOR=<your-human-id> (never llm:*)." >&2; exit 1)
+	python -m scripts.data.annotate --root . --profile $(or $(PROFILE),reviewer1) --annotator "$(ANNOTATOR)" $(ARGS)
+
+
 # ---------------------------------------------------------------------------
 # Documentation (see docs/ + brief; documentation-only tooling)
 # ---------------------------------------------------------------------------
