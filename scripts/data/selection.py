@@ -21,7 +21,14 @@ def select_documents(candidates: list[dict[str, Any]], n: int, seed: int) -> lis
     Returns:
         A new list of selected candidate dictionaries.
     """
-    ordered = sorted(candidates, key=lambda d: (-int(d.get("amendments", 0)), str(d["id"])))
+    ordered = sorted(
+        candidates,
+        key=lambda d: (
+            -int(d.get("priority", 0)),
+            -int(d.get("amendments", 0)),
+            str(d.get("id", d.get("doc_id", ""))),
+        ),
+    )
     rng = random.Random(seed)
     rng.shuffle(ordered)
     selected = ordered[: max(0, n)]

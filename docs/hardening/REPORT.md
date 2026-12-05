@@ -231,3 +231,12 @@ Nada pushed; output real desta data; gate WP2 verde.
 - Implementado: `scripts/data/{client,manifest,pii,selection}.py` (UA identificador, 1 req/s, `Retry-After`, backoff com jitter, cache ETag/If-Modified-Since; validador de manifesto com 9 campos obrigatórios; PII com NIF-checksum/IBAN; seleção determinística por seed); `PALIMPSESTO_CONTACT` em `config.py` + docs geradas. `docs/data/SOURCES.md`.
 - **Comandos e resultado real:** `python3 -m pytest tests/test_data_fetch.py -q` → **21 passed**; `ruff check src/ tests/ scripts/ benchmark/` → clean; `mypy --strict src/` → 42 ficheiros, 0 erros. Nada pushed.
 - Risco residual: decisões legais dependem de confirmação humana (Q13–Q16); nenhum texto real ainda obtido nesta WP.
+
+## 13. DA1 — fetchers, corpus real e ingestão pelo pipeline normal (nada pushed)
+
+- **Janela real (2026-12-05):** EUR-Lex passou a servir **AWS WAF challenge** (202 + `challenge.js`) → `EurlexFetcher` **recusa** contornar (`SourceBlockedError`); registado em `SOURCES.md`/Q17. DRE é SPA sem termos verificáveis → não usado. Fonte real adotada: **dumps Wikipédia PT** (robots permite dumps; `/api/` e `/w/` desautorizados).
+- Descarreguei **32,5 MiB** (`ptwiki-latest-pages-meta-history4.xml-p2851193p2880804.7z`, SHA-256 no manifesto) e processei 2,0 GiB de XML com streaming. `scripts/data/{fetchers/base,wikipedia_dump,eurlex,build_corpus,ingest_corpus}.py`.
+- **Seleção semeada (seed 42):** 1 930 candidatos elegíveis → 15 selecionados → **14 documentos reais**, **90 versões**, estratificados (institucionais / estatísticas eleitorais e olímpicas / taxonomia), 1 excluído por PII (`docs/data/EXCLUDED.md`). `data/manifest.yaml` validado (9 campos obrigatórios, SHA-256, CC BY-SA, atribuição, variante `pt-pt`).
+- **Ingestão real pelo pipeline normal** (`IngestionPipeline`, tenant `benchmark`, `PALIMPSESTO_ENVIRONMENT=development`, Alembic `004_rls`): **90/90 versões ingeridas, 90/90 hashes verificados, 16 documentos, 86 versões distintas, 270 chunks** (alguns hashes duplicados colapsados pelo pipeline). Comando: `PALIMPSESTO_ENVIRONMENT=development python3 -m scripts.data.ingest_corpus --root . --tenant benchmark`.
+- **Testes:** `pytest tests/test_wikipedia_fetch.py tests/test_data_fetch.py` → 27 passed (após correção); `ruff check scripts/data` clean. Nada pushed.
+- Risco residual: filtro de variante PT-PT é heurístico (alguns artigos sobre temas estrangeiros, mas escritos em pt.wikipedia); EUR-Lex/DRE/ASSIN bloqueados por decisão legal (Q13–Q17). Nenhum texto real commitado (`data/` gitignored).
