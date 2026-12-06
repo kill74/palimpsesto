@@ -58,6 +58,7 @@
 | `tests/test_ask_route.py` | Unit tests for the /ask route with fake retriever/LLM/DB (no network). | 8 | 2/30 | — |
 | `tests/test_auth_oidc.py` | WP1: OIDC/JWT authentication + principal model unit tests. | 33 | 12/35 | — |
 | `tests/test_authz_matrix.py` | WP1-C6: auth matrix parametrized over the OpenAPI route list. | 16 | 5/20 | — |
+| `tests/test_backup_restore.py` | Unit tests for backup/restore helpers (no database). | 3 | 1/4 | — |
 | `tests/test_candidates.py` | Unit tests for candidate generation/scoring (no real DB). | 4 | 1/16 | — |
 | `tests/test_check_secrets.py` | Tests for the pattern-based secret scanner (synthetic fixtures). | 2 | 1/3 | — |
 | `tests/test_chunking.py` | Tests for text chunking. | 20 | 21/21 | — |
@@ -144,6 +145,8 @@
 | `scripts/gen_module_map.py` | Generate `docs/MODULE_MAP.md`: inventory of every module + docstring coverage. | 1 | 5/6 | — |
 | `scripts/gen_openapi.py` | Generate `docs/openapi.json` from the app factory (production-safe config). | 1 | 2/2 | — |
 | `scripts/gen_readiness_matrix.py` | Generate READINESS_MATRIX.md from READINESS_MATRIX.yaml (single source). | 1 | 2/2 | — |
+| `scripts/ops/__init__.py` | Operational scripts (backup/restore drill, readiness). | 0 | 1/1 | — |
+| `scripts/ops/backup_restore.py` | Backup + automated local restore drill (package 2). | 5 | 6/11 | — |
 | `benchmark/__init__.py` | Benchmark harnesses (evaluation + annotation drafting; no production code). | 0 | 1/1 | — |
 | `benchmark/eval_contradictions.py` | Contradiction evaluation + calibration (Phase 3, B8). | 9 | 11/14 | — |
 | `benchmark/eval_diff.py` | Diff semantic evaluation (Fase 2 §13 + task). | 9 | 13/16 | — |

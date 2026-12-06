@@ -1,0 +1,60 @@
+name: Nightly restore drill
+
+# Automated LOCAL restore drill: backup -> restore -> migrations/rows/hash -> RLS.
+# Timings are local, NOT production RPO/RTO. Production PITR stays a human gate.
+on:
+  schedule:
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  drill:
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: palimpsesto
+          POSTGRES_PASSWORD: palimpsesto_dev
+          POSTGRES_DB: palimpsesto
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U palimpsesto -d palimpsesto"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+    - name: Install dependencies
+      run: |
+        python -m pip install --upgrade pip
+        pip install -e ".[dev]"
+    - name: Provision PostgreSQL roles
+      run: |
+        docker exec "${{ job.services.db.id }}" psql -U palimpsesto -d palimpsesto -c "CREATE EXTENSION IF NOT EXISTS vector"
+        docker cp docker-init.sql "${{ job.services.db.id }}:/tmp/docker-init.sql"
+        docker exec "${{ job.services.db.id }}" psql -U palimpsesto -d palimpsesto -v ON_ERROR_STOP=1 -f /tmp/docker-init.sql
+    - name: Migrate (as migrator)
+      env:
+        DATABASE_URL: postgresql+asyncpg://migrator:migrator_dev@localhost:5432/palimpsesto
+      run: alembic upgrade head
+    - name: Seed drill rows
+      run: PGPASSWORD=palimpsesto_dev psql -h localhost -U palimpsesto -d palimpsesto -v ON_ERROR_STOP=1 -f deploy/postgres/seed_drill.sql
+    - name: Restore drill
+      run: |
+        python -m scripts.ops.backup_restore \
+          --source-url postgresql://palimpsesto:palimpsesto_dev@localhost:5432/palimpsesto \
+          --admin-url postgresql://palimpsesto:palimpsesto_dev@localhost:5432/postgres \
+          --app-role-url 'postgresql://app:app_dev@localhost:5432/{dbname}' \
+          --tenant benchmark --workdir "$RUNNER_TEMP/backup" | tee drill_report.json
+    - uses: actions/upload-artifact@v4
+      with:
+        name: restore-drill-report
+        path: drill_report.json

@@ -1,0 +1,8 @@
+# Point-in-time recovery (PITR) settings. Apply in the server's conf.d/ and
+# restart; archive_command runs on the DB host (a human/infra decision).
+wal_level = replica                 # enough for archiving + base backups
+archive_mode = on
+archive_command = 'test ! -f /var/archive/%f && cp %p /var/archive/%f'
+archive_timeout = 300               # force a WAL switch at most every 5 min
+max_wal_senders = 5
+wal_keep_size = '256MB'             # or rely on an archive / replication slot

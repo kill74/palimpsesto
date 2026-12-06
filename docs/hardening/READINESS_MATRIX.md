@@ -14,9 +14,9 @@
 
 | estado | n |
 |---|---|
-| DONE | 21 |
-| PARTIAL | 7 |
-| NOT_STARTED | 9 |
+| DONE | 22 |
+| PARTIAL | 8 |
+| NOT_STARTED | 7 |
 | HUMAN_BLOCKED | 8 |
 | EXTERNAL | 5 |
 
@@ -70,9 +70,9 @@
 | LLM_SILVER | LS7-H | licence confirmations | **HUMAN_BLOCKED** | decisions pending | maintainer/licensor answers |
 | LLM_SILVER | LS8 | docs, wording, forbidden-wording test | **DONE** | pytest tests/test_forbidden_wording.py; docs/data/DATASHEET.md | — |
 | LLM_SILVER | LS-DELIVERY | PR/CI/merge per §12 | **DONE** | PRs #16-#28 merged; main re-verified | — |
-| HARDENING | READY-1 | circuit breaker (half-open) + graceful shutdown + cancellation tests | **NOT_STARTED** | retries exist (PR #19); no breaker/shutdown tests | implement (package 1) |
+| HARDENING | READY-1 | circuit breaker (half-open) + graceful shutdown + cancellation tests | **DONE** | PR #29; pytest tests/test_llm.py (26 incl. breaker states + cancellation), tests/test_api.py (lifespan close) | — |
 | HARDENING | READY-1B | retention/erasure/export + audit log | **NOT_STARTED** | audit logger exists; no retention/erasure/export | implement (package 1) |
-| HARDENING | READY-2 | backup scripts + PITR + automated local restore drill | **NOT_STARTED** | none | implement + run locally (package 2); production drill HUMAN_BLOCKED |
+| HARDENING | READY-2 | backup scripts + PITR + automated local restore drill | **PARTIAL** | scripts/ops/backup_restore.py + nightly-drill.yml + deploy/postgres PITR config; local drill passed (migrations/rows/hash/RLS). Prod drill pending | production restore drill + RPO/RTO (human/infra) |
 | HARDENING | READY-4 | compose hardening + k8s manifests | **PARTIAL** | docker-compose.production.yml exists; no k8s | implement (package 4) |
 | HARDENING | READY-5 | branch coverage >=90, mutation testing, fuzz, concurrency, bench | **PARTIAL** | line coverage 89% (636 tests); no mutation/fuzz/bench | implement (package 5) |
 | HARDENING | READY-7 | readiness.py + gates.yaml | **NOT_STARTED** | none | implement (package 7) |
