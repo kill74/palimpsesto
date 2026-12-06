@@ -64,7 +64,13 @@ def _gold_version_no(
 
 
 async def evaluate(
-    root: Path, *, limit: int | None = None, persist: bool = False, top_k: int = TOP_K
+    root: Path,
+    *,
+    limit: int | None = None,
+    persist: bool = False,
+    top_k: int = TOP_K,
+    alpha: float | None = None,
+    min_score: float = 0.0,
 ) -> dict[str, Any]:
     """Run the constructed exploratory eval; return a provenance-tagged report."""
     import os
@@ -88,6 +94,8 @@ async def evaluate(
     answerable_scores: list[float] = []
     absence_scores: list[float] = []
     n_answerable = n_unanswerable = 0
+    empty_retrieval = 0
+    no_evidence_with_results = 0
 
     async with db.session(tenant_id=tenant) as session:
         rows = (
@@ -100,19 +108,25 @@ async def evaluate(
             )
         ).all()
         if not rows:
-            raise RuntimeError(f"tenant {tenant!r} has no document versions; ingest the corpus first")
+            raise RuntimeError(
+                f"tenant {tenant!r} has no document versions; ingest the corpus first"
+            )
         db_versions = {(str(r[0]), str(r[1])[:10]): int(r[2]) for r in rows}
-        retriever = TemporalRetriever(session, top_k=top_k)
+        retriever = TemporalRetriever(session, top_k=top_k, min_score=min_score)
 
         for q in questions:
-            query = _strip_span(str(q["text"]))
+            # The generated question is the honest query (it includes the excerpt);
+            # `answer_in_context` then checks the gold answer in retrieved context.
+            query = str(q["text"])
             as_of = date.fromisoformat(str(q["as_of"])[:10])
-            results = await retriever.search(query, as_of=as_of, top_k=top_k)
+            results = await retriever.search(query, as_of=as_of, top_k=top_k, hybrid_alpha=alpha)
             context = " \n".join(r.text for r in results)
             retrieved_versions = {int(r.version_no) for r in results}
             template = str(q.get("template_id", "unknown"))
             if q.get("answerable"):
                 n_answerable += 1
+                if not results:
+                    empty_retrieval += 1
                 gold = str(q.get("gold_answer") or "")
                 in_context = 1.0 if gold and gold in context else 0.0
                 evidence = (q.get("gold_evidence") or [{}])[0]
@@ -121,17 +135,27 @@ async def evaluate(
                 version_recall = (
                     1.0 if gold_vno is not None and gold_vno in retrieved_versions else 0.0
                 )
-                answerable_scores.append(in_context)
-                per_template[template]["answer_in_context"].append(in_context)
+                # `first_version_with` gold is a revision id, not text: only
+                # version_recall is meaningful there (answer_in_context N/A).
+                if template != "first_version_with":
+                    answerable_scores.append(in_context)
+                    per_template[template]["answer_in_context"].append(in_context)
                 per_template[template]["version_recall"].append(version_recall)
             else:
                 n_unanswerable += 1
+                if results:
+                    no_evidence_with_results += 1
                 span = str((q.get("answer_span") or {}).get("text") or "")
                 absent = 0.0 if span and span in context else 1.0
                 absence_scores.append(absent)
                 per_template[template]["correct_absence"].append(absent)
 
-    await db.close()
+        await db.close()
+        if n_answerable and empty_retrieval == n_answerable:
+            raise RuntimeError(
+                "retrieval returned nothing for every answerable question "
+                "(embeddings unavailable and BM25 below min_score?); refusing to report degenerate metrics"
+            )
     report: dict[str, Any] = {
         "banner": BANNER,
         "provenance_class": "CONSTRUCTED",
@@ -150,7 +174,9 @@ async def evaluate(
             tpl: {metric: bootstrap_mean(vals) for metric, vals in metrics.items()}
             for tpl, metrics in sorted(per_template.items())
         },
-        "note": "Retrieval-level exploratory metrics at as_of. NOT B8; NOT human-verified. make eval (questions.yaml) stays blocked.",
+        "note": "Retrieval-level exploratory metrics at as_of (query = generated question). NOT B8; NOT human-verified. make eval (questions.yaml) stays blocked.",
+        "empty_retrieval_answerable": empty_retrieval,
+        "no_evidence_with_results": no_evidence_with_results,
         "git_sha": _git_sha(root),
     }
     if persist:
@@ -203,12 +229,28 @@ def main() -> None:
     parser.add_argument("--root", default=".")
     parser.add_argument("--limit", type=int, default=None)
     parser.add_argument("--top-k", type=int, default=TOP_K)
+    parser.add_argument(
+        "--alpha",
+        type=float,
+        default=None,
+        help="hybrid alpha (0=BM25, 1=vector, default settings)",
+    )
+    parser.add_argument("--min-score", type=float, default=0.0)
     parser.add_argument("--persist", action="store_true")
     args = parser.parse_args()
     root = Path(args.root).resolve()
     print(
         json.dumps(
-            asyncio.run(evaluate(root, limit=args.limit, persist=args.persist, top_k=args.top_k)),
+            asyncio.run(
+                evaluate(
+                    root,
+                    limit=args.limit,
+                    persist=args.persist,
+                    top_k=args.top_k,
+                    alpha=args.alpha,
+                    min_score=args.min_score,
+                )
+            ),
             ensure_ascii=False,
             indent=2,
         )

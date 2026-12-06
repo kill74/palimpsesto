@@ -93,10 +93,12 @@ class TemporalRetriever:
     ) -> None:
         """Bind session; retrieval knobs default to settings."""
         self.session = session
-        self.embedding_dim = embedding_dim or settings.embedding_dim
-        self.top_k = top_k or settings.retrieval_top_k
-        self.min_score = min_score or settings.retrieval_min_score
-        self.hybrid_alpha = hybrid_alpha or settings.hybrid_alpha
+        # `is None`: an explicit 0 (BM25-only / no floor) is a valid value and
+        # must not fall back to the settings default (falsy `or` bug).
+        self.embedding_dim = embedding_dim if embedding_dim is not None else settings.embedding_dim
+        self.top_k = top_k if top_k is not None else settings.retrieval_top_k
+        self.min_score = min_score if min_score is not None else settings.retrieval_min_score
+        self.hybrid_alpha = hybrid_alpha if hybrid_alpha is not None else settings.hybrid_alpha
 
     async def search(
         self,

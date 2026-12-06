@@ -447,3 +447,19 @@ def test_vector_and_hybrid_sql_bind_compiles() -> None:
         assert ":query_embedding" not in compiled, "unbound literal bind (:: cast bug)"
         assert ":version_ids" not in compiled
         assert statement._bindparams["query_embedding"] is not None
+
+
+def test_retriever_honours_explicit_zero_knobs() -> None:
+    """Regression: explicit 0 must not fall back to settings via falsy `or`."""
+    from datetime import date
+
+    from palimpsesto.retrieval.temporal import TemporalRetriever
+
+    class _S:  # minimal non-DB session placeholder (constructor only)
+        pass
+
+    r = TemporalRetriever(_S(), min_score=0.0, hybrid_alpha=0.0, top_k=1)  # type: ignore[arg-type]
+    assert r.min_score == 0.0
+    assert r.hybrid_alpha == 0.0
+    assert r.top_k == 1
+    del date
