@@ -4,8 +4,8 @@
 
 ## Não implementado (de facto no código)
 
-- **`known_at` / tempo-de-conhecimento:** só há **tempo válido** (`valid_from`/`valid_to`, `as_of`). `known_at` **não** implementado. (Nota `known_at` no modelo.)
-- **Split/merge N↔M:** alinhamento é **1↔1**; 1→N / N→1 não rastreados.
+- **`known_at` / tempo-de-conhecimento:** ainda **não** implementado; só há **tempo válido** (`valid_from`/`valid_to`, `as_of`).
+- **Split/merge N↔M:** agora **rastreados** (`match_kind` split/merge + `group_id`) e **rename** detetado; a classificação de cada parte segue 1↔1 (metadados, não fusão de mudanças).
 - **RLS em produção real / restauro-RLS:** verificado contra PostgreSQL 16 real e role não-superuser; **prova em produção real = humano (§4)**. RLS só vincula role **não-superuser sem `BYPASSRLS`**; SQLite sem RLS.
 - **`nli_score` não é probabilidade calibrada;** `nli_status=unavailable` = NLI indisponível, não "não contradição". Sem calibração (REPORT §4).
 - **Rate limiting in-memory por-processo;** multi-worker precisa store partilhado (Redis); não há endpoint `/login` (auth por header; tier estrito para não-autenticados).

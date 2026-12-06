@@ -168,3 +168,58 @@ class TestMixedEmbeddings:
         paired = {(m.section_a.title, m.section_b.title) for m in matches if m.status == "aligned"}
         assert ("B", "B2") in paired
         assert not any(m.status == "removed" and m.section_a.title == "B" for m in matches)
+
+
+class TestNormalizationAndNM:
+    def test_normalize_text_nfc_and_whitespace(self) -> None:
+        from palimpsesto.temporal.align import _normalize_text
+
+        # e + combining acute + extra spaces -> single NFC form, collapsed spaces
+        assert _normalize_text("O prazo e\u0301   30  dias") == "O prazo é 30 dias"
+
+    def test_section_id_is_never_none(self) -> None:
+        class C:
+            def __init__(self, chunk_id, section, position, text):
+                self.id = chunk_id
+                self.section = section
+                self.position = position
+                self.text = text
+                self.embedding = None
+                self.page = None
+
+        sections = extract_sections([C(1, None, 0, "texto"), C(2, None, 1, "mais")])  # type: ignore[arg-type]
+        assert all(s.section_id for s in sections)
+
+    def test_rename_detected(self) -> None:
+        old = [_sec("Artigo 1.º", "texto igual e suficientemente longo", 0, [1.0, 0.0])]
+        new = [_sec("Secção Primeira", "texto igual e suficientemente longo", 0, [1.0, 0.0])]
+        match = [m for m in align_sections(old, new) if m.status == "aligned"][0]
+        assert match.match_kind == "rename"
+
+    def test_split_is_tracked(self) -> None:
+        old = [_sec("A", "primeira parte do texto. segunda parte do texto.", 0, [1.0, 0.0])]
+        new = [
+            _sec("A", "primeira parte do texto.", 0, [1.0, 0.0]),
+            _sec("A2", "segunda parte do texto.", 1, [0.98, 0.02]),
+        ]
+        matches = align_sections(old, new, min_similarity=0.3)
+        split = [m for m in matches if m.match_kind == "split"]
+        assert split and split[0].group_id
+        assert split[0].status == "added"
+
+    def test_merge_is_tracked(self) -> None:
+        old = [
+            _sec("A", "primeira parte do texto.", 0, [1.0, 0.0]),
+            _sec("A2", "segunda parte do texto.", 1, [0.98, 0.02]),
+        ]
+        new = [_sec("A", "primeira parte do texto. segunda parte do texto.", 0, [1.0, 0.0])]
+        matches = align_sections(old, new, min_similarity=0.3)
+        merge = [m for m in matches if m.match_kind == "merge"]
+        assert merge and merge[0].group_id
+        assert merge[0].status == "removed"
+
+    def test_plain_pair_stays_aligned(self) -> None:
+        old = [_sec("A", "texto", 0, [1.0, 0.0])]
+        new = [_sec("A", "texto", 0, [1.0, 0.0])]
+        match = [m for m in align_sections(old, new) if m.status == "aligned"][0]
+        assert match.match_kind == "aligned" and match.group_id is None

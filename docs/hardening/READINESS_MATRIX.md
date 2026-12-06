@@ -14,9 +14,9 @@
 
 | estado | n |
 |---|---|
-| DONE | 23 |
-| PARTIAL | 8 |
-| NOT_STARTED | 6 |
+| DONE | 25 |
+| PARTIAL | 7 |
+| NOT_STARTED | 5 |
 | HUMAN_BLOCKED | 8 |
 | EXTERNAL | 5 |
 
@@ -40,8 +40,8 @@
 | HARDENING | HUMAN-GDPR | GDPR/DPIA/retention legal decisions | **HUMAN_BLOCKED** | REPORT §7 | data-protection decisions + retention policy |
 | LIMITATIONS_CLOSURE | LC* | LC0-LC11 brief items | **EXTERNAL** | brief text not in repo | PALIMPSESTO_LIMITATIONS_CLOSURE.md |
 | LIMITATIONS_CLOSURE | known_at | bitemporal known_at | **NOT_STARTED** | docs/LIMITATIONS.md | implement (package 3) |
-| LIMITATIONS_CLOSURE | N-M | N<->M alignment + rename | **NOT_STARTED** | docs/LIMITATIONS.md (1<->1) | implement (package 3) |
-| LIMITATIONS_CLOSURE | normalization | normalization + non-null section ids | **PARTIAL** | align.py section=None path | implement fully (package 3) |
+| LIMITATIONS_CLOSURE | N-M | N<->M alignment + rename | **DONE** | align.py match_kind split/merge + rename, group_id; pytest tests/test_align.py (24) | — |
+| LIMITATIONS_CLOSURE | normalization | normalization + non-null section ids | **DONE** | align.py _normalize_text (NFC+ws) + Section.section_id always set; pytest tests/test_align.py | — |
 | LIMITATIONS_CLOSURE | numeric | numeric module (reject-only grounding, ReDoS-safe) | **PARTIAL** | classify.py numeric rules; no ReDoS timing test | harden + timing tests (package 3/5) |
 | LIMITATIONS_CLOSURE | embeddings | embedding fallback chain + change_kind | **PARTIAL** | mean embedding fallback in align.py | full chain + semantic-risk change_kind (package 3) |
 | LIMITATIONS_CLOSURE | nli_failsafe | NLI fail-safe (unverified, never no-contradiction) | **PARTIAL** | nli_status=unavailable explicit; 'unverified' label not added | complete (package 3) |
