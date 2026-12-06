@@ -203,6 +203,7 @@ class IngestionPipeline:
             )
             previous_versions = list(result.scalars().all())
         except Exception:  # noqa: BLE001 - never break ingestion on close
+            logger.exception("Could not close previous version; continuing ingestion")
             return
 
         for previous in previous_versions:

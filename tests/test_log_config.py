@@ -54,3 +54,18 @@ def test_configure_logging_json_is_idempotent() -> None:
         for handler, formatter in saved:
             handler.setFormatter(formatter)
         root.setLevel(saved_level)
+
+
+def test_configure_logging_adds_handler_when_none() -> None:
+    """With no root handler, a JSON stream handler is installed."""
+    root = logging.getLogger()
+    saved_handlers = root.handlers[:]
+    saved_level = root.level
+    root.handlers.clear()
+    try:
+        configure_logging(level="INFO", log_format="json")
+        assert len(root.handlers) == 1
+        assert isinstance(root.handlers[0].formatter, JsonFormatter)
+    finally:
+        root.handlers[:] = saved_handlers
+        root.setLevel(saved_level)

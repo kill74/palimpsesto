@@ -1,7 +1,8 @@
 """Phase-3 contradiction service: scan candidates -> detect -> persist.
 
-B3: NLI inference in BATCHES (`predict_batch`); cache keyed by
-(sha256(excerpt_a), sha256(excerpt_b), model); records
+B3: NLI inference in BATCHES (`predict_batch`); the symmetric cache key is
+(sha256(a), sha256(b), model, mode, threshold, similarity) so a result is
+never reused across different detection settings; records
 `n_pairs_evaluated`, `n_pairs_cached`, `time_total_ms`.
 """
 
