@@ -153,3 +153,18 @@ class TestExtractSections:
         sections = extract_sections(chunks)  # type: ignore[arg-type]
         assert sections[0].text == "a"
         assert sections[1].text == "b"
+
+
+class TestMixedEmbeddings:
+    def test_section_without_embedding_still_pairs_positionally(self) -> None:
+        """Regression: a section lacking an embedding must still align.
+
+        Its cost is `big + POSITION_EPSILON*pos_dist` (> big), so the old
+        `cost < big` check rejected every such pair (removed+added instead).
+        """
+        a = [_sec("A", "a", 0, [1.0, 0.0]), _sec("B", "b", 1, None)]
+        b = [_sec("A2", "a2", 0, [1.0, 0.0]), _sec("B2", "b2", 1, None)]
+        matches = align_sections(a, b, min_similarity=0.3)
+        paired = {(m.section_a.title, m.section_b.title) for m in matches if m.status == "aligned"}
+        assert ("B", "B2") in paired
+        assert not any(m.status == "removed" and m.section_a.title == "B" for m in matches)

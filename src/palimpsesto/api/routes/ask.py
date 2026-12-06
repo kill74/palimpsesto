@@ -150,15 +150,17 @@ async def ask(
             },
         )
 
-    except Exception as e:
+    except Exception:
+        # Log the details server-side; never return internal exception text
+        # to the client (information disclosure).
         logger.exception("Ask failed")
         return AskResponse(
-            answer=f"Erro ao processar a pergunta: {str(e)}",
+            answer="Erro interno ao processar a pergunta.",
             as_of=as_of,
             confidence="no_evidence",
             sources=[],
-            warnings=[WarningResponse(type="error", message=str(e))],
-            metadata={"error": str(e)},
+            warnings=[WarningResponse(type="error", message="internal_error")],
+            metadata={"error": "internal_error"},
         )
 
 

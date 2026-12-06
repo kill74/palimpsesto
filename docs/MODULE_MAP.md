@@ -49,9 +49,9 @@
 | `tests/__init__.py` | Tests package. | 0 | 1/1 | — |
 | `tests/conftest.py` | Test configuration and fixtures. | 7 | 9/9 | — |
 | `tests/test_adversarial_phase2x.py` | Fase 2.x adversarial cases (no Ollama; deterministic + conservative). | 6 | 7/9 | — |
-| `tests/test_align.py` | Fase 2 tests: section alignment. | 20 | 1/26 | — |
+| `tests/test_align.py` | Fase 2 tests: section alignment. | 22 | 2/28 | — |
 | `tests/test_annotate.py` | Tests for the human annotation CLI (DA5). State machine only; no human data. | 9 | 10/10 | — |
-| `tests/test_api.py` | Tests for API endpoints. | 26 | 27/28 | — |
+| `tests/test_api.py` | Tests for API endpoints. | 28 | 28/32 | — |
 | `tests/test_auth_oidc.py` | WP1: OIDC/JWT authentication + principal model unit tests. | 33 | 12/35 | — |
 | `tests/test_authz_matrix.py` | WP1-C6: auth matrix parametrized over the OpenAPI route list. | 16 | 5/20 | — |
 | `tests/test_chunking.py` | Tests for text chunking. | 20 | 21/21 | — |
@@ -72,9 +72,9 @@
 | `tests/test_models.py` | Tests for database models. | 23 | 24/24 | — |
 | `tests/test_nli.py` | Fase 2 tests: NLI classifier (no Ollama needed). | 23 | 1/24 | — |
 | `tests/test_parsing.py` | Tests for document parsing. | 20 | 21/21 | — |
-| `tests/test_phase3_contradictions.py` | Phase 3 contradiction tests (no real Ollama; synthetic pairs marked synthetic). | 31 | 2/35 | — |
+| `tests/test_phase3_contradictions.py` | Phase 3 contradiction tests (no real Ollama; synthetic pairs marked synthetic). | 32 | 3/36 | — |
 | `tests/test_pipeline.py` | Tests for ingestion pipeline. | 20 | 21/21 | — |
-| `tests/test_rate_limit.py` | WP2.2 in-memory rate limiting: sliding window, 429 + Retry-After, two tiers. | 8 | 1/12 | — |
+| `tests/test_rate_limit.py` | WP2.2 in-memory rate limiting: sliding window, 429 + Retry-After, two tiers. | 9 | 2/13 | — |
 | `tests/test_rbac.py` | WP1: RBAC registry coverage + endpoint role enforcement (fail-closed). | 20 | 7/27 | — |
 | `tests/test_retrieval.py` | Tests for retrieval engine. | 22 | 23/24 | — |
 | `tests/test_rls.py` | Row-level security wiring — unit tests (no Postgres required). | 9 | 6/14 | — |

@@ -57,18 +57,26 @@ class ScanResult:
 
 
 class _SimpleCache:
-    """(hash_a, hash_b, model) -> result. Symmetric-pair aware."""
+    """Symmetric-pair cache keyed by text hashes + every result-affecting input."""
 
     def __init__(self) -> None:
         """Create an empty contradiction-result cache."""
-        self.store: dict[tuple[str, str, str], ContradictionResult] = {}
+        self.store: dict[tuple[str, str, str, str, float, float], ContradictionResult] = {}
 
-    def key(self, a: str, b: str, model: str) -> tuple[str, str, str]:
-        """Order-insensitive cache key for a symmetric pair + model."""
+    def key(
+        self, a: str, b: str, model: str, mode: str, threshold: float, similarity: float | None
+    ) -> tuple[str, str, str, str, float, float]:
+        """Order-insensitive key including mode, threshold and similarity.
+
+        The cached result encodes `mode`, the `threshold`-dependent decision and
+        the `similarity`-dependent numeric rule, so all three must be part of
+        the key (otherwise a later call with different settings reuses a stale
+        result).
+        """
         ha, hb = _h(a), _h(b)
-        # order-insensitive cache key (contradiction is symmetric)
         lo, hi = sorted((ha, hb))
-        return (lo, hi, model)
+        sim_key = -1.0 if similarity is None else round(float(similarity), 4)
+        return (lo, hi, model, mode, round(float(threshold), 4), sim_key)
 
 
 class ContradictionService:
@@ -78,7 +86,7 @@ class ContradictionService:
         """Store the session and NLI classifier (defaults to `build_nli_classifier`)."""
         self.session = session
         self.nli = nli
-        self._nli_cache: dict[tuple[str, str, str], ContradictionResult] = {}
+        self._nli_cache: dict[tuple[str, str, str, str, float, float], ContradictionResult] = {}
         self._cache_maxsize = 4096
 
     async def scan(
@@ -133,7 +141,7 @@ class ContradictionService:
             sim = pair.similarity
             pair_meta.append((pair, sim))
             if needs_nli:
-                key = cache.key(ta, tb, model)
+                key = cache.key(ta, tb, model, mode, threshold, sim)
                 if key in self._nli_cache or key in cache.store:
                     result.n_pairs_cached += 1
                     continue
@@ -159,7 +167,7 @@ class ContradictionService:
         bi = 0
         for pair, sim in pair_meta:
             ta, tb = pair.chunk_a.text, pair.chunk_b.text
-            key = cache.key(ta, tb, model)
+            key = cache.key(ta, tb, model, mode, threshold, sim)
 
             if not needs_nli:
                 contra = rule_numeric_conflict(ta, tb, sim)

@@ -89,3 +89,13 @@ def test_disabled_is_passthrough(monkeypatch: pytest.MonkeyPatch) -> None:
     client = TestClient(app)
     for _ in range(5):
         assert client.get("/ping", headers={"Authorization": "x"}).status_code == 200
+
+
+def test_idle_keys_are_evicted() -> None:
+    """Regression: a key with no in-window hits is removed (bounded memory)."""
+    from palimpsesto.api.ratelimit import RateLimiter
+
+    limiter = RateLimiter(max_requests=5, window_seconds=60)
+    assert limiter.check("ip-1", now=100.0)
+    limiter.retry_after("ip-1", now=100.0 + 61.0)  # prune everything, no re-add
+    assert "ip-1" not in limiter._hits
