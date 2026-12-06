@@ -240,3 +240,23 @@ class TestSupersedesEndpoints:
         # Note: This will fail if database is not available
         # In a real test, you would mock the database
         assert response.status_code in [404, 500]
+
+
+class TestAskErrorDisclosure:
+    """Internal error details must never reach the client."""
+
+    def test_ask_does_not_leak_exception_text(self, client: TestClient, monkeypatch) -> None:
+        import palimpsesto.api.routes.ask as ask_module
+
+        secret = "SECRET_INTERNAL_DETAIL_123"
+
+        class _Boom:
+            def __init__(self, *a, **k) -> None:
+                raise RuntimeError(secret)
+
+        monkeypatch.setattr(ask_module, "TemporalRetriever", _Boom)
+        response = client.post("/ask", json={"question": "Qual o prazo?", "as_of": "2025-03-01"})
+        assert response.status_code == 200
+        body = response.text
+        assert secret not in body
+        assert "internal_error" in body

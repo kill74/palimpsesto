@@ -252,8 +252,9 @@ def align_sections(
         if has_both and sim is not None and sim >= min_similarity:
             accept = True
         elif not has_both:
-            # No embeddings to score; accept only if it's the best positional fit.
-            accept = cost[i, j] < big  # accepted by optimizer, no sim threshold applies
+            # No embeddings to score: accept the optimizer's positional pairing.
+            # Its cost is `big + POSITION_EPSILON * pos_dist`, i.e. never `< big`.
+            accept = cost[i, j] < big + POSITION_EPSILON
         if accept:
             matches.append(
                 SectionMatch(

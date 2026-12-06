@@ -209,3 +209,15 @@ async def test_negative_not_vigent_not_pair() -> None:
     r = await detect_pair("não vigente 22", "não vigente 25", mode="rules_only", similarity=0.9)
     # rules still see numbers... but candidates would filter; assert no error
     assert not r.error
+
+
+def test_cache_key_includes_every_result_affecting_input() -> None:
+    """Regression: mode/threshold/similarity must change the cache key."""
+    from palimpsesto.contradictions.service import _SimpleCache
+
+    c = _SimpleCache()
+    base = c.key("a", "b", "m", "nli_only", 0.7, 0.9)
+    assert c.key("b", "a", "m", "nli_only", 0.7, 0.9) == base  # symmetric
+    assert c.key("a", "b", "m", "nli_only", 0.3, 0.9) != base  # threshold
+    assert c.key("a", "b", "m", "hybrid", 0.7, 0.9) != base  # mode
+    assert c.key("a", "b", "m", "nli_only", 0.7, 0.5) != base  # similarity

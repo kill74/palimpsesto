@@ -39,17 +39,25 @@ class RateLimiter:
         self._hits: dict[str, deque[float]] = defaultdict(deque)
 
     def _prune(self, key: str, now: float) -> None:
-        """Drop hits older than the sliding window."""
-        bucket = self._hits[key]
+        """Drop hits older than the sliding window; evict empty buckets.
+
+        Evicting idle keys bounds memory: without it `_hits` grows for every
+        distinct client key ever seen.
+        """
+        bucket = self._hits.get(key)
+        if bucket is None:
+            return
         cutoff = now - self.window_seconds
         while bucket and bucket[0] <= cutoff:
             bucket.popleft()
+        if not bucket:
+            del self._hits[key]
 
     def check(self, key: str, now: float | None = None) -> bool:
         """Record a hit; return True if within limit, False if exceeded."""
         now = time.monotonic() if now is None else now
         self._prune(key, now)
-        bucket = self._hits[key]
+        bucket = self._hits.setdefault(key, deque())
         if len(bucket) >= self.max_requests:
             return False
         bucket.append(now)
@@ -59,7 +67,7 @@ class RateLimiter:
         """Seconds until the oldest in-window hit expires (>= 1)."""
         now = time.monotonic() if now is None else now
         self._prune(key, now)
-        bucket = self._hits[key]
+        bucket = self._hits.get(key)
         if not bucket:
             return 1
         return max(1, int(self.window_seconds - (now - bucket[0])) + 1)
