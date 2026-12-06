@@ -99,3 +99,80 @@ def test_idle_keys_are_evicted() -> None:
     assert limiter.check("ip-1", now=100.0)
     limiter.retry_after("ip-1", now=100.0 + 61.0)  # prune everything, no re-add
     assert "ip-1" not in limiter._hits
+
+
+# --- shared store abstraction --------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_in_memory_store_check_and_retry() -> None:
+    from palimpsesto.api.ratelimit import InMemoryStore
+
+    store = InMemoryStore(max_requests=1, window_seconds=10)
+    allowed, _ = await store.check("k")
+    assert allowed is True
+    allowed, retry = await store.check("k")
+    assert allowed is False and retry >= 1
+    await store.reset()
+    allowed, _ = await store.check("k")
+    assert allowed is True
+
+
+@pytest.mark.asyncio
+async def test_middleware_uses_shared_store(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The middleware must await the shared store, not a per-process dict."""
+    from palimpsesto.api.ratelimit import RateLimitMiddleware
+
+    class _RecordingStore:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def check(self, key: str) -> tuple[bool, int]:
+            self.calls += 1
+            return (self.calls == 1, 3)
+
+        async def reset(self) -> None:
+            return None
+
+    recorded = _RecordingStore()
+
+    def _factory() -> tuple[_RecordingStore, _RecordingStore]:
+        return recorded, recorded
+
+    monkeypatch.setattr(settings, "rate_limit_enabled", True)
+    monkeypatch.setattr(RateLimitMiddleware, "_store_factory", staticmethod(_factory), raising=False)
+    app = FastAPI()
+    app.add_middleware(RateLimitMiddleware)
+
+    @app.get("/ping")
+    def ping() -> dict[str, str]:
+        return {"ok": "1"}
+
+    client = TestClient(app)
+    assert client.get("/ping").status_code == 200
+    second = client.get("/ping")
+    assert second.status_code == 429
+    assert second.headers["Retry-After"] == "3"
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_redis_store_against_real_server() -> None:
+    """Real Redis (docker) integration; skipped when unavailable."""
+    redis = pytest.importorskip("redis.asyncio")
+
+    from palimpsesto.api.ratelimit import RedisStore
+
+    url = "redis://localhost:6379/9"
+    try:
+        client = redis.from_url(url, decode_responses=True)
+        await client.ping()
+    except Exception as exc:  # noqa: BLE001
+        pytest.skip(f"no redis at {url}: {exc}")
+    store = RedisStore(url=url, max_requests=2, window_seconds=30)
+    await store.reset()
+    assert (await store.check("ip"))[0] is True
+    assert (await store.check("ip"))[0] is True
+    allowed, retry = await store.check("ip")
+    assert allowed is False and retry >= 1
+    await store.reset()

@@ -156,6 +156,10 @@ class Settings(BaseSettings):
     rate_limit_auth_requests: int = Field(
         default=20, ge=1, description="Stricter max per window for unauthenticated requests"
     )
+    rate_limit_redis_url: str | None = Field(
+        default=None,
+        description="Redis URL for a shared rate-limit store (multi-worker); requires the [ratelimit] extra",
+    )
 
     # Logging
     log_level: str = Field(

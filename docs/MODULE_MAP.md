@@ -9,7 +9,7 @@
 | `src/palimpsesto/api/auth.py` | Authentication (none \| api_key \| oidc), principal model and production config validation | 13 | 22/22 | — |
 | `src/palimpsesto/api/main.py` | FastAPI application for Palimpsesto. | 5 | 6/6 | — |
 | `src/palimpsesto/api/metrics.py` | Minimal Prometheus-text metrics (no external dependency). | 5 | 10/11 | — |
-| `src/palimpsesto/api/ratelimit.py` | In-memory per-client rate limiting (WP2.2). | 6 | 11/11 | — |
+| `src/palimpsesto/api/ratelimit.py` | In-memory per-client rate limiting (WP2.2). | 15 | 24/24 | — |
 | `src/palimpsesto/api/rbac.py` | RBAC: central endpoint -> minimum role registry + enforcement (WP1 authZ). | 2 | 3/3 | — |
 | `src/palimpsesto/api/routes/__init__.py` | API routes. | 0 | 1/1 | — |
 | `src/palimpsesto/api/routes/ask.py` | Ask routes - question answering with sources. | 1 | 3/3 | — |
@@ -79,7 +79,7 @@
 | `tests/test_parsing.py` | Tests for document parsing. | 20 | 21/21 | — |
 | `tests/test_phase3_contradictions.py` | Phase 3 contradiction tests (no real Ollama; synthetic pairs marked synthetic). | 32 | 3/36 | — |
 | `tests/test_pipeline.py` | Tests for ingestion pipeline. | 20 | 21/21 | — |
-| `tests/test_rate_limit.py` | WP2.2 in-memory rate limiting: sliding window, 429 + Retry-After, two tiers. | 9 | 2/13 | — |
+| `tests/test_rate_limit.py` | WP2.2 in-memory rate limiting: sliding window, 429 + Retry-After, two tiers. | 12 | 4/22 | — |
 | `tests/test_rbac.py` | WP1: RBAC registry coverage + endpoint role enforcement (fail-closed). | 20 | 7/27 | — |
 | `tests/test_retrieval.py` | Tests for retrieval engine. | 22 | 23/24 | — |
 | `tests/test_rls.py` | Row-level security wiring — unit tests (no Postgres required). | 9 | 6/14 | — |
