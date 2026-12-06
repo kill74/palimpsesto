@@ -427,3 +427,23 @@ class TestRetrievalError:
 
         assert str(error) == "Test error"
         assert isinstance(error, Exception)
+
+
+def test_vector_and_hybrid_sql_bind_compiles() -> None:
+    """Regression: `text()` must recognise `:query_embedding` (CAST, not `::`).
+
+    `:param::vector` makes SQLAlchemy leave a literal `:` that asyncpg rejects.
+    """
+    from sqlalchemy.dialects import postgresql
+
+    from palimpsesto.retrieval.temporal import HYBRID_SQL, VECTOR_SQL
+
+    dialect = postgresql.asyncpg.dialect()
+    from sqlalchemy import text as _text
+
+    for sql in (VECTOR_SQL, HYBRID_SQL):
+        statement = _text(sql)
+        compiled = str(statement.compile(dialect=dialect))
+        assert ":query_embedding" not in compiled, "unbound literal bind (:: cast bug)"
+        assert ":version_ids" not in compiled
+        assert statement._bindparams["query_embedding"] is not None

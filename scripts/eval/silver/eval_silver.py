@@ -228,7 +228,7 @@ async def evaluate(
         }
     )
     if persist:
-        _persist(report)
+        await _persist(report)
     return report
 
 
@@ -241,7 +241,7 @@ def _git_sha(root: Path) -> str:
     return res.stdout.strip() if res.returncode == 0 else "unknown"
 
 
-def _persist(report: dict[str, Any]) -> None:
+async def _persist(report: dict[str, Any]) -> None:
     import os
 
     from palimpsesto.db.models import EvalRun
@@ -269,7 +269,7 @@ def _persist(report: dict[str, Any]) -> None:
             await session.commit()
         await db.close()
 
-    asyncio.run(save())
+    await save()
 
 
 def main() -> None:

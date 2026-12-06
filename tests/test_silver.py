@@ -333,3 +333,14 @@ def test_annotate_sample_is_blind_and_deterministic(tmp_path: Path) -> None:
     assert all(i["proposed_label"] is None for i in data["items"])  # blind
     assert all(i["label_source"] == "auto_proposed" for i in data["items"])
     assert (tmp_path / "a.yaml").read_text() == (tmp_path / "b.yaml").read_text()  # deterministic
+
+
+def test_llm_silver_requires_concrete_label() -> None:
+    from scripts.eval.silver.schema import SchemaError, validate_annotation
+
+    with pytest.raises(SchemaError, match="concrete label"):
+        validate_annotation({"id": "x", "label": "unclear", "label_source": "llm_silver",
+                             "annotator": ["llm:a@1:PA", "llm:b@1:PA"]})
+    with pytest.raises(SchemaError, match="concrete label"):
+        validate_annotation({"id": "x", "label": None, "label_source": "llm_silver",
+                             "annotator": ["llm:a@1:PA", "llm:b@1:PA"]})

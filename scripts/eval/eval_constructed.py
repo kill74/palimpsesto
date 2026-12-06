@@ -99,6 +99,8 @@ async def evaluate(
                 {"t": tenant},
             )
         ).all()
+        if not rows:
+            raise RuntimeError(f"tenant {tenant!r} has no document versions; ingest the corpus first")
         db_versions = {(str(r[0]), str(r[1])[:10]): int(r[2]) for r in rows}
         retriever = TemporalRetriever(session, top_k=top_k)
 
@@ -152,7 +154,7 @@ async def evaluate(
         "git_sha": _git_sha(root),
     }
     if persist:
-        _persist(report)
+        await _persist(report)
     return report
 
 
@@ -165,7 +167,7 @@ def _git_sha(root: Path) -> str:
     return res.stdout.strip() if res.returncode == 0 else "unknown"
 
 
-def _persist(report: dict[str, Any]) -> None:
+async def _persist(report: dict[str, Any]) -> None:
     import os
 
     from palimpsesto.db.models import EvalRun
@@ -192,7 +194,7 @@ def _persist(report: dict[str, Any]) -> None:
             await session.commit()
         await db.close()
 
-    asyncio.run(save())
+    await save()
 
 
 def main() -> None:

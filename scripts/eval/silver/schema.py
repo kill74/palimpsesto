@@ -71,8 +71,11 @@ def validate_annotation(item: dict[str, Any]) -> None:
                     f"llm annotator id must include version (llm:<model>@<version>): {a!r}"
                 )
 
-    if source == "llm_silver" and len(set(annotators)) < 2:
-        raise SchemaError("llm_silver requires >=2 distinct annotator configurations")
+    if source == "llm_silver":
+        if len(set(annotators)) < 2:
+            raise SchemaError("llm_silver requires >=2 distinct annotator configurations")
+        if item.get("label") not in ("contradiction", "entailment", "neutral"):
+            raise SchemaError("llm_silver requires a concrete label (not unclear/None)")
 
 
 def validate_dataset(dataset: dict[str, Any]) -> None:

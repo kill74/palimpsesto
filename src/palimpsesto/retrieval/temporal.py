@@ -16,6 +16,44 @@ from palimpsesto.db.session import raw_tenant_params
 
 _TSQUERY_SAFE_RE = re.compile(r"[^\w\-]", re.UNICODE)
 
+# Raw SQL kept at module level so compilation is unit-testable. PostgreSQL
+# casts MUST use `CAST(:param AS type)`: `text()` cannot parse `:param::type`
+# (the `::` swallows the bind and asyncpg then rejects the literal `:`).
+VECTOR_SQL = """
+    SELECT
+        c.id,
+        c.version_id,
+        c.section,
+        c.position,
+        c.page,
+        c.text,
+        1 - (c.embedding <=> CAST(:query_embedding AS vector)) AS similarity
+    FROM chunks c
+    WHERE c.version_id = ANY(:version_ids)
+      AND c.embedding IS NOT NULL
+      AND c.tenant_id = COALESCE(:tenant_id, c.tenant_id)
+    ORDER BY c.embedding <=> CAST(:query_embedding AS vector)
+    LIMIT :limit
+"""
+
+HYBRID_SQL = """
+    SELECT
+        c.id,
+        c.version_id,
+        c.section,
+        c.position,
+        c.page,
+        c.text,
+        (1 - (c.embedding <=> CAST(:query_embedding AS vector))) * :alpha +
+        ts_rank(c.tsv, to_tsquery('portuguese', :tsquery)) * (1 - :alpha) AS score
+    FROM chunks c
+    WHERE c.version_id = ANY(:version_ids)
+      AND (c.tsv @@ to_tsquery('portuguese', :tsquery) OR c.embedding IS NOT NULL)
+      AND c.tenant_id = COALESCE(:tenant_id, c.tenant_id)
+    ORDER BY score DESC
+    LIMIT :limit
+"""
+
 logger = logging.getLogger(__name__)
 
 
@@ -220,22 +258,7 @@ class TemporalRetriever:
             return []
 
         tenant_params = raw_tenant_params(self.session)
-        query_sql = text("""
-            SELECT
-                c.id,
-                c.version_id,
-                c.section,
-                c.position,
-                c.page,
-                c.text,
-                1 - (c.embedding <=> :query_embedding::vector) AS similarity
-            FROM chunks c
-            WHERE c.version_id = ANY(:version_ids)
-              AND c.embedding IS NOT NULL
-              AND c.tenant_id = COALESCE(:tenant_id, c.tenant_id)
-            ORDER BY c.embedding <=> :query_embedding::vector
-            LIMIT :limit
-        """)
+        query_sql = text(VECTOR_SQL)
 
         params: dict[str, Any] = {
             "query_embedding": str(query_embedding),
@@ -287,23 +310,7 @@ class TemporalRetriever:
         if query_embedding:
             # Hybrid search with both BM25 and vector
             tenant_params = raw_tenant_params(self.session)
-            query_sql = text("""
-                SELECT
-                    c.id,
-                    c.version_id,
-                    c.section,
-                    c.position,
-                    c.page,
-                    c.text,
-                    (1 - (c.embedding <=> :query_embedding::vector)) * :alpha +
-                    ts_rank(c.tsv, to_tsquery('portuguese', :tsquery)) * (1 - :alpha) AS score
-                FROM chunks c
-                WHERE c.version_id = ANY(:version_ids)
-                  AND (c.tsv @@ to_tsquery('portuguese', :tsquery) OR c.embedding IS NOT NULL)
-                  AND c.tenant_id = COALESCE(:tenant_id, c.tenant_id)
-                ORDER BY score DESC
-                LIMIT :limit
-            """)
+            query_sql = text(HYBRID_SQL)
 
             params: dict[str, Any] = {
                 "query_embedding": str(query_embedding),

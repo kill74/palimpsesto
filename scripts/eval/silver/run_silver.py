@@ -423,6 +423,7 @@ def run(
             "pct_needs_human": round((n - silver) / n, 4) if n else 0.0,
         },
         "coverage_by_change_type": dict(by_change),
+        "injected_blind_controls": len(injected_control_ids),
         "calls_used": budget.used,
         "max_calls": max_calls,
         "cache": {"hits": cache.hits, "misses": cache.misses},
