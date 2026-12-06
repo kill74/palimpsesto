@@ -94,6 +94,8 @@ async def diff(
             alignment_mode=changes[0].alignment_mode if changes else "semantic",
         )
 
+    except HTTPException:
+        raise  # 404 etc. must not be converted to a generic 500
     except TemporalError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception:
