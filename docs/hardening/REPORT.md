@@ -222,3 +222,89 @@ Nada pushed; output real desta data; gate WP2 verde.
 ### Honest corrections & limits
 - **`PATCH /contradictions/{id}` (editor)+`DELETE`(admin), não `POST /contradictions/{id}/review`.** (docs reais; finding.) 
 - contradiction invalid transition **409**. `version_status=revogada` **não produzido**. `known_at`/N↔M **not implemented**. `nli_score` **não-calibrado**. `nli_status=unavailable`. **`_close_previous_*` `noqa`/`try-except` pré-existentes; `#type:ignore`×3 pré-existentes.** `check-return-types=false`. `docs/index.html` excluído. **NOT production ready;** `make test-cov`/`pip-audit`... ver LIMITATIONS. 
+
+## 12. DA0 — pre-flight legal/técnico e infraestrutura de proveniência (branch atual, nada pushed)
+
+**Pre-flight real (2026-12-05, `curl` com UA identificador):** rede disponível para `pt.wikipedia.org`, `dumps.wikimedia.org`, `eur-lex.europa.eu`, `huggingface.co`; `www.dr.dre.pt` não resolve, DRE correto é `diariodarepublica.pt`.
+- `docs/data/SOURCES.md`: decisões **USAR** EUR-Lex (reutilização por Decisão 2011/833/EU; consolidados CC BY 4.0; robots `Crawl-delay: 10`) e Wikipédia PT (**só dumps** — robots desautoriza `/w/api.php` e `/api/`; CC BY-SA, não redistribuir); **NÃO USAR** DRE (robots = SPA sem termos), ASSIN/ASSIN2 (`license: unknown`, rótulos não mapeiam para contradição; ASSIN2 só pt-BR), PORTULAN sem verificação. Pendências em `docs/QUESTIONS.md` Q13–Q16.
+- **Spec ausente:** o brief cita `PALIMPSESTO_LIMITATIONS_CLOSURE.md` e «§12» como ficheiros do repo; **não existem**. Regra real lida em `benchmark/annotation_guidelines.md` (10–20 docs, 100–200 perguntas, escritas por humano, 2.º anotador) → DA3 vai **parar** após construir o pipeline, sem substituir perguntas humanas (Q16).
+- Implementado: `scripts/data/{client,manifest,pii,selection}.py` (UA identificador, 1 req/s, `Retry-After`, backoff com jitter, cache ETag/If-Modified-Since; validador de manifesto com 9 campos obrigatórios; PII com NIF-checksum/IBAN; seleção determinística por seed); `PALIMPSESTO_CONTACT` em `config.py` + docs geradas. `docs/data/SOURCES.md`.
+- **Comandos e resultado real:** `python3 -m pytest tests/test_data_fetch.py -q` → **21 passed**; `ruff check src/ tests/ scripts/ benchmark/` → clean; `mypy --strict src/` → 42 ficheiros, 0 erros. Nada pushed.
+- Risco residual: decisões legais dependem de confirmação humana (Q13–Q16); nenhum texto real ainda obtido nesta WP.
+
+## 13. DA1 — fetchers, corpus real e ingestão pelo pipeline normal (nada pushed)
+
+- **Janela real (2026-12-05):** EUR-Lex passou a servir **AWS WAF challenge** (202 + `challenge.js`) → `EurlexFetcher` **recusa** contornar (`SourceBlockedError`); registado em `SOURCES.md`/Q17. DRE é SPA sem termos verificáveis → não usado. Fonte real adotada: **dumps Wikipédia PT** (robots permite dumps; `/api/` e `/w/` desautorizados).
+- Descarreguei **32,5 MiB** (`ptwiki-latest-pages-meta-history4.xml-p2851193p2880804.7z`, SHA-256 no manifesto) e processei 2,0 GiB de XML com streaming. `scripts/data/{fetchers/base,wikipedia_dump,eurlex,build_corpus,ingest_corpus}.py`.
+- **Seleção semeada (seed 42):** 1 930 candidatos elegíveis → 15 selecionados → **14 documentos reais**, **90 versões**, estratificados (institucionais / estatísticas eleitorais e olímpicas / taxonomia), 1 excluído por PII (`docs/data/EXCLUDED.md`). `data/manifest.yaml` validado (9 campos obrigatórios, SHA-256, CC BY-SA, atribuição, variante `pt-pt`).
+- **Ingestão real pelo pipeline normal** (`IngestionPipeline`, tenant `benchmark`, `PALIMPSESTO_ENVIRONMENT=development`, Alembic `004_rls`): **90/90 versões ingeridas, 90/90 hashes verificados, 16 documentos, 86 versões distintas, 270 chunks** (alguns hashes duplicados colapsados pelo pipeline). Comando: `PALIMPSESTO_ENVIRONMENT=development python3 -m scripts.data.ingest_corpus --root . --tenant benchmark`.
+- **Testes:** `pytest tests/test_wikipedia_fetch.py tests/test_data_fetch.py` → 27 passed (após correção); `ruff check scripts/data` clean. Nada pushed.
+- Risco residual: filtro de variante PT-PT é heurístico (alguns artigos sobre temas estrangeiros, mas escritos em pt.wikipedia); EUR-Lex/DRE/ASSIN bloqueados por decisão legal (Q13–Q17). Nenhum texto real commitado (`data/` gitignored).
+
+## 14. DA2 — miner independente e candidatos estratificados (nada pushed)
+
+- Miner `scripts/data/miner.py` usa **`difflib` e regras transparentes**; **não importa** `palimpsesto.temporal.align`, `llm.nli` nem `contradictions` (teste AST de leakage). Tipos: numeric/date/negation/modality/entity/addition/deletion/rewording/cosmetic/unrelated (controlos negativos entre secções/doc不同).
+- Corpo real: 90 versões → pares adjacentes + não-adjacentes → **pool 533** → amostra estratificada com seed 42: **160 candidatos** (`data/candidates/contradictions.draft.yaml`); estratos: numeric 36, entity 23, cosmetic 17, rewording 32, unrelated 20, addition 18, deletion 9, negation 4, date 1. ~64 itens de mudança semântica (perto do alvo 60–80); nenhum rótulo inventado como verificado.
+- Todos os itens: `label_source: auto_proposed`, `verified: false`, `annotator: null`, `evidence` com revisões antigas/novas, edit summary e permalink. **Nunca** escrito em `contradiction_gold.yaml`.
+- **Comandos:** `python3 -m scripts.data.build_candidates --root . --target 160 --seed 42`; `pytest tests/test_miner.py` → 13 passed; verificação YAML: 160/160 com proveniência e 0 `human_verified`. `ruff check scripts/data` clean. Nada pushed.
+- Risco residual: regime de mudança real tem poucos `date_change`/`modality_change`; controlos `unrelated` são pares entre documentos (não provam contradição). Humano precisa rever no DA5.
+
+## 15. DA3 — benchmark construído (gold lido mecanicamente) e PARAGEM humana (nada pushed)
+
+- **Li §12 primeiro:** `benchmark/annotation_guidelines.md` exige perguntas **escritas/verificadas por humano**, 2.º anotador e concordância. Por isso o pipeline **para no draft**: `data/benchmark/questions.draft.yaml`, **nunca** `questions.yaml`.
+- `scripts/data/build_questions.py`: templates PT-PT `value_at` / `changed_between` / `first_version_with` / `no_evidence`; gold lido **mecanicamente** de versões reais, com `answer_span` (revision_id + offsets) verificado por reconstrução do texto normalizado; `label_source: constructed`, `answerable`, `paraphrased: false`, `synthetic: false`. Seed 42.
+- **Resultado real:** 256 gerados → **150 escritos** (88 `value_at`, 45 `changed_between`, 9 `no_evidence`, 8 `first_version_with`); 14 documentos reais; todos os spans answerable reconstruem o gold; nenhum `questions.yaml` criado.
+- **Comandos:** `python3 -m scripts.data.build_questions --root . --target 150 --seed 42`; `pytest tests/test_constructed_questions.py` → 2 passed; `ruff check scripts/data` clean. Nada pushed.
+- **PARAGEM (não feita por mim, honestamente):** revisão humana de naturalidade/correção PT-PT das perguntas e dos `no_evidence`, depois renomear para `questions.yaml` só após verificação. Até lá, **não conta** para B8 (é `constructed`, não `human_verified`).
+
+## 16. DA4 — validação externa (proxy) com recusa de dados sem licença (nada pushed)
+
+- `scripts/data/eval_external_nli.py`: banner **«EXTERNAL VALIDATION — NOT B8 — domain/label mismatch»**; mapeamento ASSIN explícito e **perda reconhecida** (`none→neutral`, `entailment→entailment`, `paraphrase→entailment`): **não mede contradição**. Bootstrap 95% CI, matriz de confusão, taxa de abstain, limiar treinado **só em DEV** (`validation`), `threshold_source=external_proxy`, `calibrated=proxy`, **nunca** `calibrated=true`. Persistência em `eval_runs` com dataset hash, split, mapping e git SHA.
+- **Decisão legal:** ASSIN/ASSIN2 (`license: unknown`) recusados por `check_licence` — nenhum dado real de validação externa inventado. PORTULAN também não verificado (Q15).
+- **Comando real:** `make eval-external-nli` (stand-in **SINTÉTICO** `tests/fixtures/eval_synthetic.jsonl`, `--synthetic`) → banner impresso, n_test=3, n_dev=1, git_sha real, persistido em `eval_runs` (consulta psql confirmou linha). `pytest tests/test_external_nli.py` → 5 passed; `ruff check` clean. Nada pushed.
+- **PARAGEM:** sem dataset humano rotulado com **licença verificada**, a secção de validação externa de `docs/eval/RESULTS.md` fica vazia com o motivo. O stand-in sintético **não é** validação externa.
+
+## 17. DA5 — CLI de anotação humana (nada pushed; nenhuma revisão humana feita por mim)
+
+- `scripts/data/annotate.py` + `make annotate-contradictions` (exige `ANNOTATOR=<id humano>`): state JSON resumable/autosave, ordem embaralhada com seed, **blind mode** (`--blind` esconde o rótulo proposto), undo, `c/e/n/s/q`.
+- **Gates honestos:** `apply_review` rejeita `llm:*`/id vazio; `write_gold` escreve **só** itens revistos por humano com `label_source: human_verified`, `annotator`, `date`; recusa path de draft e recusa escrever ficheiro vazio. κ (`kappa_humans`) calculado apenas sobre sobreposição de **dois perfis humanos**; sem segundo humano devolve `None` → relatório diz «agreeement not measurable».
+- `progress()` imprime contagem real vs gate ≥40, equilíbrio de classes e **estimativa** rotulada como tal (~30 s/item).
+- **Verificação real:** `pytest tests/test_annotate.py` → 9 passed; export com 0 revisões → recusa explícita (sem ficheiro vazio); `benchmark/eval_contradictions.py benchmark/data/contradiction_gold.yaml` (0 pares) → `blocked: true`, "NOT inventing data". `ruff check` clean. Nada pushed.
+- **Estado real: 0/40 human_verified.** Nenhum rótulo humano foi criado por mim.
+
+## 18. DA6 — datasheet, resultados, limitações, CI e gate completo
+
+- `docs/data/DATASHEET.md` (PT-PT): fontes, licenças, seleção/estratos/seeds, PII, vieses, uso e **o que não suporta afirmar**; `docs/eval/RESULTS.md` com secções separadas B8 (`0/40`), `constructed` (150), `external` (0 datasets licenciados + stand-in sintético), todas com proveniência; `docs/limitations.yaml` **novo** (L8/L9 `human_blocked`, nunca `eliminated`); `docs/LIMITATIONS.md` atualizado; `.github/workflows/ci.yml` inclui `scripts/` no ruff e job `data-gates` (testes sem rede; nenhum `|| true`).
+- **Gate real (Python 3.15.2 local; docs Python 3.12.16 via mise):**
+  - `ruff check src/ tests/ benchmark/ scripts/` ✅
+  - `mypy --strict src/` ✅ 42 ficheiros, 0 erros
+  - `make test`: **508 passed**, 12 deselected ✅
+  - Integração (após recriar schema como `migrator` e revogar `rls_bypass` de `app` — estado do ambiente, **não** alteração de código): **11 passed, 1 skipped** ✅
+  - `bandit -r src/ -ll -q` ✅ 0 achados; `pip-audit --skip-editable` ✅ 0 vulnerabilidades
+  - `pytest` data-layer (56 testes) ✅; `make eval-external-nli` ✅ banner + persistência
+  - `make docs-check` (3.12.16): ruff/mypy/interrogate (0 violações)/pydoclint/`mkdocs --strict`/drift ✅ após regenerar `docs/reference/configuration.md` com a mesma versão pinned.
+- **Correção de ambiente (não código):** BD local fora do estado CI (dono do schema + `app` em `rls_bypass`) causou 6 falhas de RLS; reprovisionado como CI → verde. Nenhum check foi enfraquecido.
+- **Nada pushed.** Veredito final: **HUMAN-BLOCKED, 0/40 human_verified**.
+
+## 19. Fecho DA0–DA6 (gate final real, nada pushed)
+
+- **Gate final:** `ruff check src/ tests/ benchmark/ scripts/` ✅ · `mypy --strict src/` ✅ 42 ficheiros · `pytest -m 'not integration'` **509 passed, 12 deselected** ✅ · `pytest -m integration` (app role, RLS real) **11 passed, 1 skipped** ✅ · `bandit -r src/ -ll -q` ✅ · `pip-audit --skip-editable` ✅ 0 vulns · `make docs-check` (py3.12.16) ✅.
+- **Reprodutibilidade:** `make data-fetch` → `{"verified": 90, "drift": 0, "missing": 0, "status": "no-op"}`; teste de drift/missing incluído. Ingestão reexecutada após reset da BD → 90/90 hashes verificados, **14 docs / 84 versões / 263 chunks** no tenant `benchmark` (contagens corrigidas para SQL com tenant explícito; RLS GUC é transacional).
+- **Estado final dos dados:** corpus 14 docs/90 versões (Wikipédia PT, CC BY-SA, 1 excluído por PII); 160 candidatos `auto_proposed`; 150 perguntas `constructed`; 0 `human_verified`; 0 datasets externos licenciados (stand-in sintético 1 run em `eval_runs`).
+- **Veredito: B8 / Fase 4 — HUMAN-BLOCKED, 0/40.** Próximos passos humanos: rever candidatos com `make annotate-contradictions ANNOTATOR=<id>` até ≥40; 2.º humano para κ; spot-check das 150 perguntas; confirmar licenças em `QUESTIONS.md` Q13–Q17. Nada pushed; PR só após aprovação.
+
+## 20. LS1–LS6 — Silver standard LLM (interino, NOT B8)
+
+- **Modelos:** `ollama list` → só `qwen2.5:0.5b` + `bge-m3`; o maintainer autorizou `ollama pull qwen2.5:7b` (digest `845dbda0ea48`). `qwen2.5:0.5b` é smoke/pilot apenas. **Uma** família de modelo disponível → 2 configurações de prompt + self-consistency k=3; **não model-independent** (declarado em todos os relatórios). Anotador ≠ NLI em teste (guarda de circularidade testada).
+- **Pipeline:** `scripts/eval/silver/{annotator,aggregate,controls,schema,cache,policy,run_silver,eval_silver,annotate_sample,review_questions}.py`. Prompt delimita dados inertes, é cego a `proposed_label`/`change_type`/NLI, valida schema JSON (`format` do Ollama + `seed`), verifica citação exata (senão `unclear`), cache content-addressed (digest do modelo + hash do prompt + guidelines + temp + seed + sample + item), orçamento de chamadas rígido, retries limitados.
+- **Controlos pré-commitados (limiar 0.75 fixado antes do run):** PA_direct 0.7559 · PB_guidelines 0.8346 · n=127 → gate passou. Pilot (n=6, `run_type: pilot`) separado e **nunca** misturado no dataset.
+- **Run real:** 160 itens → **54 `llm_silver` (33.75%)**, **106 `needs_human` (66.25%)**; 675 chamadas reais; cache 683 hits. **0 contradições silver** (todas entailment) → recall de contradição **não mensurável**; o 7B não deteta mudanças enterradas em parágrafos longos. `data/silver/contradictions.silver.yaml` + manifesto.
+- **Silver eval (NLI real, dev/test determinístico, limiar só em dev):** n=54 (27/27), limiar 0.05, dev_f1 0.0, P/R/F1 = **null** (sem positivos), TN=27, abstain 0.0, `threshold_source=silver_proxy`, `calibrated=proxy`; persistido em `eval_runs`.
+- **Constructed eval (NOT B8):** após corrigir 2 bugs reais de retrieval (CAST do bind `:query_embedding`; knobs `0` tratados como default), BM25-only `--alpha 0 --min-score 0`: `answer_in_context` **0.9248** [0.8797, 0.9624] (n=133); `value_at` 0.9318, `changed_between` 0.9111, `first_version_with` version-recall 0.875, `no_evidence` correct-absence 1.0 (n=9; retrieval devolveu resultados em todos os 9 → ausência não trivial).
+- **Humano:** `data/silver/annotate_sample.draft.yaml` (40 cegos), `docs/eval/HUMAN_VALIDATION.md`. **0/40 revistos.**
+- **Gate:** `ruff` ✅ · `mypy --strict` 42 ✅ · `pytest -m 'not integration'` **538 passed** ✅ · `pytest -m integration` **11 passed, 1 skipped** ✅ · `bandit -ll` ✅ · `pip-audit` ✅.
+- **B8 / Fase 4: HUMAN-BLOCKED (0/40 human_verified)**; o silver **não** conta para B8 e o gate não foi alterado.
+
+### LS5 (review PT-PT das 150 perguntas construídas)
+- Modelo `qwen2.5:7b`, 150 chamadas: **149/150 flagged** (issues: `ambiguous` 148, `answer_leakage` 119, `pt_pt` 4, `awkward` 2, `br_ism` 1). `answer_leakage` é real por construção (os templates citam o trecho que contém a resposta). É revisão **LLM**, possível over-flagging, **não humana**; sugestões guardadas em `data/silver/questions.review.yaml` (gitignored) e **não aplicadas**; nenhum `gold_answer`/span alterado.
+- Consequência honesta: as perguntas construídas **não estão prontas**; precisam de reescrita/verificação humana (§12).

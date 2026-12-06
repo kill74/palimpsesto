@@ -14,5 +14,10 @@
 10. `PALIMPSESTO_REQUIRE_RLS` prod + role não-superuser + restauro-RLS (humano). 
 11. `RateLimit` shared store + auth endpoint... no `/login`? 
 12. `PATCH...400 vs 409`. 
+13. **DRE**: `robots.txt` em `diariodarepublica.pt` devolve SPA HTML sem diretivas; não há aviso de reutilização verificável. Confirmar termos/licença com o maintainer antes de usar como fonte (DA0: decisão **não usar**).
+14. **ASSIN / ASSIN 2** (`nilc-nlp`): licença `unknown` no cartão HF e vazia no script original. Confirmar autorização de redistribuição/uso com os autores/NILC; enquanto isso **não usar** como validação externa.
+15. **PORTULAN / MNLI-PT**: localizar conjunto com licença explícita e confirmar que é tradução automática antes de qualquer uso.
+16. O brief referencia `PALIMPSESTO_LIMITATIONS_CLOSURE.md` e uma especificação «§12» como ficheiros do repo; **não existem**. Fonte real das regras de anotação: `benchmark/annotation_guidelines.md` (Fase 4 §12: 10–20 docs, 100–200 perguntas, perguntas escritas por humano, 2.º anotador). Confirmar se o maintainer pretende adicionar esses documentos ao repo.
+17. **EUR-Lex**: após os primeiros pedidos válidos, passou a devolver **AWS WAF challenge** (202 + `challenge.js`). Não contornámos. Se o maintainer conseguir acesso autorizado (cookie/API oficial), o fetcher `eurlex.py` pode ser reativado; while blocked, a fonte real é a Wikipédia PT (dumps).
 
 Docstrings English; docs PT-PT? (brief flag.) `check-return-types=false` + `arg-type-hints-in-docstring=false`. 

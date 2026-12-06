@@ -7,6 +7,7 @@
 |---|---|---|---|
 | `PALIMPSESTO_API_KEY` | `str | None` | `None` | API key for api_key mode |
 | `PALIMPSESTO_AUTH_MODE` | `Literal` | `'none'` | Authentication mode: none \| api_key \| oidc |
+| `PALIMPSESTO_CONTACT` | `str` | `'palimpsesto@example.invalid'` | Identifying contact used in the data-fetch User-Agent (placeholder; set a real address before fetching) |
 | `PALIMPSESTO_CONTRADICTION_THRESHOLD` | `float` | `0.7` | NLI score threshold for contradiction detection |
 | `PALIMPSESTO_CORS_ORIGINS` | `list` | `['*']` | CORS allowed origins; restrict in production |
 | `PALIMPSESTO_DATA_DIR` | `Path` | `PosixPath('data')` | Data directory for storing files |

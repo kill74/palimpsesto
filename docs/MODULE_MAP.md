@@ -50,6 +50,7 @@
 | `tests/conftest.py` | Test configuration and fixtures. | 7 | 9/9 | — |
 | `tests/test_adversarial_phase2x.py` | Fase 2.x adversarial cases (no Ollama; deterministic + conservative). | 6 | 7/9 | — |
 | `tests/test_align.py` | Fase 2 tests: section alignment. | 20 | 1/26 | — |
+| `tests/test_annotate.py` | Tests for the human annotation CLI (DA5). State machine only; no human data. | 9 | 10/10 | — |
 | `tests/test_api.py` | Tests for API endpoints. | 26 | 27/28 | — |
 | `tests/test_auth_oidc.py` | WP1: OIDC/JWT authentication + principal model unit tests. | 33 | 12/35 | — |
 | `tests/test_authz_matrix.py` | WP1-C6: auth matrix parametrized over the OpenAPI route list. | 16 | 5/20 | — |
@@ -57,12 +58,17 @@
 | `tests/test_classify.py` | Fase 2 tests: change classification. | 19 | 2/21 | — |
 | `tests/test_cli.py` | Tests for CLI commands. | 18 | 20/23 | — |
 | `tests/test_config.py` | Tests for configuration. | 22 | 19/26 | — |
+| `tests/test_constructed_questions.py` | Tests for the constructed QA pipeline (DA3). Synthetic fixtures only. | 2 | 3/3 | — |
 | `tests/test_cors.py` | WP2.1 CORS allowlist: production forbids `*` origins; default retrocompatível. | 4 | 1/5 | — |
+| `tests/test_data_fetch.py` | Tests for the data-acquisition layer (DA0/DA1). No live network in CI. | 14 | 15/17 | — |
 | `tests/test_diff_integration.py` | Fase 2 integration test (marked; skipped if no DB/Ollama). | 2 | 3/3 | — |
 | `tests/test_e2e_api_integration.py` | End-to-end integration: ingest férias v1->v3, GET /diff via API (real DB + Ollama). | 1 | 1/4 | — |
 | `tests/test_eval_contradictions.py` | Tests for eval_contradictions (tooling, synthetic; no real gold; B8 still blocked). | 7 | 1/8 | — |
+| `tests/test_external_nli.py` | Tests for external NLI proxy evaluation (DA4). Synthetic stand-in only. | 5 | 6/7 | — |
+| `tests/test_forbidden_wording.py` | Forbidden-wording guard (LS8.4). | 1 | 2/2 | — |
 | `tests/test_hash.py` | Tests for content hashing. | 17 | 18/18 | — |
 | `tests/test_llm.py` | Tests for LLM client. | 21 | 22/22 | — |
+| `tests/test_miner.py` | Tests for the independent change miner (DA2). Synthetic fixtures only. | 6 | 7/8 | — |
 | `tests/test_models.py` | Tests for database models. | 23 | 24/24 | — |
 | `tests/test_nli.py` | Fase 2 tests: NLI classifier (no Ollama needed). | 23 | 1/24 | — |
 | `tests/test_parsing.py` | Tests for document parsing. | 20 | 21/21 | — |
@@ -70,21 +76,53 @@
 | `tests/test_pipeline.py` | Tests for ingestion pipeline. | 20 | 21/21 | — |
 | `tests/test_rate_limit.py` | WP2.2 in-memory rate limiting: sliding window, 429 + Retry-After, two tiers. | 8 | 1/12 | — |
 | `tests/test_rbac.py` | WP1: RBAC registry coverage + endpoint role enforcement (fail-closed). | 20 | 7/27 | — |
-| `tests/test_retrieval.py` | Tests for retrieval engine. | 20 | 21/21 | — |
+| `tests/test_retrieval.py` | Tests for retrieval engine. | 22 | 23/24 | — |
 | `tests/test_rls.py` | Row-level security wiring — unit tests (no Postgres required). | 9 | 6/14 | — |
 | `tests/test_rls_integration.py` | Row-level security against real Postgres — tenant isolation layer 3 (fail-closed). | 11 | 14/16 | — |
 | `tests/test_search_integration.py` | BM25 search against real Postgres — regression for the `:version_ids` bind. | 1 | 3/4 | — |
 | `tests/test_security_audit.py` | Audit regressions: tsquery injection + path traversal. | 8 | 1/9 | — |
+| `tests/test_silver.py` | Tests for the LLM-silver annotation layer. No real LLM in default CI. | 26 | 4/29 | — |
 | `tests/test_snapshot.py` | Tests for snapshot management. | 14 | 15/15 | — |
 | `tests/test_summarize.py` | Fase 2 tests: semantic summary + grounding verification. | 15 | 1/17 | — |
 | `tests/test_temporal.py` | Tests for temporal analyzer. | 23 | 24/24 | — |
 | `tests/test_tenant_scoping.py` | WP1: tenant scoping in the session layer (data layer, not routes). | 13 | 6/15 | — |
+| `tests/test_wikipedia_fetch.py` | Tests for the Wikipedia dump fetcher (DA1). Synthetic XML only; no network. | 6 | 7/9 | — |
 | `alembic/env.py` | Alembic environment configuration. | 2 | 3/3 | — |
 | `alembic/versions/001_initial_schema.py` | Initial schema. | 2 | 3/3 | — |
 | `alembic/versions/002_contradictions_phase3.py` | Phase 3 contradictions: additive nullable columns on `contradictions`. | 2 | 1/3 | — |
 | `alembic/versions/003_tenant_id.py` | WP1: tenant isolation — add `tenant_id` to tenant-scoped tables. | 2 | 1/3 | — |
 | `alembic/versions/004_rls.py` | WP1: row-level security — database-level tenant isolation (layer 3). | 2 | 1/3 | — |
+| `scripts/__init__.py` | Repository scripts (fetchers, validators, generators). | 0 | 1/1 | — |
 | `scripts/check_docs_only.py` | Verify a diff changes no executable code — documentation-only proof. | 1 | 8/14 | — |
+| `scripts/data/__init__.py` | Data acquisition layer for Palimpsesto (DA0–DA4). | 0 | 1/1 | — |
+| `scripts/data/annotate.py` | Human annotation CLI for contradiction candidates (DA5). | 13 | 14/15 | — |
+| `scripts/data/build_candidates.py` | Build DA2 contradiction candidates from the real corpus (independent miner). | 2 | 3/3 | — |
+| `scripts/data/build_corpus.py` | Fetch, select, PII-scan and normalize a real PT-PT corpus (DA1). | 4 | 6/7 | — |
+| `scripts/data/build_questions.py` | Constructed temporal QA from real stored versions (DA3). | 3 | 5/6 | — |
+| `scripts/data/client.py` | Polite, resumable HTTP client for data fetchers (DA1). | 3 | 7/10 | — |
+| `scripts/data/eval_external_nli.py` | External NLI proxy evaluation (DA4) — EXTERNAL VALIDATION, NOT B8. | 9 | 12/13 | — |
+| `scripts/data/fetchers/__init__.py` | Fetchers implementing a common interface (DA1). | 0 | 1/1 | — |
+| `scripts/data/fetchers/base.py` | Common fetcher interface for versioned PT-PT sources (DA1). | 5 | 6/6 | — |
+| `scripts/data/fetchers/eurlex.py` | EUR-Lex fetcher (DA1) — currently blocked by an AWS WAF challenge. | 6 | 8/8 | — |
+| `scripts/data/fetchers/wikipedia_dump.py` | Wikipedia PT dump fetcher (DA1). | 5 | 9/11 | — |
+| `scripts/data/ingest_corpus.py` | Ingest the fetched corpus through Palimpsesto's normal pipeline (DA1.4). | 2 | 3/3 | — |
+| `scripts/data/manifest.py` | Manifest schema + validator (DA0). | 3 | 4/4 | — |
+| `scripts/data/miner.py` | Independent contradiction/change miner (DA2). | 8 | 10/10 | — |
+| `scripts/data/pii.py` | PII scanner for fetched PT-PT text (DA1). | 2 | 4/4 | — |
+| `scripts/data/selection.py` | Seeded deterministic document selection for the benchmark corpus (DA1). | 1 | 2/2 | — |
+| `scripts/eval/__init__.py` | Evaluation helpers for Palimpsesto. | 0 | 1/1 | — |
+| `scripts/eval/eval_constructed.py` | Constructed temporal benchmark exploratory eval (LS4.5) — CONSTRUCTED, NOT B8. | 4 | 7/10 | — |
+| `scripts/eval/silver/__init__.py` | LLM-assisted silver-standard annotation (interim, NOT B8). | 0 | 1/1 | — |
+| `scripts/eval/silver/aggregate.py` | Strict / majority aggregation policy (LS2). | 3 | 5/5 | — |
+| `scripts/eval/silver/annotate_sample.py` | Stratified blind sample of silver items for the minimal human step (LS6). | 2 | 3/3 | — |
+| `scripts/eval/silver/annotator.py` | Annotator ensemble (LS1). | 14 | 17/19 | — |
+| `scripts/eval/silver/cache.py` | Content-addressed annotation cache + call budget (LS1). | 8 | 11/12 | — |
+| `scripts/eval/silver/controls.py` | SYNTHETIC-CONTROL known-truth generator (LS3). | 2 | 5/11 | — |
+| `scripts/eval/silver/eval_silver.py` | Silver evaluation of the system (LS4) — SILVER, NOT B8. | 8 | 9/15 | — |
+| `scripts/eval/silver/policy.py` | Pre-committed silver policy (LS2/LS3) — fixed before any real run. | 2 | 3/3 | — |
+| `scripts/eval/silver/review_questions.py` | PT-PT linguistic review of constructed questions (LS5) — flags only. | 2 | 3/5 | — |
+| `scripts/eval/silver/run_silver.py` | Silver run driver (LS1–LS3). Real local Ollama annotation; cached; resumable. | 2 | 7/7 | — |
+| `scripts/eval/silver/schema.py` | Provenance-tier schema validator (LS8 honesty). | 3 | 4/5 | — |
 | `scripts/gen_config_docs.py` | Generate `docs/reference/configuration.md` from the settings model. | 1 | 3/3 | — |
 | `scripts/gen_module_map.py` | Generate `docs/MODULE_MAP.md`: inventory of every module + docstring coverage. | 1 | 5/6 | — |
 | `scripts/gen_openapi.py` | Generate `docs/openapi.json` from the app factory (production-safe config). | 1 | 2/2 | — |

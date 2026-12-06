@@ -427,3 +427,39 @@ class TestRetrievalError:
 
         assert str(error) == "Test error"
         assert isinstance(error, Exception)
+
+
+def test_vector_and_hybrid_sql_bind_compiles() -> None:
+    """Regression: `text()` must recognise `:query_embedding` (CAST, not `::`).
+
+    `:param::vector` makes SQLAlchemy leave a literal `:` that asyncpg rejects.
+    """
+    from sqlalchemy.dialects import postgresql
+
+    from palimpsesto.retrieval.temporal import HYBRID_SQL, VECTOR_SQL
+
+    dialect = postgresql.asyncpg.dialect()
+    from sqlalchemy import text as _text
+
+    for sql in (VECTOR_SQL, HYBRID_SQL):
+        statement = _text(sql)
+        compiled = str(statement.compile(dialect=dialect))
+        assert ":query_embedding" not in compiled, "unbound literal bind (:: cast bug)"
+        assert ":version_ids" not in compiled
+        assert statement._bindparams["query_embedding"] is not None
+
+
+def test_retriever_honours_explicit_zero_knobs() -> None:
+    """Regression: explicit 0 must not fall back to settings via falsy `or`."""
+    from datetime import date
+
+    from palimpsesto.retrieval.temporal import TemporalRetriever
+
+    class _S:  # minimal non-DB session placeholder (constructor only)
+        pass
+
+    r = TemporalRetriever(_S(), min_score=0.0, hybrid_alpha=0.0, top_k=1)  # type: ignore[arg-type]
+    assert r.min_score == 0.0
+    assert r.hybrid_alpha == 0.0
+    assert r.top_k == 1
+    del date

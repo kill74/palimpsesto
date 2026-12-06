@@ -188,6 +188,7 @@ asyncio_mode = "auto"
 addopts = "-v --tb=short"
 markers = [
     "slow: marks tests as slow",
+    "llm: real LLM/Ollama calls (manual; not run in default CI)",
     "integration: marks tests as integration",
 ]
 filterwarnings = ["ignore::DeprecationWarning"]

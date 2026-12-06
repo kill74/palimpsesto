@@ -1,0 +1,55 @@
+# Estado honesto das limitações (atualizado 2026-12-05, DA6)
+# NUNCA marcar L8/L9 como eliminadas: falta verificação humana.
+version: 1
+git_sha: "ver docs/hardening/REPORT.md (ultima secao)"
+
+L8:
+  id: L8
+  title: "Gold de contradições anotado por humano (B8)"
+  state: human_blocked
+  verified_human_items: 0
+  required_human_items: 40
+  candidates_auto_proposed: 160
+  candidate_label_source: auto_proposed
+  silver_standard: available
+  silver_items: 54
+  silver_label_source: llm_silver
+  silver_needs_human: 106
+  calibration: proxy
+  silver_note: "LLM-silver (strict, controls passed) mas 0 contradições silver; recall de contradição não mensurável"
+  detail: >-
+    Candidatos minerados de forma independente (difflib/regras, 14 documentos reais
+    Wikipédia PT); 160 itens com proveniência, todos auto_proposed. Nenhum item
+    human_verified. make eval-contradictions continua a recusar certificar B8.
+  next_human_step: "make annotate-contradictions ANNOTATOR=<id> ate >=40 revisoes; segundo humano para kappa"
+
+L9:
+  id: L9
+  title: "Benchmark Fase 4 (§12) com perguntas humanas e concordância"
+  state: human_blocked
+  silver_standard: available
+  calibration: proxy
+  constructed_items: 150
+  constructed_answerable: 141
+  constructed_unanswerable: 9
+  human_authored_questions: 0
+  detail: >-
+    150 itens construidos com gold lido mecanicamente de versoes reais e spans
+    verificados; label_source=constructed. §12 exige perguntas escritas/revistas
+    por humano e 2.º anotador: pipeline para no draft, questions.yaml nao escrito.
+  next_human_step: "revisar naturalidade PT-PT dos 150 itens e concordancia antes de questions.yaml"
+
+external_validation:
+  state: unavailable
+  reason: "ASSIN/ASSIN2 licenca unknown (recusados); PORTULAN nao verificado; nenhum dataset humano licenciado usado"
+  synthetic_standin_runs: 1
+  banner: "EXTERNAL VALIDATION — NOT B8 — domain/label mismatch"
+
+corpus:
+  documents: 14
+  versions: 90
+  source: wikipedia-pt dumps
+  licence: CC BY-SA 4.0
+  pii_excluded: 1
+  ingested_tenant: benchmark
+  note: "EUR-Lex bloqueado por AWS WAF; DRE sem termos verificaveis"

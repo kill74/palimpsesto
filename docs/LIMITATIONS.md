@@ -16,6 +16,14 @@
 - **Backups/restauro (RUNBOOK, WP9):** `docs/ops/runbook-pointers.md`; nada inventado.
 - **`docs/`... **não produção.**
 
+## Dados reais (DA0–DA6, 2026-12-05) — estado honesto
+
+- **Corpus real:** 14 documentos / 90 versões da Wikipédia PT (dumps; CC BY-SA), 1 excluído por PII, ingeridos pelo pipeline normal no tenant `benchmark`. EUR-Lex bloqueado por AWS WAF; DRE sem termos verificáveis; ASSIN/ASSIN2 recusados por licença `unknown` (`docs/data/SOURCES.md`, `docs/QUESTIONS.md` Q13–Q17).
+- **L8 — HUMAN-BLOCKED:** 160 candidatos `auto_proposed` com proveniência, **0/40 `human_verified`**; `make eval-contradictions` recusa certificar B8.
+- **L9 — HUMAN-BLOCKED:** 150 itens `constructed` (`questions.draft.yaml`, spans verificados), **0 perguntas escritas/revistas por humano**; §12 exige 2.º anotador → `questions.yaml` não escrito.
+- **Validação externa:** indisponível (nenhum dataset humano licenciado); o run com stand-in sintético imprime «EXTERNAL VALIDATION — NOT B8».
+- Detalhe: `docs/limitations.yaml`, `docs/data/DATASHEET.md`, `docs/eval/RESULTS.md`.
+
 ## Não verificado / por confirmar (humano §4)
 
 Gold sets anotados; drill de restauro + RLS pós-restauro; secrets management + IdP + rotação + TLS + role não-superuser; GDPR/DPIA/retenção; performance sob carga real (KNN `probes`/`lists`/HNSW); `nli_status` em produção; calibração. **Nada pushed; PR só com aprovação.** Ver `docs/hardening/FINDINGS.md` + `docs/QUESTIONS.md`.

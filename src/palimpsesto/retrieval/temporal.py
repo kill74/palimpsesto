@@ -16,6 +16,44 @@ from palimpsesto.db.session import raw_tenant_params
 
 _TSQUERY_SAFE_RE = re.compile(r"[^\w\-]", re.UNICODE)
 
+# Raw SQL kept at module level so compilation is unit-testable. PostgreSQL
+# casts MUST use `CAST(:param AS type)`: `text()` cannot parse `:param::type`
+# (the `::` swallows the bind and asyncpg then rejects the literal `:`).
+VECTOR_SQL = """
+    SELECT
+        c.id,
+        c.version_id,
+        c.section,
+        c.position,
+        c.page,
+        c.text,
+        1 - (c.embedding <=> CAST(:query_embedding AS vector)) AS similarity
+    FROM chunks c
+    WHERE c.version_id = ANY(:version_ids)
+      AND c.embedding IS NOT NULL
+      AND c.tenant_id = COALESCE(:tenant_id, c.tenant_id)
+    ORDER BY c.embedding <=> CAST(:query_embedding AS vector)
+    LIMIT :limit
+"""
+
+HYBRID_SQL = """
+    SELECT
+        c.id,
+        c.version_id,
+        c.section,
+        c.position,
+        c.page,
+        c.text,
+        (1 - (c.embedding <=> CAST(:query_embedding AS vector))) * :alpha +
+        ts_rank(c.tsv, to_tsquery('portuguese', :tsquery)) * (1 - :alpha) AS score
+    FROM chunks c
+    WHERE c.version_id = ANY(:version_ids)
+      AND (c.tsv @@ to_tsquery('portuguese', :tsquery) OR c.embedding IS NOT NULL)
+      AND c.tenant_id = COALESCE(:tenant_id, c.tenant_id)
+    ORDER BY score DESC
+    LIMIT :limit
+"""
+
 logger = logging.getLogger(__name__)
 
 
@@ -55,10 +93,12 @@ class TemporalRetriever:
     ) -> None:
         """Bind session; retrieval knobs default to settings."""
         self.session = session
-        self.embedding_dim = embedding_dim or settings.embedding_dim
-        self.top_k = top_k or settings.retrieval_top_k
-        self.min_score = min_score or settings.retrieval_min_score
-        self.hybrid_alpha = hybrid_alpha or settings.hybrid_alpha
+        # `is None`: an explicit 0 (BM25-only / no floor) is a valid value and
+        # must not fall back to the settings default (falsy `or` bug).
+        self.embedding_dim = embedding_dim if embedding_dim is not None else settings.embedding_dim
+        self.top_k = top_k if top_k is not None else settings.retrieval_top_k
+        self.min_score = min_score if min_score is not None else settings.retrieval_min_score
+        self.hybrid_alpha = hybrid_alpha if hybrid_alpha is not None else settings.hybrid_alpha
 
     async def search(
         self,
@@ -220,22 +260,7 @@ class TemporalRetriever:
             return []
 
         tenant_params = raw_tenant_params(self.session)
-        query_sql = text("""
-            SELECT
-                c.id,
-                c.version_id,
-                c.section,
-                c.position,
-                c.page,
-                c.text,
-                1 - (c.embedding <=> :query_embedding::vector) AS similarity
-            FROM chunks c
-            WHERE c.version_id = ANY(:version_ids)
-              AND c.embedding IS NOT NULL
-              AND c.tenant_id = COALESCE(:tenant_id, c.tenant_id)
-            ORDER BY c.embedding <=> :query_embedding::vector
-            LIMIT :limit
-        """)
+        query_sql = text(VECTOR_SQL)
 
         params: dict[str, Any] = {
             "query_embedding": str(query_embedding),
@@ -287,23 +312,7 @@ class TemporalRetriever:
         if query_embedding:
             # Hybrid search with both BM25 and vector
             tenant_params = raw_tenant_params(self.session)
-            query_sql = text("""
-                SELECT
-                    c.id,
-                    c.version_id,
-                    c.section,
-                    c.position,
-                    c.page,
-                    c.text,
-                    (1 - (c.embedding <=> :query_embedding::vector)) * :alpha +
-                    ts_rank(c.tsv, to_tsquery('portuguese', :tsquery)) * (1 - :alpha) AS score
-                FROM chunks c
-                WHERE c.version_id = ANY(:version_ids)
-                  AND (c.tsv @@ to_tsquery('portuguese', :tsquery) OR c.embedding IS NOT NULL)
-                  AND c.tenant_id = COALESCE(:tenant_id, c.tenant_id)
-                ORDER BY score DESC
-                LIMIT :limit
-            """)
+            query_sql = text(HYBRID_SQL)
 
             params: dict[str, Any] = {
                 "query_embedding": str(query_embedding),
