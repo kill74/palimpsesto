@@ -66,7 +66,7 @@ def span(name: str, **attributes: Any) -> Iterator[trace.Span]:
         **attributes: Attribute key/values (non-scalars are stringified).
 
     Yields:
-        The current span (no-op when no provider is configured).
+        trace.Span: The current span (no-op when no provider is configured).
     """
     with get_tracer().start_as_current_span(name) as current:
         for key, value in attributes.items():
