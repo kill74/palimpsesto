@@ -201,6 +201,7 @@ class OllamaClient:
 
         Raises:
             LLMError: If generation fails.
+            CircuitOpenError: If the circuit breaker is open (subclass of LLMError).
         """
         model = model if model is not None else self.model
         temperature = temperature if temperature is not None else self.temperature
@@ -272,6 +273,7 @@ class OllamaClient:
 
         Raises:
             LLMError: If embedding fails.
+            CircuitOpenError: If the circuit breaker is open (subclass of LLMError).
         """
         model = model or settings.embedding_model
 
