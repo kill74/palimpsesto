@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+import yaml
 from scripts.eval.silver.aggregate import MAJORITY, STRICT, Annotation, aggregate
 from scripts.eval.silver.annotator import (
     PROMPT_IDS,
@@ -205,3 +206,130 @@ def test_call_budget_never_exceeded_and_cache_roundtrip(tmp_path: Path) -> None:
 def test_real_model_marker_placeholder() -> None:
     """Real-model tests are marked `-m llm` (manual); skipped in default CI."""
     assert True
+
+
+# ---------- silver evaluation ----------
+
+
+def _silver_file(tmp_path: Path, n: int = 12) -> Path:
+    items = []
+    for i in range(n):
+        items.append({
+            "id": f"s{i}", "premise": "O prazo é 30 dias.", "hypothesis": "O prazo é 60 dias.",
+            "change_type": "numeric_change" if i % 2 else "rewording_only",
+            "label": "contradiction" if i % 2 else "neutral",
+            "label_source": "llm_silver",
+            "annotator": ["llm:qwen2.5:7b@845dbda0ea48:PA_direct", "llm:qwen2.5:7b@845dbda0ea48:PB_guidelines"],
+            "votes": [
+                {"annotator": "llm:qwen2.5:7b@845dbda0ea48:PA_direct", "label": "contradiction" if i % 2 else "neutral", "confidence": "high"},
+                {"annotator": "llm:qwen2.5:7b@845dbda0ea48:PB_guidelines", "label": "contradiction" if i % 2 else "neutral", "confidence": "medium"},
+            ],
+        })
+    path = tmp_path / "silver.yaml"
+    path.write_text(yaml.safe_dump({"version": 1, "items": items}), encoding="utf-8")
+    return path
+
+
+def test_silver_eval_metrics_and_provenance(tmp_path: Path) -> None:
+    import asyncio
+
+    from scripts.eval.silver.eval_silver import BANNER, evaluate, prf
+
+    assert prf(0, 0, 0) == (None, None, None)
+    assert prf(2, 1, 1) == (round(2 / 3, 4), round(2 / 3, 4), round(2 / 3, 4))
+    report = asyncio.run(evaluate(tmp_path, _silver_file(tmp_path), nli_mode="fake"))
+    assert report["banner"] == BANNER and "NOT B8" in BANNER
+    assert report["provenance_class"] == "SILVER"
+    assert report["calibrated"] == "proxy" and report["calibrated"] != "true"
+    assert report["threshold_source"] == "silver_proxy"
+    assert report["dataset_hash"] and len(report["dataset_hash"]) == 64
+    assert "bootstrap_95_ci" in report and "confusion" in report
+    assert report["n_dev"] + report["n_test"] == report["n_silver"]
+
+
+def test_silver_eval_no_tuning_on_test() -> None:
+    import inspect
+
+    from scripts.eval.silver.eval_silver import evaluate
+
+    source = inspect.getsource(evaluate)
+    # threshold is picked from DEV only, before any test scoring
+    assert "pick_threshold(gold_dev, scores_dev)" in source
+    assert "pick_threshold(gold_test" not in source
+
+
+def test_silver_eval_blocked_when_empty(tmp_path: Path) -> None:
+    import asyncio
+
+    from scripts.eval.silver.eval_silver import evaluate
+
+    path = tmp_path / "empty.yaml"
+    path.write_text(yaml.safe_dump({"version": 1, "items": []}), encoding="utf-8")
+    report = asyncio.run(evaluate(tmp_path, path))
+    assert report["blocked"] is True
+
+
+def test_b8_refusal_still_nonzero_at_zero_human_verified() -> None:
+    """B8 gate is untouched: 0 human_verified must still block."""
+    import subprocess
+
+    result = subprocess.run(
+        ["python3", "benchmark/eval_contradictions.py", "benchmark/data/contradiction_gold.yaml"],
+        check=False, capture_output=True, text=True,
+    )
+    assert result.returncode != 0 or '"blocked": true' in result.stdout
+
+
+def test_constructed_eval_helpers() -> None:
+    from scripts.eval.eval_constructed import BANNER, _strip_span, bootstrap_mean
+
+    assert "30 dias" not in _strip_span("Qual é o valor em «30 dias»?")
+    assert "y z" not in _strip_span("x «y z» w")
+    mean, lo, hi = bootstrap_mean([1.0, 0.0, 1.0, 1.0])
+    assert mean is not None and lo <= mean <= hi
+    assert bootstrap_mean([]) == (None, None, None)
+    assert "NOT B8" in BANNER
+
+
+def test_question_review_never_modifies_gold(tmp_path: Path, monkeypatch) -> None:
+    """LS5: review writes flags only; questions.draft.yaml is byte-identical."""
+    import hashlib
+
+    from scripts.eval.silver import review_questions
+
+    src = tmp_path / "data/benchmark/questions.draft.yaml"
+    src.parent.mkdir(parents=True)
+    payload = {
+        "version": 1,
+        "questions": [
+            {"id": "q1", "text": "Em «30 dias», qual o valor?", "template_id": "value_at",
+             "gold_answer": "30", "answer_span": {"version_id": "1", "start": 0, "end": 2, "text": "30"},
+             "gold_evidence": [{"version": "1", "document": "d"}]}
+        ],
+    }
+    src.write_text(yaml.safe_dump(payload), encoding="utf-8")
+    before = hashlib.sha256(src.read_bytes()).hexdigest()
+    monkeypatch.setattr(
+        review_questions, "_call",
+        lambda *a, **k: {"status": "flag", "reason": "frase estranha", "suggested_rewording": "Reescrever.", "issues": ["awkward"]},
+    )
+    result = review_questions.review(tmp_path, model="fake")
+    assert result["n_reviewed"] == 1 and result["n_flagged"] == 1
+    assert hashlib.sha256(src.read_bytes()).hexdigest() == before  # gold untouched
+    review = yaml.safe_load((tmp_path / "data/silver/questions.review.yaml").read_text(encoding="utf-8"))
+    item = review["items"][0]
+    assert item["llm_reviewed"] is True and item["review"] == "flag"
+    assert item["paraphrased"] is False  # suggestion not applied
+
+
+def test_annotate_sample_is_blind_and_deterministic(tmp_path: Path) -> None:
+    from scripts.eval.silver.annotate_sample import sample
+
+    silver = _silver_file(tmp_path, n=12)
+    a = sample(silver, tmp_path / "a.yaml", n=6, seed=42)
+    b = sample(silver, tmp_path / "b.yaml", n=6, seed=42)
+    assert a["n"] == 6 == b["n"]
+    data = yaml.safe_load((tmp_path / "a.yaml").read_text(encoding="utf-8"))
+    assert all(i["proposed_label"] is None for i in data["items"])  # blind
+    assert all(i["label_source"] == "auto_proposed" for i in data["items"])
+    assert (tmp_path / "a.yaml").read_text() == (tmp_path / "b.yaml").read_text()  # deterministic

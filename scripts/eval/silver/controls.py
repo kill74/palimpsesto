@@ -40,23 +40,69 @@ _MODALITY_PAIRS = [
 ]
 
 
+def _is_clean_prose(s: str) -> bool:
+    """Require clean PT prose: no wiki syntax/tables/codes, has a verb-like, length."""
+    if len(s) < 15 or len(s) > 300:
+        return False
+    if any(ch in s for ch in "|{}[]<>=") or "http" in s or "Categoria" in s or "Ficheiro" in s:
+        return False
+    if re.search(r"\b[a-z]{2,3}:", s):  # interwiki
+        return False
+    if not re.search(r"[a-zà-ÿ]", s):  # needs lowercase
+        return False
+    return not re.fullmatch(r"[\d\s.,;:%-]+", s)  # not pure numeric
+
+
+def _clean_sentence(s: str) -> str:
+    """Reduce wiki/markdown noise; keep clean PT prose for controls."""
+    t = re.sub(r"<!--.*?-->", " ", s, flags=re.DOTALL)
+    t = re.sub(r"https?://\S+", " ", t)
+    t = re.sub(r"\[\[(?:[^|\]]+\|)?([^\]]+)\]\]", r"\1", t)
+    t = re.sub(r"\{\{[^{}]*\}\}", " ", t)
+    t = re.sub(r"^#+\s*", "", t, flags=re.MULTILINE)
+    t = re.sub(r"^\*+\s*", "", t, flags=re.MULTILINE)
+    t = t.replace("==", " ").replace("Categoria:", " ").replace("Ficheiro:", " ")
+    t = re.sub(r"\{\|.*?\|\}", " ", t, flags=re.DOTALL)  # wiki tables
+    t = re.sub(r"\[[^\]]*\]", " ", t)  # bare [..] refs
+    t = re.sub(r"\b[a-z]{2,3}:[\wÀ-ÿ-]+", " ", t)  # interwiki xx:Name
+    return re.sub(r"\s+", " ", t).strip()
+
+
 def _flip_number(s: str) -> str | None:
-    m = _NUMBER.search(s)
-    if not m:
-        return None
-    token = m.group()
-    if token.endswith("%"):
-        digits = token[:-1]
+    for m in _NUMBER.finditer(s):
+        token = m.group()
+        if _DATE.fullmatch(token):
+            continue  # dates are handled by date_shift, not number_swap
+        # skip digits embedded in identifiers / urls / codes
+        prev = s[m.start() - 1] if m.start() > 0 else " "
+        nxt = s[m.end()] if m.end() < len(s) else " "
+        if prev.isalnum() or nxt.isalnum():
+            continue
+        window = s[max(0, m.start() - 14): m.start()].lower()
+        if any(h in window for h in ("mais de", "menos de", "cerca de", "aproximadamente", "até", "pelo menos")):
+            continue  # hedged assertion: numeric swap would not be a sound contradiction
+        # skip 4-digit years that look like dates
+        if re.fullmatch(r"\d{4}", token) and re.search(r"de|em|,", window):
+            continue
+        is_pct = token.endswith("%")
+        body = token[:-1] if is_pct else token
+        # PT formatting: dots = thousands separators, comma = decimal (e.g. 39.000, 1,5)
+        norm = body
+        if "." in norm and "," in norm:
+            norm = norm.replace(".", "").replace(",", ".")
+        elif re.fullmatch(r"\d{1,3}(?:\.\d{3})+", norm):
+            norm = norm.replace(".", "")  # thousands
+        elif "," in norm and "." not in norm:
+            norm = norm.replace(",", ".")
         try:
-            new = f"{int(float(digits.replace(',', '.')) + 5) % 997}%"
+            value = float(norm)
         except ValueError:
-            return None
-    else:
-        try:
-            new = str(int(float(token.replace(",", "."))) + 3)
-        except ValueError:
-            return None
-    return s[: m.start()] + new + s[m.end() :]
+            continue
+        new = str(int(value) + 3) if value.is_integer() else repr(round(value + 1.0, 4))
+        if is_pct:
+            new += "%"
+        return s[: m.start()] + new + s[m.end() :]
+    return None
 
 
 def _flip_date(s: str) -> str | None:
@@ -120,7 +166,7 @@ def _nfc(s: str) -> str:
 def build_controls(sentences: list[str], seed: int = 42) -> list[dict[str, object]]:
     """Build known-truth controls from real sentences (SYNTHETIC-CONTROL)."""
     rng = random.Random(seed)
-    pool = [s.strip() for s in sentences if len(s.strip()) >= 15]
+    pool = [c for c in (_clean_sentence(s) for s in sentences) if _is_clean_prose(c)]
     controls: list[dict[str, object]] = []
 
     def add(kind: str, premise: str, hypothesis: str, gold_label: str) -> None:

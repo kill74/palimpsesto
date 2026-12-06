@@ -164,6 +164,26 @@ data-fetch: ## Verify corpus from manifest (idempotent; hash drift => error)
 	@echo "$(YELLOW)Verifying corpus hashes (no re-fetch; no content committed)...$(NC)"
 	python -m scripts.data.build_corpus --root . --verify
 
+eval-contradictions-silver: ## Silver eval (LLM-annotated) of contradiction detection (NOT B8)
+	@echo "$(YELLOW)SILVER (LLM-annotated) — NOT B8$(NC)"
+	python -m scripts.eval.silver.eval_silver --root . --persist
+
+silver-run: ## LLM silver annotation (real local model; cached; control-gated)
+	@echo "$(YELLOW)SILVER (LLM-annotated) — NOT B8$(NC)"
+	python -m scripts.eval.silver.run_silver --root . --model $(or $(MODEL),qwen2.5:7b) --model-digest $(or $(DIGEST),845dbda0ea48) --max-calls $(or $(MAX_CALLS),4000)
+
+annotate-sample: ## Stratified blind sample from silver (n=40) feeding human review
+	@echo "$(YELLOW)SILVER sample for human validation (blinded) — NOT B8$(NC)"
+	python -m scripts.eval.silver.annotate_sample --root . --n $(or $(N),40)
+
+eval-constructed: ## Constructed temporal benchmark exploratory eval (CONSTRUCTED — NOT B8)
+	@echo "$(YELLOW)CONSTRUCTED — NOT B8$(NC)"
+	python -m scripts.eval.eval_constructed --root . --persist
+
+review-questions: ## PT-PT linguistic review flags for constructed questions (suggestions only)
+	@echo "$(YELLOW)CONSTRUCTED question review (LLM flags; NOT human) — NOT B8$(NC)"
+	python -m scripts.eval.silver.review_questions --root .
+
 eval-external-nli: ## External NLI proxy (EXTERNAL VALIDATION — NOT B8); synthetic stand-in in CI
 	@echo "$(YELLOW)EXTERNAL VALIDATION — NOT B8 — domain/label mismatch$(NC)"
 	python -m scripts.data.eval_external_nli --dataset tests/fixtures/eval_synthetic.jsonl --dataset-id synthetic_nli --synthetic --persist
