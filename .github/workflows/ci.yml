@@ -163,3 +163,18 @@ jobs:
     - name: Run tests in Docker
       run: |
         docker run --rm palimpsesto:latest pytest tests/ -v
+
+    - name: Scan image for HIGH/CRITICAL vulnerabilities (trivy)
+      uses: aquasecurity/trivy-action@v0.36.0
+      with:
+        image-ref: palimpsesto:latest
+        severity: HIGH,CRITICAL
+        ignore-unfixed: true
+        exit-code: '1'
+
+    - name: Generate SBOM (SPDX)
+      uses: anchore/sbom-action@v0.24.4
+      with:
+        image: palimpsesto:latest
+        format: spdx-json
+        artifact-name: palimpsesto-sbom.spdx.json
