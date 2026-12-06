@@ -42,4 +42,8 @@
 - **Nunca** `human_verified`: 0 revisões humanas feitas.
 
 ## 6. Estado dos gates
-- **B8 / Fase 4: HUMAN-BLOCKED — 0/40 `human_verified`.** Candidatos: 160 (`auto_proposed`); benchmark: 150 (`constructed`); externo: ausente.
+- **B8 / Fase 4: HUMAN-BLOCKED — 0/40 `human_verified`.** Candidatos: 160 (`auto_proposed`); silver: 54 `llm_silver` + 106 `needs_human`; benchmark: 150 (`constructed`); externo: ausente.
+
+## 7. Wording permitido / proibido
+- **Permitido:** «Evaluated on an LLM-annotated silver-standard set (n=54, strict agreement policy, controls passed) and on a constructed temporal benchmark (n=150); human validation of a random sample is pending.»
+- **Proibido (sem contexto de honestidade):** «human-verified», «manually verified», «gold standard», «B8 complete», «calibrated» (sem `proxy`), «inter-annotator agreement» para números LLM–LLM. O teste `tests/test_forbidden_wording.py` aplica isto em CI.
