@@ -7,12 +7,13 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import Depends, FastAPI, Response
+from fastapi import Depends, FastAPI, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
 from palimpsesto import __version__
+from palimpsesto.api.metrics import MetricsMiddleware, render
 from palimpsesto.api.ratelimit import RateLimitMiddleware
 from palimpsesto.api.rbac import enforce_endpoint_role
 from palimpsesto.api.routes import api_router
@@ -65,7 +66,9 @@ app = FastAPI(
     openapi_url=None if _is_production else "/openapi.json",
 )
 
-# Add CORS middleware
+# Metrics recording (exposition gated by PALIMPSESTO_METRICS_ENABLED; default off)
+app.add_middleware(MetricsMiddleware)
+
 # WP2.2 rate limiting (config-gated PALIMPSESTO_RATE_LIMIT_ENABLED; default off)
 app.add_middleware(RateLimitMiddleware)
 
@@ -116,6 +119,14 @@ async def readiness_check() -> Response:
             status_code=503, content={"status": "not_ready", "database": "unavailable"}
         )
     return JSONResponse(status_code=200, content={"status": "ready", "database": "connected"})
+
+
+@app.get("/metrics")
+async def metrics_endpoint() -> Response:
+    """Prometheus text exposition; 404 unless `PALIMPSESTO_METRICS_ENABLED=true`."""
+    if not settings.metrics_enabled:
+        raise HTTPException(status_code=404, detail="Not Found")
+    return Response(content=render(), media_type="text/plain; version=0.0.4")
 
 
 @app.get("/")

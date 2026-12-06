@@ -24,6 +24,7 @@
 | `PALIMPSESTO_LOCAL_FILES_ONLY` | `bool` | `False` | Offline NLI HF cache |
 | `PALIMPSESTO_LOG_FORMAT` | `Literal` | `'text'` | Log output format: text (default) or structured json |
 | `PALIMPSESTO_LOG_LEVEL` | `str` | `'INFO'` | Logging level |
+| `PALIMPSESTO_METRICS_ENABLED` | `bool` | `False` | Expose Prometheus /metrics (internal network only; default off) |
 | `PALIMPSESTO_NLI_BACKEND` | `str` | `'transformers'` | NLI backend: transformers \| ollama \| fake |
 | `PALIMPSESTO_NLI_MODEL` | `str` | `'MoritzLaurer/mDeBERTa-v3-base-mnli-xnli'` | NLI model name for contradiction detection |
 | `PALIMPSESTO_OIDC_ALGORITHMS` | `list` | (fábrica) | JWT algorithm allow-list; `none` is never accepted |

@@ -38,7 +38,7 @@ from palimpsesto.db.session import _principal_tenant, get_db
 HTTP_METHODS = {"get", "post", "put", "patch", "delete", "head", "options", "trace"}
 # App-level routes, not behind the api_router (no auth dependency): health
 # probes and the API landing page must stay reachable unauthenticated.
-INFRA_PATHS = {"/", "/health", "/ready"}  # unauthenticated infra probes
+INFRA_PATHS = {"/", "/health", "/ready", "/metrics"}  # unauthenticated infra probes
 
 ISSUER = "https://idp.example.com"
 AUDIENCE = "palimpsesto"

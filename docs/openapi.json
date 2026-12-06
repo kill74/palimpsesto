@@ -2272,6 +2272,23 @@
         "summary": "Health Check"
       }
     },
+    "/metrics": {
+      "get": {
+        "description": "Prometheus text exposition; 404 unless `PALIMPSESTO_METRICS_ENABLED=true`.",
+        "operationId": "metrics_endpoint_metrics_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Metrics Endpoint"
+      }
+    },
     "/ready": {
       "get": {
         "description": "Readiness endpoint: 200 when the DB is reachable, 503 otherwise.",

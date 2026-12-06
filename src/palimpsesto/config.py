@@ -162,6 +162,10 @@ class Settings(BaseSettings):
         default="INFO",
         description="Logging level",
     )
+    metrics_enabled: bool = Field(
+        default=False,
+        description="Expose Prometheus /metrics (internal network only; default off)",
+    )
     log_format: Literal["text", "json"] = Field(
         default="text",
         description="Log output format: text (default) or structured json",

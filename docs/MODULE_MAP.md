@@ -7,7 +7,8 @@
 | `src/palimpsesto/__init__.py` | Palimpsesto - Base de conhecimento com memória temporal para documentos versionados. | 0 | 1/1 | — |
 | `src/palimpsesto/api/__init__.py` | API package. | 0 | 1/1 | — |
 | `src/palimpsesto/api/auth.py` | Authentication (none \| api_key \| oidc), principal model and production config validation | 13 | 22/22 | — |
-| `src/palimpsesto/api/main.py` | FastAPI application for Palimpsesto. | 4 | 5/5 | — |
+| `src/palimpsesto/api/main.py` | FastAPI application for Palimpsesto. | 5 | 6/6 | — |
+| `src/palimpsesto/api/metrics.py` | Minimal Prometheus-text metrics (no external dependency). | 5 | 8/11 | — |
 | `src/palimpsesto/api/ratelimit.py` | In-memory per-client rate limiting (WP2.2). | 6 | 11/11 | — |
 | `src/palimpsesto/api/rbac.py` | RBAC: central endpoint -> minimum role registry + enforcement (WP1 authZ). | 2 | 3/3 | — |
 | `src/palimpsesto/api/routes/__init__.py` | API routes. | 0 | 1/1 | — |
@@ -71,6 +72,7 @@
 | `tests/test_hash.py` | Tests for content hashing. | 17 | 18/18 | — |
 | `tests/test_llm.py` | Tests for LLM client. | 26 | 23/28 | — |
 | `tests/test_log_config.py` | Tests for structured logging configuration. | 3 | 1/5 | — |
+| `tests/test_metrics.py` | Tests for the minimal Prometheus-text metrics registry. | 5 | 2/8 | — |
 | `tests/test_miner.py` | Tests for the independent change miner (DA2). Synthetic fixtures only. | 6 | 7/8 | — |
 | `tests/test_models.py` | Tests for database models. | 23 | 24/24 | — |
 | `tests/test_nli.py` | Fase 2 tests: NLI classifier (no Ollama needed). | 23 | 1/24 | — |
