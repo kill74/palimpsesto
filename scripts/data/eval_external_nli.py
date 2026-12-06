@@ -184,12 +184,15 @@ def _git_sha(root: Path) -> str:
     """Return the current git SHA (recorded with every run)."""
     import subprocess
 
-    result = subprocess.run(  # noqa: S603
-        ["git", "-C", str(root), "rev-parse", "HEAD"],
-        check=False,
-        capture_output=True,
-        text=True,
-    )
+    try:
+        result = subprocess.run(  # noqa: S603
+            ["git", "-C", str(root), "rev-parse", "HEAD"],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+    except FileNotFoundError:
+        return "unknown"  # git not installed (e.g. minimal runtime image)
     return result.stdout.strip() if result.returncode == 0 else "unknown"
 
 

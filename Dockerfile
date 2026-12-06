@@ -37,6 +37,7 @@ COPY --from=builder /app/src /app/src
 COPY alembic/ alembic/
 COPY alembic.ini .
 COPY benchmark/ benchmark/
+COPY scripts/ scripts/
 COPY examples/ examples/
 COPY tests/ tests/
 COPY README.md LICENSE pyproject.toml ./

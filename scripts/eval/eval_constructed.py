@@ -187,9 +187,15 @@ async def evaluate(
 def _git_sha(root: Path) -> str:
     import subprocess
 
-    res = subprocess.run(
-        ["git", "-C", str(root), "rev-parse", "HEAD"], check=False, capture_output=True, text=True
-    )  # noqa: S603
+    try:
+        res = subprocess.run(
+            ["git", "-C", str(root), "rev-parse", "HEAD"],
+            check=False,
+            capture_output=True,
+            text=True,
+        )  # noqa: S603
+    except FileNotFoundError:
+        return "unknown"  # git not installed (e.g. minimal runtime image)
     return res.stdout.strip() if res.returncode == 0 else "unknown"
 
 
