@@ -2,6 +2,36 @@
 
 All notable changes. Conventional Commits. Semantic Versioning.
 
+## [0.2.0] — 2026-12-06
+
+**NOT production ready.** Data/silver/evaluation pipeline, operations hardening and observability on top of 0.1.4. **B8 / Phase 4 remains HUMAN-BLOCKED: 0/40 `human_verified`.** Nothing here is human-verified; silver is LLM-annotated. Details: `docs/hardening/REPORT.md`, `docs/data/DATASHEET.md`, `docs/eval/RESULTS.md`, `docs/limitations.yaml`.
+
+### Added — Data acquisition & real PT-PT corpus (DA0–DA6)
+- `scripts/data/`: polite HTTP client (identifying UA, rate limit, `Retry-After`, backoff+jitter, ETag cache), manifest schema+validator (9 required provenance fields), PII scanner (email/phone/**NIF checksum**/IBAN), seeded document selection, Wikipedia-dump fetcher, independent `difflib` change miner, constructed temporal QA, human annotation CLI.
+- Real corpus: **14 documents / 90 versions** from PT Wikipedia dumps (CC BY-SA), 1 excluded for PII, ingested through the normal `IngestionPipeline` into tenant `benchmark`; `make data-fetch` verifies hashes (drift → error).
+- 160 stratified `auto_proposed` contradiction candidates; 150 `constructed` temporal questions with mechanically verified answer spans.
+- Legal pre-flight (`docs/data/SOURCES.md`): EUR-Lex, DRE, ASSIN/ASSIN 2, PORTULAN **not used** pending verifiable licences (`docs/QUESTIONS.md` Q13–Q17).
+
+### Added — Silver-standard LLM annotation (LS1–LS6) — NOT B8
+- `scripts/eval/silver/`: annotator ensemble (2 prompt configurations × 3 self-consistency samples, JSON `format`, `seed`, evidence-substring check, bounded retries), strict aggregation, known-truth SYNTHETIC-CONTROLs with a **pre-committed 0.75 gate**, content-addressed cache + hard call budget, silver evaluation (bootstrap CIs, coverage, `calibrated=proxy`), PT-PT question review, blind 40-item human-validation sample.
+- Real run with `qwen2.5:7b`: **54 `llm_silver` / 106 `needs_human`** of 160; controls passed. **0 silver contradictions** → contradiction recall not measurable. Annotators are **not model-independent**.
+
+### Added — Operations, security & observability
+- `GET /ready` (503 when DB unavailable) and `GET /metrics` (dependency-free Prometheus registry, gated by `PALIMPSESTO_METRICS_ENABLED`); structured JSON logging (`PALIMPSESTO_LOG_FORMAT`); OpenTelemetry tracing (API-only, optional `[otel]` extra); Prometheus alert rules + Grafana dashboard (`deploy/observability/`).
+- Ollama retries with jitter + `Retry-After`; Redis-capable shared rate-limit store (optional `[ratelimit]` extra).
+- Container hardening: digest-pinned base, apt upgrade, pip/dev tooling removed from runtime; **trivy scan + SPDX SBOM** in CI; pattern-based secret scan in CI.
+- `alembic check` in CI; migration **`005_timestamps_not_null`**; `signals` JSONB on PostgreSQL.
+
+### Fixed
+- **retrieval:** asyncpg `:param::vector` bind (hybrid/vector search raised a syntax error); explicit `0` knobs silently replaced by defaults.
+- **api:** route-raised 404s converted to 500s by a generic handler (`/diff`, `/supersedes`); `/ask` returned internal exception text to clients.
+- **contradictions:** NLI cache key ignored mode/threshold/similarity; mixed-embedding section alignment never paired sections; idle rate-limit keys leaked.
+- **docker:** runtime image missing `scripts/`/`deploy/`; pip/setuptools CVEs.
+
+### Changed
+- Coverage gate **65 → 75** (measured **89%** unit, 636 tests); README/CHANGELOG/datasheet/RESULTS/limitations updated.
+- B8 gate code unchanged; `make eval-contradictions` still refuses to certify B8 below 40 human-verified pairs.
+
 ## [Unreleased]
 
 ## [0.1.4] — 2026-12-04
