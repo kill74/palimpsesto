@@ -42,10 +42,14 @@ COPY examples/ examples/
 COPY tests/ tests/
 COPY README.md LICENSE pyproject.toml ./
 
-# Runtime hardening: dev-only tooling (and its embedded wheels) must not ship.
+# Runtime hardening: dev-only tooling must not ship, and neither should pip
+# (it vendors setuptools 70.3.0, flagged by trivy). Keep a fixed setuptools.
 RUN pip uninstall -y pre-commit virtualenv \
     && pip install --no-cache-dir --upgrade "setuptools>=78.1.1" \
-    && rm -rf /root/.cache /tmp/*
+    && rm -rf /usr/local/lib/python3.12/site-packages/pip \
+       /usr/local/lib/python3.12/site-packages/pip-*.dist-info \
+       /usr/local/bin/pip /usr/local/bin/pip3 /usr/local/bin/pip3.12 \
+       /root/.cache /tmp/*
 
 RUN chown -R app:app /app
 
