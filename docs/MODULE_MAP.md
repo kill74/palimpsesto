@@ -91,6 +91,7 @@
 | `tests/test_pipeline.py` | Tests for ingestion pipeline. | 20 | 21/21 | — |
 | `tests/test_rate_limit.py` | WP2.2 in-memory rate limiting: sliding window, 429 + Retry-After, two tiers. | 12 | 4/22 | — |
 | `tests/test_rbac.py` | WP1: RBAC registry coverage + endpoint role enforcement (fail-closed). | 20 | 7/27 | — |
+| `tests/test_readiness.py` | Tests for the readiness gate runner (package 7). | 4 | 2/6 | — |
 | `tests/test_retrieval.py` | Tests for retrieval engine. | 22 | 23/24 | — |
 | `tests/test_rls.py` | Row-level security wiring — unit tests (no Postgres required). | 9 | 6/14 | — |
 | `tests/test_rls_integration.py` | Row-level security against real Postgres — tenant isolation layer 3 (fail-closed). | 11 | 14/16 | — |
@@ -147,6 +148,7 @@
 | `scripts/gen_readiness_matrix.py` | Generate READINESS_MATRIX.md from READINESS_MATRIX.yaml (single source). | 1 | 2/2 | — |
 | `scripts/ops/__init__.py` | Operational scripts (backup/restore drill, readiness). | 0 | 1/1 | — |
 | `scripts/ops/backup_restore.py` | Backup + automated local restore drill (package 2). | 5 | 6/11 | — |
+| `scripts/readiness.py` | Gate-by-gate readiness runner (package 7). | 6 | 7/7 | — |
 | `benchmark/__init__.py` | Benchmark harnesses (evaluation + annotation drafting; no production code). | 0 | 1/1 | — |
 | `benchmark/eval_contradictions.py` | Contradiction evaluation + calibration (Phase 3, B8). | 9 | 11/14 | — |
 | `benchmark/eval_diff.py` | Diff semantic evaluation (Fase 2 §13 + task). | 9 | 13/16 | — |

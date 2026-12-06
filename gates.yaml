@@ -1,0 +1,82 @@
+# Readiness gates (package 7). `command` is run for real; a gate without a
+# runnable command is NOT_VERIFIED and must state the exact input needed.
+# `expect: nonzero` asserts a deliberate refusal (e.g. the B8 gate).
+version: 1
+gates:
+  - id: lint
+    kind: automated
+    command: ruff check src/ tests/ benchmark/ scripts/
+  - id: typecheck
+    kind: automated
+    command: mypy --strict src/
+  - id: unit_tests
+    kind: automated
+    command: python3 -m pytest -q -m "not integration"
+  - id: integration_tests
+    kind: automated_env
+    command: python3 -m pytest -q -m integration
+    env:
+      PALIMPSESTO_DATABASE_URL: postgresql+asyncpg://app:app_dev@localhost:5432/palimpsesto
+  - id: bandit
+    kind: automated
+    command: bandit -r src/ -ll -q
+  - id: pip_audit
+    kind: automated
+    command: pip-audit --skip-editable
+  - id: secret_scan
+    kind: automated
+    command: python3 scripts/check_secrets.py
+  - id: docs
+    kind: automated
+    command: mise exec python@3.12.16 -- make docs-check
+  - id: b8_refusal
+    kind: automated
+    command: python3 benchmark/eval_contradictions.py benchmark/data/contradiction_gold.yaml
+    expect: nonzero
+    description: "B8 gate must still refuse below 40 human_verified pairs"
+  - id: restore_drill
+    kind: automated_env
+    command: null
+    needed_input: "running Postgres + a seeded source DB; run `make restore-drill`"
+    description: "Local drill passed 2026-12-06 (migrations/rows/hash/RLS); re-run needs a DB"
+  - id: b8_annotations
+    kind: human
+    command: null
+    needed_input: "40 human annotations: make annotate-sample && make annotate-contradictions ANNOTATOR=<id>"
+    description: "0/40 human_verified"
+  - id: second_reviewer
+    kind: human
+    command: null
+    needed_input: "a second human reviewer (PROFILE=reviewer2) for kappa"
+  - id: question_review
+    kind: human
+    command: null
+    needed_input: "rewrite/verify the 150 constructed questions (149 LLM-flagged)"
+  - id: licences
+    kind: human
+    command: null
+    needed_input: "confirm docs/QUESTIONS.md Q13-Q17 (DRE, ASSIN, PORTULAN, section 12 spec, EUR-Lex)"
+  - id: oidc_idp
+    kind: external
+    command: null
+    needed_input: "real IdP issuer/audience/JWKS + client credentials"
+  - id: prod_db_role
+    kind: external
+    command: null
+    needed_input: "production PostgreSQL non-superuser role + PALIMPSESTO_REQUIRE_RLS=true"
+  - id: tls_domain
+    kind: external
+    command: null
+    needed_input: "TLS certificates + domain + reverse proxy/ingress"
+  - id: prod_restore
+    kind: external
+    command: null
+    needed_input: "production/staging restore drill + RPO/RTO definitions"
+  - id: sharepoint
+    kind: external
+    command: null
+    needed_input: "SharePoint/Graph credentials + confirm the delta-sync assumption"
+  - id: gdpr
+    kind: human
+    command: null
+    needed_input: "GDPR/DPIA retention and legal decisions"
