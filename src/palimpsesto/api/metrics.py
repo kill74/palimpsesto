@@ -24,6 +24,7 @@ _HELP: dict[str, str] = {}
 
 
 def _labels(labels: dict[str, str] | None) -> tuple[tuple[str, str], ...]:
+    """Sorted, hashable label tuple (stable exposition order)."""
     return tuple(sorted((labels or {}).items()))
 
 
@@ -53,6 +54,7 @@ def reset() -> None:
 
 
 def _fmt_labels(labels: tuple[tuple[str, str], ...]) -> str:
+    """Render labels as `{k="v",...}` (empty string when there are none)."""
     return ("{" + ",".join(f'{k}="{v}"' for k, v in labels) + "}") if labels else ""
 
 
