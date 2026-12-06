@@ -58,10 +58,12 @@
 | `tests/test_ask_route.py` | Unit tests for the /ask route with fake retriever/LLM/DB (no network). | 8 | 2/30 | — |
 | `tests/test_auth_oidc.py` | WP1: OIDC/JWT authentication + principal model unit tests. | 33 | 12/35 | — |
 | `tests/test_authz_matrix.py` | WP1-C6: auth matrix parametrized over the OpenAPI route list. | 16 | 5/20 | — |
+| `tests/test_candidates.py` | Unit tests for candidate generation/scoring (no real DB). | 4 | 1/16 | — |
 | `tests/test_check_secrets.py` | Tests for the pattern-based secret scanner (synthetic fixtures). | 2 | 1/3 | — |
 | `tests/test_chunking.py` | Tests for text chunking. | 20 | 21/21 | — |
 | `tests/test_classify.py` | Fase 2 tests: change classification. | 19 | 2/21 | — |
 | `tests/test_cli.py` | Tests for CLI commands. | 18 | 20/23 | — |
+| `tests/test_cli_commands.py` | Tests for CLI command bodies and display paths (fake DB/endpoints). | 10 | 1/34 | — |
 | `tests/test_config.py` | Tests for configuration. | 22 | 19/26 | — |
 | `tests/test_constructed_questions.py` | Tests for the constructed QA pipeline (DA3). Synthetic fixtures only. | 2 | 3/3 | — |
 | `tests/test_contradiction_service_unit.py` | Unit tests for ContradictionService.scan (no DB, no NLI model). | 7 | 2/14 | — |
