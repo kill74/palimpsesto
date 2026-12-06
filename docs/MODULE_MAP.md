@@ -55,6 +55,7 @@
 | `tests/test_align.py` | Fase 2 tests: section alignment. | 22 | 2/28 | — |
 | `tests/test_annotate.py` | Tests for the human annotation CLI (DA5). State machine only; no human data. | 9 | 10/10 | — |
 | `tests/test_api.py` | Tests for API endpoints. | 32 | 29/44 | — |
+| `tests/test_ask_route.py` | Unit tests for the /ask route with fake retriever/LLM/DB (no network). | 8 | 2/30 | — |
 | `tests/test_auth_oidc.py` | WP1: OIDC/JWT authentication + principal model unit tests. | 33 | 12/35 | — |
 | `tests/test_authz_matrix.py` | WP1-C6: auth matrix parametrized over the OpenAPI route list. | 16 | 5/20 | — |
 | `tests/test_check_secrets.py` | Tests for the pattern-based secret scanner (synthetic fixtures). | 2 | 1/3 | — |
