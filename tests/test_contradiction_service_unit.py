@@ -1,0 +1,113 @@
+"""Unit tests for ContradictionService.scan (no DB, no NLI model)."""
+
+from __future__ import annotations
+
+from datetime import date
+
+import pytest
+
+from palimpsesto.contradictions import service as service_mod
+from palimpsesto.contradictions.candidates import CandidateChunk, CandidatePair, CandidateResult
+from palimpsesto.contradictions.service import ContradictionService
+from palimpsesto.llm.nli import NLIResult
+
+
+def _pair(text_a: str, text_b: str, similarity: float = 0.9) -> CandidatePair:
+    return CandidatePair(
+        chunk_a=CandidateChunk(1, 1, 1, "Doc A", 1, None, None, text_a),
+        chunk_b=CandidateChunk(2, 2, 2, "Doc B", 1, None, None, text_b),
+        similarity=similarity,
+    )
+
+
+class _FakeNLI:
+    model = "fake-nli"
+
+    def __init__(self, results: list[NLIResult]) -> None:
+        self.results = results
+        self.calls = 0
+
+    async def predict_batch(self, pairs: list[tuple[str, str]]) -> list[NLIResult]:
+        self.calls += 1
+        return [self.results[i % len(self.results)] for i in range(len(pairs))]
+
+
+def _patch_candidates(monkeypatch: pytest.MonkeyPatch, pairs: list[CandidatePair]) -> None:
+    async def _fake(session: object, **kwargs: object) -> CandidateResult:
+        del session, kwargs
+        return CandidateResult(pairs=list(pairs), n_pairs_returned=len(pairs), n_chunks=2)
+
+    monkeypatch.setattr(service_mod, "find_candidates", _fake)
+
+
+@pytest.mark.asyncio
+async def test_rules_only_numeric_conflict_without_nli(monkeypatch: pytest.MonkeyPatch) -> None:
+    _patch_candidates(monkeypatch, [_pair("O prazo é 30 dias.", "O prazo é 60 dias.")])
+    svc = ContradictionService(session=object(), nli=None)  # type: ignore[arg-type]
+    result = await svc.scan(as_of=date(2025, 1, 1), mode="rules_only", persist=False)
+    assert result.error is False
+    assert result.n_contradictions == 1
+    assert result.results[0].mode == "rules_only"
+    assert result.n_pairs_evaluated == 0
+
+
+@pytest.mark.asyncio
+async def test_nli_unavailable_is_explicit_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    _patch_candidates(monkeypatch, [_pair("O gato dorme.", "O cão corre.")])
+    nli = _FakeNLI([NLIResult(label="neutral", score=0.0, nli_status="unavailable")])
+    svc = ContradictionService(session=object(), nli=nli)  # type: ignore[arg-type]
+    result = await svc.scan(as_of=date(2025, 1, 1), mode="nli_only", persist=False)
+    assert result.error is True
+    assert result.nli_status == "unavailable"
+    assert result.n_contradictions == 0  # never counted as a clean zero
+    assert result.results[0].nli_status == "unavailable"
+
+
+@pytest.mark.asyncio
+async def test_nli_none_is_explicit_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    _patch_candidates(monkeypatch, [_pair("a", "b")])
+    svc = ContradictionService(session=object(), nli=None)  # type: ignore[arg-type]
+    result = await svc.scan(as_of=date(2025, 1, 1), mode="nli_only", persist=False)
+    assert result.error is True and result.nli_status == "unavailable"
+
+
+@pytest.mark.asyncio
+async def test_threshold_change_recomputes_not_stale_cache(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Regression: the cache key includes threshold/mode/similarity."""
+    _patch_candidates(monkeypatch, [_pair("O gato dorme.", "O cão corre.")])
+    nli = _FakeNLI([NLIResult(label="contradiction", score=0.5)])
+    svc = ContradictionService(session=object(), nli=nli)  # type: ignore[arg-type]
+    low = await svc.scan(as_of=date(2025, 1, 1), mode="nli_only", threshold=0.3, persist=False)
+    high = await svc.scan(as_of=date(2025, 1, 1), mode="nli_only", threshold=0.9, persist=False)
+    assert low.n_contradictions == 1
+    assert high.n_contradictions == 0  # would be 1 if the stale cache were reused
+    assert nli.calls == 2
+
+
+@pytest.mark.asyncio
+async def test_same_params_are_cached(monkeypatch: pytest.MonkeyPatch) -> None:
+    _patch_candidates(monkeypatch, [_pair("O gato dorme.", "O cão corre.")])
+    nli = _FakeNLI([NLIResult(label="neutral", score=0.1)])
+    svc = ContradictionService(session=object(), nli=nli)  # type: ignore[arg-type]
+    await svc.scan(as_of=date(2025, 1, 1), mode="nli_only", persist=False)
+    second = await svc.scan(as_of=date(2025, 1, 1), mode="nli_only", persist=False)
+    assert second.n_pairs_cached == 1
+    assert nli.calls == 1
+
+
+@pytest.mark.asyncio
+async def test_hybrid_numeric_rule_wins_over_neutral_nli(monkeypatch: pytest.MonkeyPatch) -> None:
+    _patch_candidates(monkeypatch, [_pair("O prazo é 30 dias.", "O prazo é 60 dias.")])
+    nli = _FakeNLI([NLIResult(label="neutral", score=0.01)])
+    svc = ContradictionService(session=object(), nli=nli)  # type: ignore[arg-type]
+    result = await svc.scan(as_of=date(2025, 1, 1), mode="hybrid", threshold=0.7, persist=False)
+    assert result.n_contradictions == 1
+    assert "numeric_conflict" in result.results[0].signals
+
+
+@pytest.mark.asyncio
+async def test_no_candidates_returns_early(monkeypatch: pytest.MonkeyPatch) -> None:
+    _patch_candidates(monkeypatch, [])
+    svc = ContradictionService(session=object(), nli=None)  # type: ignore[arg-type]
+    result = await svc.scan(as_of=date(2025, 1, 1), persist=False)
+    assert result.results == [] and result.n_contradictions == 0
