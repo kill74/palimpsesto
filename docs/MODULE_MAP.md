@@ -62,7 +62,7 @@
 | `tests/test_candidates.py` | Unit tests for candidate generation/scoring (no real DB). | 4 | 1/16 | — |
 | `tests/test_check_secrets.py` | Tests for the pattern-based secret scanner (synthetic fixtures). | 2 | 1/3 | — |
 | `tests/test_chunking.py` | Tests for text chunking. | 20 | 21/21 | — |
-| `tests/test_classify.py` | Fase 2 tests: change classification. | 19 | 2/21 | — |
+| `tests/test_classify.py` | Fase 2 tests: change classification. | 21 | 3/23 | — |
 | `tests/test_cli.py` | Tests for CLI commands. | 18 | 20/23 | — |
 | `tests/test_cli_commands.py` | Tests for CLI command bodies and display paths (fake DB/endpoints). | 10 | 1/34 | — |
 | `tests/test_config.py` | Tests for configuration. | 22 | 19/26 | — |
@@ -72,7 +72,7 @@
 | `tests/test_data_fetch.py` | Tests for the data-acquisition layer (DA0/DA1). No live network in CI. | 14 | 15/17 | — |
 | `tests/test_diff_integration.py` | Fase 2 integration test (marked; skipped if no DB/Ollama). | 2 | 3/3 | — |
 | `tests/test_e2e_api_integration.py` | End-to-end integration: ingest férias v1->v3, GET /diff via API (real DB + Ollama). | 1 | 1/4 | — |
-| `tests/test_eval_contradictions.py` | Tests for eval_contradictions (tooling, synthetic; no real gold; B8 still blocked). | 7 | 1/8 | — |
+| `tests/test_eval_contradictions.py` | Tests for eval_contradictions (tooling, synthetic; no real gold; B8 still blocked). | 8 | 2/10 | — |
 | `tests/test_external_nli.py` | Tests for external NLI proxy evaluation (DA4). Synthetic stand-in only. | 5 | 6/7 | — |
 | `tests/test_forbidden_wording.py` | Forbidden-wording guard (LS8.4). | 1 | 2/2 | — |
 | `tests/test_hash.py` | Tests for content hashing. | 17 | 18/18 | — |

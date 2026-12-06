@@ -135,3 +135,17 @@ class TestClassifyChange:
         assert ChangeType.REMOVIDA.value == "removida"
         assert ChangeType.ALTERADA_NO_SIGNIFICADO.value == "alterada_no_significado"
         assert ChangeType.REFORMULADA_MESMO_SIGNIFICADO.value == "reformulada_mesmo_significado"
+
+
+class TestNumericReDoSSafety:
+    def test_adversarial_input_is_linear(self) -> None:
+        """Numeric/date extraction must not backtrack catastrophically."""
+        import time
+
+        from palimpsesto.temporal.classify import extract_numbers_and_dates
+
+        adversarial = "1," * 50000 + "x" + "9." * 50000 + "y" + "12/12/" * 20000
+        start = time.perf_counter()
+        extract_numbers_and_dates(adversarial)
+        elapsed = time.perf_counter() - start
+        assert elapsed < 5.0, f"possible ReDoS: {elapsed:.2f}s"

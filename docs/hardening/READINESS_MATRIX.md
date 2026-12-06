@@ -14,8 +14,8 @@
 
 | estado | n |
 |---|---|
-| DONE | 25 |
-| PARTIAL | 7 |
+| DONE | 27 |
+| PARTIAL | 5 |
 | NOT_STARTED | 5 |
 | HUMAN_BLOCKED | 8 |
 | EXTERNAL | 5 |
@@ -42,9 +42,9 @@
 | LIMITATIONS_CLOSURE | known_at | bitemporal known_at | **NOT_STARTED** | docs/LIMITATIONS.md | implement (package 3) |
 | LIMITATIONS_CLOSURE | N-M | N<->M alignment + rename | **DONE** | align.py match_kind split/merge + rename, group_id; pytest tests/test_align.py (24) | — |
 | LIMITATIONS_CLOSURE | normalization | normalization + non-null section ids | **DONE** | align.py _normalize_text (NFC+ws) + Section.section_id always set; pytest tests/test_align.py | — |
-| LIMITATIONS_CLOSURE | numeric | numeric module (reject-only grounding, ReDoS-safe) | **PARTIAL** | classify.py numeric rules; no ReDoS timing test | harden + timing tests (package 3/5) |
+| LIMITATIONS_CLOSURE | numeric | numeric module (reject-only grounding, ReDoS-safe) | **DONE** | summarize.verify_summary_grounded rejects ungrounded; adversarial timing test tests/test_classify.py passes | — |
 | LIMITATIONS_CLOSURE | embeddings | embedding fallback chain + change_kind | **PARTIAL** | mean embedding fallback in align.py | full chain + semantic-risk change_kind (package 3) |
-| LIMITATIONS_CLOSURE | nli_failsafe | NLI fail-safe (unverified, never no-contradiction) | **PARTIAL** | nli_status=unavailable explicit; 'unverified' label not added | complete (package 3) |
+| LIMITATIONS_CLOSURE | nli_failsafe | NLI fail-safe (unverified, never no-contradiction) | **DONE** | eval_contradictions excludes unavailable pairs (None metrics, unverified_rate); pytest tests/test_eval_contradictions.py | — |
 | LIMITATIONS_CLOSURE | ocr | OCR opt-in extra | **NOT_STARTED** | docs/LIMITATIONS.md (no OCR) | implement opt-in (package 3) |
 | LIMITATIONS_CLOSURE | sharepoint_v2 | SharePoint v2 Graph delta sync | **NOT_STARTED** | connector v1 only | implement with mocked tests; Graph assumption to confirm |
 | LIMITATIONS_CLOSURE | L8 | human-verified contradiction gold (B8) | **HUMAN_BLOCKED** | 0/40; make eval-contradictions blocked | 40 human annotations via make annotate-sample/annotate-contradictions |
