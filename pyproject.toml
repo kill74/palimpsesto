@@ -184,6 +184,8 @@ module = [
     "transformers.*",
     "redis",
     "redis.*",
+    "opentelemetry.sdk.*",
+    "opentelemetry.exporter.*",
     "torch",
     "torch.*",
     "typer.*",
