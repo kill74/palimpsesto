@@ -41,6 +41,7 @@
 | `PALIMPSESTO_OLLAMA_TIMEOUT` | `float` | `120.0` | Timeout (s) for Ollama generation calls |
 | `PALIMPSESTO_RATE_LIMIT_AUTH_REQUESTS` | `int` | `20` | Stricter max per window for unauthenticated requests |
 | `PALIMPSESTO_RATE_LIMIT_ENABLED` | `bool` | `False` | Enable in-memory rate limiting |
+| `PALIMPSESTO_RATE_LIMIT_REDIS_URL` | `str | None` | `None` | Redis URL for a shared rate-limit store (multi-worker); requires the [ratelimit] extra |
 | `PALIMPSESTO_RATE_LIMIT_REQUESTS` | `int` | `100` | Max requests per window per client |
 | `PALIMPSESTO_RATE_LIMIT_WINDOW_SECONDS` | `int` | `60` | Rate limit window (seconds) |
 | `PALIMPSESTO_REQUIRE_AUTH` | `bool` | `False` | Legacy: require API key auth |
