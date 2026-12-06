@@ -71,9 +71,6 @@ audit: ## pip-audit --skip-editable
 	pip-audit --skip-editable
 
 # Linting
-restore-drill: ## Local backup+restore drill (needs Postgres; local timings, NOT prod RPO/RTO)
-	python -m scripts.ops.backup_restore --source-url $(or $(SOURCE_URL),postgresql://palimpsesto:palimpsesto_dev@localhost:5432/palimpsesto) --admin-url $(or $(ADMIN_URL),postgresql://palimpsesto:palimpsesto_dev@localhost:5432/postgres) --tenant $(or $(TENANT),benchmark)
-
 secrets-check: ## Scan tracked files for common secret shapes
 	python scripts/check_secrets.py
 
