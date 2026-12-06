@@ -41,7 +41,7 @@ COPY scripts/ scripts/
 COPY deploy/ deploy/
 COPY examples/ examples/
 COPY tests/ tests/
-COPY README.md LICENSE pyproject.toml ./
+COPY README.md LICENSE pyproject.toml gates.yaml ./
 
 # Runtime hardening: dev-only tooling must not ship, and neither should pip
 # (it vendors setuptools 70.3.0, flagged by trivy). Keep a fixed setuptools.
