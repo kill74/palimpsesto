@@ -65,6 +65,7 @@
 | `tests/test_e2e_api_integration.py` | End-to-end integration: ingest férias v1->v3, GET /diff via API (real DB + Ollama). | 1 | 1/4 | — |
 | `tests/test_eval_contradictions.py` | Tests for eval_contradictions (tooling, synthetic; no real gold; B8 still blocked). | 7 | 1/8 | — |
 | `tests/test_external_nli.py` | Tests for external NLI proxy evaluation (DA4). Synthetic stand-in only. | 5 | 6/7 | — |
+| `tests/test_forbidden_wording.py` | Forbidden-wording guard (LS8.4). | 1 | 2/2 | — |
 | `tests/test_hash.py` | Tests for content hashing. | 17 | 18/18 | — |
 | `tests/test_llm.py` | Tests for LLM client. | 21 | 22/22 | — |
 | `tests/test_miner.py` | Tests for the independent change miner (DA2). Synthetic fixtures only. | 6 | 7/8 | — |
@@ -75,11 +76,12 @@
 | `tests/test_pipeline.py` | Tests for ingestion pipeline. | 20 | 21/21 | — |
 | `tests/test_rate_limit.py` | WP2.2 in-memory rate limiting: sliding window, 429 + Retry-After, two tiers. | 8 | 1/12 | — |
 | `tests/test_rbac.py` | WP1: RBAC registry coverage + endpoint role enforcement (fail-closed). | 20 | 7/27 | — |
-| `tests/test_retrieval.py` | Tests for retrieval engine. | 20 | 21/21 | — |
+| `tests/test_retrieval.py` | Tests for retrieval engine. | 22 | 23/24 | — |
 | `tests/test_rls.py` | Row-level security wiring — unit tests (no Postgres required). | 9 | 6/14 | — |
 | `tests/test_rls_integration.py` | Row-level security against real Postgres — tenant isolation layer 3 (fail-closed). | 11 | 14/16 | — |
 | `tests/test_search_integration.py` | BM25 search against real Postgres — regression for the `:version_ids` bind. | 1 | 3/4 | — |
 | `tests/test_security_audit.py` | Audit regressions: tsquery injection + path traversal. | 8 | 1/9 | — |
+| `tests/test_silver.py` | Tests for the LLM-silver annotation layer. No real LLM in default CI. | 26 | 4/29 | — |
 | `tests/test_snapshot.py` | Tests for snapshot management. | 14 | 15/15 | — |
 | `tests/test_summarize.py` | Fase 2 tests: semantic summary + grounding verification. | 15 | 1/17 | — |
 | `tests/test_temporal.py` | Tests for temporal analyzer. | 23 | 24/24 | — |
@@ -108,6 +110,19 @@
 | `scripts/data/miner.py` | Independent contradiction/change miner (DA2). | 8 | 10/10 | — |
 | `scripts/data/pii.py` | PII scanner for fetched PT-PT text (DA1). | 2 | 4/4 | — |
 | `scripts/data/selection.py` | Seeded deterministic document selection for the benchmark corpus (DA1). | 1 | 2/2 | — |
+| `scripts/eval/__init__.py` | Evaluation helpers for Palimpsesto. | 0 | 1/1 | — |
+| `scripts/eval/eval_constructed.py` | Constructed temporal benchmark exploratory eval (LS4.5) — CONSTRUCTED, NOT B8. | 4 | 7/10 | — |
+| `scripts/eval/silver/__init__.py` | LLM-assisted silver-standard annotation (interim, NOT B8). | 0 | 1/1 | — |
+| `scripts/eval/silver/aggregate.py` | Strict / majority aggregation policy (LS2). | 3 | 5/5 | — |
+| `scripts/eval/silver/annotate_sample.py` | Stratified blind sample of silver items for the minimal human step (LS6). | 2 | 3/3 | — |
+| `scripts/eval/silver/annotator.py` | Annotator ensemble (LS1). | 14 | 17/19 | — |
+| `scripts/eval/silver/cache.py` | Content-addressed annotation cache + call budget (LS1). | 8 | 11/12 | — |
+| `scripts/eval/silver/controls.py` | SYNTHETIC-CONTROL known-truth generator (LS3). | 2 | 5/11 | — |
+| `scripts/eval/silver/eval_silver.py` | Silver evaluation of the system (LS4) — SILVER, NOT B8. | 8 | 9/15 | — |
+| `scripts/eval/silver/policy.py` | Pre-committed silver policy (LS2/LS3) — fixed before any real run. | 2 | 3/3 | — |
+| `scripts/eval/silver/review_questions.py` | PT-PT linguistic review of constructed questions (LS5) — flags only. | 2 | 3/5 | — |
+| `scripts/eval/silver/run_silver.py` | Silver run driver (LS1–LS3). Real local Ollama annotation; cached; resumable. | 2 | 7/7 | — |
+| `scripts/eval/silver/schema.py` | Provenance-tier schema validator (LS8 honesty). | 3 | 4/5 | — |
 | `scripts/gen_config_docs.py` | Generate `docs/reference/configuration.md` from the settings model. | 1 | 3/3 | — |
 | `scripts/gen_module_map.py` | Generate `docs/MODULE_MAP.md`: inventory of every module + docstring coverage. | 1 | 5/6 | — |
 | `scripts/gen_openapi.py` | Generate `docs/openapi.json` from the app factory (production-safe config). | 1 | 2/2 | — |
