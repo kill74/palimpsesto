@@ -82,7 +82,6 @@ class TransformersNLIClassifier:
 
     def _classify_pair(self, premise: str, hypothesis: str) -> NLIResult:
         """NLI for one pair via the loaded transformers model; never raises."""
-        """Single pair classification; `unavailable` if backend can't answer."""
         if not self._ensure_loaded():
             return NLIResult(label=DEFAULT_FALLBACK_LABEL, score=0.0, nli_status=UNAVAILABLE)
         try:
