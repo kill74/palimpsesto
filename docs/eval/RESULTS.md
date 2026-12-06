@@ -32,6 +32,35 @@ Comando real: `python3 benchmark/eval_contradictions.py benchmark/data/contradic
 Comando: `PALIMPSESTO_DATABASE_URL=… python -m scripts.eval.eval_constructed --root . --alpha 0 --min-score 0 --persist` · git SHA `4f534a5` · persistido em `eval_runs`.
 Ressalvas: métricas de retrieval, não de resposta; `no_evidence` = 9 e recuperação devolveu resultados em todos (ausência não trivial, mas n pequeno); `first_version_with` n=8. Naturalidade PT-PT por verificar por humano antes de `questions.yaml`.
 
+## B2. Silver (LLM-annotated) — NOT B8, NOT gold
+
+> Banner: **SILVER (LLM-annotated) — NOT B8**. Anotadores são LLMs, nunca humanos; ids `llm:<model>@<digest>:<prompt>`.
+
+**Run real:** modelo `qwen2.5:7b@845dbda0ea48` (100% GPU, AMD ROCm), 2 configurações de prompt (`PA_direct`, `PB_guidelines`) × 3 amostras self-consistency, temperatura 0.2, seed 42, política **strict**. Manifesto: `data/silver/annotator_manifest.json`.
+- **Independência de modelo: NÃO** (um só modelo local; difere por prompt + amostras). Risco residual: vieses partilhados entre anotadores e com o sistema.
+- **Circularidade:** anotador ≠ modelo NLI em teste (`mDeBERTa-v3-base-mnli-xnli`) → sem sobreposição.
+- **Controlos de verdade conhecida (SYNTHETIC-CONTROL):** acurácia por anotador `PA_direct=0.7559`, `PB_guidelines=0.8346` (limiar pré-commitado **0.75**, n=127) → gate passou.
+
+| Cobertura | n | % |
+|---|---|---|
+| `llm_silver` (strict) | 54 | 33.75% |
+| `needs_human` | 106 | 66.25% |
+
+**Achado honesto importante:** **0 itens silver com rótulo `contradiction`** (todos `entailment`); o 7B não deteta a mudança numérica em parágrafos longos e ruidosos, e 66% ficam `needs_human` (muitas vezes porque uma configuração devolveu `unclear` por falha da citação exata). Consequência: **o recall de contradição não é mensurável neste silver**.
+
+**Avaliação do sistema no silver (NLI real `transformers`, split dev/test determinístico, limiar só em dev):**
+| Métrica | Valor |
+|---|---|
+| n silver | 54 (dev 27 / test 27) |
+| limiar (dev) | 0.05 · dev_f1 0.0 |
+| P / R / F1 (contradiction) | **null / null / null** (sem positivos gold) |
+| Confusão (test) | TP 0 · FP 0 · FN 0 · **TN 27** |
+| Abstain | 0.0 |
+| `threshold_source` / `calibrated` | `silver_proxy` / **`proxy`** (nunca `true`) |
+
+Comando: `PALIMPSESTO_NLI_BACKEND=transformers python -m scripts.eval.silver.eval_silver --root . --nli real --persist` · git SHA `1d3e1fd` · persistido em `eval_runs`.
+**Validação humana: 0/40 feita.** Amostra cega de 40 preparada em `data/silver/annotate_sample.draft.yaml` (ver `docs/eval/HUMAN_VALIDATION.md`).
+
 ## C. Validação externa — `external_human_dataset` (NOT B8 — domain/label mismatch)
 | Conjunto | n | Situação |
 |---|---|---|

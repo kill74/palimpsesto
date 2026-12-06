@@ -34,5 +34,12 @@
 - **Benchmark construído:** gold é verdadeiro por construção, mas perguntas **não** foram escritas/revistas por humano (§12) — naturalidade PT-PT por verificar.
 - **Externo:** nenhum dataset humano licenciado usado; ASSIN não mede contradição e é domain-mismatch.
 
+## 5b. Silver standard (LLM-anotado) — NOT B8
+- **Anotador:** `qwen2.5:7b@845dbda0ea48` (GPU AMD ROCm), 2 prompts (`PA_direct`, `PB_guidelines`) × 3 amostras self-consistency, temp 0.2, seed 42, política **strict**. **Não** é independente por modelo (um só LLM local); vieses partilhados possíveis. Anotador ≠ modelo NLI em teste.
+- **Controlos de verdade conhecida (SYNTHETIC-CONTROL):** PA 0.7559 · PB 0.8346 · limiar pré-commitado 0.75 · n=127 → passou.
+- **Cobertura:** 160 itens → 54 `llm_silver` (33.75%), 106 `needs_human` (66.25%). **0 contradições silver** (todas entailment) → recall de contradição não mensurável.
+- **Ficheiros:** `data/silver/contradictions.silver.yaml`, `data/silver/annotator_manifest.json`, `data/silver/annotate_sample.draft.yaml` (40 cegos para revisão humana).
+- **Nunca** `human_verified`: 0 revisões humanas feitas.
+
 ## 6. Estado dos gates
 - **B8 / Fase 4: HUMAN-BLOCKED — 0/40 `human_verified`.** Candidatos: 160 (`auto_proposed`); benchmark: 150 (`constructed`); externo: ausente.

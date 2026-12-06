@@ -11,6 +11,12 @@ L8:
   required_human_items: 40
   candidates_auto_proposed: 160
   candidate_label_source: auto_proposed
+  silver_standard: available
+  silver_items: 54
+  silver_label_source: llm_silver
+  silver_needs_human: 106
+  calibration: proxy
+  silver_note: "LLM-silver (strict, controls passed) mas 0 contradições silver; recall de contradição não mensurável"
   detail: >-
     Candidatos minerados de forma independente (difflib/regras, 14 documentos reais
     Wikipédia PT); 160 itens com proveniência, todos auto_proposed. Nenhum item
@@ -21,6 +27,8 @@ L9:
   id: L9
   title: "Benchmark Fase 4 (§12) com perguntas humanas e concordância"
   state: human_blocked
+  silver_standard: available
+  calibration: proxy
   constructed_items: 150
   constructed_answerable: 141
   constructed_unanswerable: 9
