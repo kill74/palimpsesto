@@ -71,6 +71,9 @@ audit: ## pip-audit --skip-editable
 	pip-audit --skip-editable
 
 # Linting
+secrets-check: ## Scan tracked files for common secret shapes
+	python scripts/check_secrets.py
+
 lint: ## Run linters
 	@echo "$(YELLOW)Running linters...$(NC)"
 	ruff check src/ tests/ benchmark/

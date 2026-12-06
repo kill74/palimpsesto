@@ -7,8 +7,9 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
 from palimpsesto import __version__
@@ -24,6 +25,9 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     """Application lifespan manager."""
+    from palimpsesto.log_config import configure_logging
+
+    configure_logging()
     logger.info("Starting Palimpsesto API")
     try:
         # Test database connection
@@ -81,7 +85,7 @@ app.include_router(api_router, dependencies=[Depends(enforce_endpoint_role)])
 
 @app.get("/health")
 async def health_check() -> dict[str, Any]:
-    """Health check endpoint."""
+    """Liveness endpoint (always answers; DB status reported, never 5xx)."""
     try:
         async with db.session() as session:
             await session.execute(text("SELECT 1"))
@@ -90,12 +94,28 @@ async def health_check() -> dict[str, Any]:
             "version": __version__,
             "database": "connected",
         }
-    except Exception as e:
+    except Exception:
+        # Liveness must not fail the process; details stay in logs.
+        logger.exception("Health check database error")
         return {
             "status": "unhealthy",
             "version": __version__,
-            "database": f"error: {str(e)}",
+            "database": "unavailable",
         }
+
+
+@app.get("/ready")
+async def readiness_check() -> Response:
+    """Readiness endpoint: 200 when the DB is reachable, 503 otherwise."""
+    try:
+        async with db.session() as session:
+            await session.execute(text("SELECT 1"))
+    except Exception:
+        logger.exception("Readiness check failed")
+        return JSONResponse(
+            status_code=503, content={"status": "not_ready", "database": "unavailable"}
+        )
+    return JSONResponse(status_code=200, content={"status": "ready", "database": "connected"})
 
 
 @app.get("/")

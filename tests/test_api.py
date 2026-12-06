@@ -260,3 +260,50 @@ class TestAskErrorDisclosure:
         body = response.text
         assert secret not in body
         assert "internal_error" in body
+
+
+class TestReadiness:
+    """Readiness must be 503 without DB and 200 with DB."""
+
+    def test_ready_503_without_database(self, client: TestClient, monkeypatch) -> None:
+        import palimpsesto.api.main as main_module
+
+        class _Boom:
+            def __init__(self, *a, **k) -> None:
+                raise RuntimeError("db down")
+
+        monkeypatch.setattr(main_module.db, "session", lambda *a, **k: _Boom())
+        response = client.get("/ready")
+        assert response.status_code == 503
+        assert response.json()["status"] == "not_ready"
+        assert "db down" not in response.text  # no internal detail leaked
+
+    def test_ready_200_with_database(self, client: TestClient, monkeypatch) -> None:
+        import palimpsesto.api.main as main_module
+
+        class _Sess:
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *a) -> bool:
+                return False
+
+            async def execute(self, *a, **k) -> None:
+                return None
+
+        monkeypatch.setattr(main_module.db, "session", lambda *a, **k: _Sess())
+        response = client.get("/ready")
+        assert response.status_code == 200
+        assert response.json() == {"status": "ready", "database": "connected"}
+
+    def test_health_does_not_leak_exception(self, client: TestClient, monkeypatch) -> None:
+        import palimpsesto.api.main as main_module
+
+        class _Boom:
+            def __init__(self, *a, **k) -> None:
+                raise RuntimeError("SECRET_DB_DETAIL")
+
+        monkeypatch.setattr(main_module.db, "session", lambda *a, **k: _Boom())
+        response = client.get("/health")
+        assert response.status_code == 200
+        assert "SECRET_DB_DETAIL" not in response.text

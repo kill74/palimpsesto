@@ -38,7 +38,7 @@ from palimpsesto.db.session import _principal_tenant, get_db
 HTTP_METHODS = {"get", "post", "put", "patch", "delete", "head", "options", "trace"}
 # App-level routes, not behind the api_router (no auth dependency): health
 # probes and the API landing page must stay reachable unauthenticated.
-INFRA_PATHS = {"/", "/health"}
+INFRA_PATHS = {"/", "/health", "/ready"}  # unauthenticated infra probes
 
 ISSUER = "https://idp.example.com"
 AUDIENCE = "palimpsesto"
@@ -78,7 +78,7 @@ def test_registry_has_no_stale_entries() -> None:
 
 
 def test_infra_routes_are_not_enforced() -> None:
-    """/ and /health are intentionally outside the registry (unenforced)."""
+    """/, /health and /ready are intentionally outside the registry (infra probes)."""
     for path in INFRA_PATHS:
         assert required_role("GET", path) is None
 

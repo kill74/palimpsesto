@@ -20,6 +20,7 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import (
     DeclarativeBase,
     Mapped,
@@ -215,7 +216,10 @@ class Contradiction(Base):
     nli_score_ab: Mapped[float | None] = mapped_column(Float)
     nli_score_ba: Mapped[float | None] = mapped_column(Float)
     as_of: Mapped[date | None] = mapped_column(nullable=True)
-    signals: Mapped[object | None] = mapped_column(JSON, nullable=True)
+    # JSONB on PostgreSQL (indexable/operators); plain JSON on SQLite tests.
+    signals: Mapped[object | None] = mapped_column(
+        JSON().with_variant(JSONB, "postgresql"), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

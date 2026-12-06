@@ -7,7 +7,7 @@
 | `src/palimpsesto/__init__.py` | Palimpsesto - Base de conhecimento com memória temporal para documentos versionados. | 0 | 1/1 | — |
 | `src/palimpsesto/api/__init__.py` | API package. | 0 | 1/1 | — |
 | `src/palimpsesto/api/auth.py` | Authentication (none \| api_key \| oidc), principal model and production config validation | 13 | 22/22 | — |
-| `src/palimpsesto/api/main.py` | FastAPI application for Palimpsesto. | 3 | 4/4 | — |
+| `src/palimpsesto/api/main.py` | FastAPI application for Palimpsesto. | 4 | 5/5 | — |
 | `src/palimpsesto/api/ratelimit.py` | In-memory per-client rate limiting (WP2.2). | 6 | 11/11 | — |
 | `src/palimpsesto/api/rbac.py` | RBAC: central endpoint -> minimum role registry + enforcement (WP1 authZ). | 2 | 3/3 | — |
 | `src/palimpsesto/api/routes/__init__.py` | API routes. | 0 | 1/1 | — |
@@ -36,9 +36,10 @@
 | `src/palimpsesto/ingest/pipeline.py` | Main ingestion pipeline for document versioning. | 4 | 12/12 | — |
 | `src/palimpsesto/ingest/snapshot.py` | File snapshot management for document versioning. | 6 | 8/8 | — |
 | `src/palimpsesto/llm/__init__.py` | LLM package. | 0 | 1/1 | — |
-| `src/palimpsesto/llm/client.py` | LLM client for Ollama integration. | 7 | 10/10 | — |
+| `src/palimpsesto/llm/client.py` | LLM client for Ollama integration. | 7 | 11/11 | — |
 | `src/palimpsesto/llm/nli.py` | NLI (natural language inference) classifier abstraction. | 15 | 21/21 | — |
 | `src/palimpsesto/llm/nli_transformers.py` | Dedicated multilingual NLI backend via HuggingFace transformers. | 3 | 9/9 | — |
+| `src/palimpsesto/log_config.py` | Logging configuration (text or structured JSON). | 3 | 4/4 | — |
 | `src/palimpsesto/retrieval/__init__.py` | Retrieval package. | 0 | 1/1 | — |
 | `src/palimpsesto/retrieval/temporal.py` | Temporal retrieval engine with hybrid search (BM25 + vectors). | 4 | 13/13 | — |
 | `src/palimpsesto/temporal/__init__.py` | Temporal package. | 0 | 1/1 | — |
@@ -51,9 +52,10 @@
 | `tests/test_adversarial_phase2x.py` | Fase 2.x adversarial cases (no Ollama; deterministic + conservative). | 6 | 7/9 | — |
 | `tests/test_align.py` | Fase 2 tests: section alignment. | 22 | 2/28 | — |
 | `tests/test_annotate.py` | Tests for the human annotation CLI (DA5). State machine only; no human data. | 9 | 10/10 | — |
-| `tests/test_api.py` | Tests for API endpoints. | 28 | 28/32 | — |
+| `tests/test_api.py` | Tests for API endpoints. | 32 | 29/44 | — |
 | `tests/test_auth_oidc.py` | WP1: OIDC/JWT authentication + principal model unit tests. | 33 | 12/35 | — |
 | `tests/test_authz_matrix.py` | WP1-C6: auth matrix parametrized over the OpenAPI route list. | 16 | 5/20 | — |
+| `tests/test_check_secrets.py` | Tests for the pattern-based secret scanner (synthetic fixtures). | 2 | 1/3 | — |
 | `tests/test_chunking.py` | Tests for text chunking. | 20 | 21/21 | — |
 | `tests/test_classify.py` | Fase 2 tests: change classification. | 19 | 2/21 | — |
 | `tests/test_cli.py` | Tests for CLI commands. | 18 | 20/23 | — |
@@ -67,7 +69,8 @@
 | `tests/test_external_nli.py` | Tests for external NLI proxy evaluation (DA4). Synthetic stand-in only. | 5 | 6/7 | — |
 | `tests/test_forbidden_wording.py` | Forbidden-wording guard (LS8.4). | 1 | 2/2 | — |
 | `tests/test_hash.py` | Tests for content hashing. | 17 | 18/18 | — |
-| `tests/test_llm.py` | Tests for LLM client. | 21 | 22/22 | — |
+| `tests/test_llm.py` | Tests for LLM client. | 26 | 23/28 | — |
+| `tests/test_log_config.py` | Tests for structured logging configuration. | 3 | 1/5 | — |
 | `tests/test_miner.py` | Tests for the independent change miner (DA2). Synthetic fixtures only. | 6 | 7/8 | — |
 | `tests/test_models.py` | Tests for database models. | 23 | 24/24 | — |
 | `tests/test_nli.py` | Fase 2 tests: NLI classifier (no Ollama needed). | 23 | 1/24 | — |
@@ -87,13 +90,15 @@
 | `tests/test_temporal.py` | Tests for temporal analyzer. | 23 | 24/24 | — |
 | `tests/test_tenant_scoping.py` | WP1: tenant scoping in the session layer (data layer, not routes). | 13 | 6/15 | — |
 | `tests/test_wikipedia_fetch.py` | Tests for the Wikipedia dump fetcher (DA1). Synthetic XML only; no network. | 6 | 7/9 | — |
-| `alembic/env.py` | Alembic environment configuration. | 2 | 3/3 | — |
+| `alembic/env.py` | Alembic environment configuration. | 3 | 4/4 | — |
 | `alembic/versions/001_initial_schema.py` | Initial schema. | 2 | 3/3 | — |
 | `alembic/versions/002_contradictions_phase3.py` | Phase 3 contradictions: additive nullable columns on `contradictions`. | 2 | 1/3 | — |
 | `alembic/versions/003_tenant_id.py` | WP1: tenant isolation — add `tenant_id` to tenant-scoped tables. | 2 | 1/3 | — |
 | `alembic/versions/004_rls.py` | WP1: row-level security — database-level tenant isolation (layer 3). | 2 | 1/3 | — |
+| `alembic/versions/005_timestamps_not_null.py` | Align timestamp columns with the ORM: SET NOT NULL (backfilled). | 2 | 3/3 | — |
 | `scripts/__init__.py` | Repository scripts (fetchers, validators, generators). | 0 | 1/1 | — |
 | `scripts/check_docs_only.py` | Verify a diff changes no executable code — documentation-only proof. | 1 | 8/14 | — |
+| `scripts/check_secrets.py` | Pattern-based secret scan of tracked files (CI + local). | 4 | 5/5 | — |
 | `scripts/data/__init__.py` | Data acquisition layer for Palimpsesto (DA0–DA4). | 0 | 1/1 | — |
 | `scripts/data/annotate.py` | Human annotation CLI for contradiction candidates (DA5). | 13 | 14/15 | — |
 | `scripts/data/build_candidates.py` | Build DA2 contradiction candidates from the real corpus (independent miner). | 2 | 3/3 | — |

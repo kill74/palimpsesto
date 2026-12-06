@@ -44,6 +44,30 @@ target_metadata = Base.metadata
 # ... etc.
 
 
+def include_object(object: object, name: str | None, type_: str, reflected: bool, compare_to: object) -> bool:
+    """Autogenerate filter for migration-owned physical objects.
+
+    Indexes are created/tuned by migrations (the ORM declares none) and
+    `chunks.tsv` is maintained by a PostgreSQL trigger, so both are excluded
+    from `alembic check`/autogenerate comparisons. Everything else (tables,
+    columns, types, nullability) IS compared.
+
+    Args:
+        object: The schema object being compared.
+        name: Its name (if any).
+        type_: One of "table", "column", "index", ...
+        reflected: Whether it came from the database.
+        compare_to: The metadata counterpart, if any.
+
+    Returns:
+        True to include the object in the comparison.
+    """
+    del object, reflected, compare_to
+    if type_ == "index":
+        return False
+    return not (type_ == "column" and name == "tsv")
+
+
 def run_migrations_offline() -> None:
     """Run migrations in 'offline' mode.
 
@@ -61,6 +85,7 @@ def run_migrations_offline() -> None:
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
+        include_object=include_object,
     )
 
     with context.begin_transaction():
@@ -99,6 +124,7 @@ def run_migrations_online() -> None:
         context.configure(
             connection=connection,
             target_metadata=target_metadata,
+            include_object=include_object,
         )
 
         with context.begin_transaction():
