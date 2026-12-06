@@ -46,7 +46,7 @@ JWKS_URL = "https://idp.example.com/.well-known/jwks.json"
 API_KEY = "correct-key"
 
 HTTP_METHODS = {"get", "post", "put", "patch", "delete", "head", "options", "trace"}
-INFRA_PATHS = {"/", "/health"}
+INFRA_PATHS = {"/", "/health", "/ready", "/metrics"}  # unauthenticated infra probes
 
 # All non-infra OpenAPI operations — the parametrization source for the
 # per-route role matrix (registry coverage itself is asserted in test_rbac).

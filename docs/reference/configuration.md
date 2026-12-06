@@ -22,7 +22,9 @@
 | `PALIMPSESTO_LLM_MODEL` | `str` | `'qwen2.5:14b'` | LLM model name for generation |
 | `PALIMPSESTO_LLM_TEMPERATURE` | `float` | `0.1` | LLM temperature for generation |
 | `PALIMPSESTO_LOCAL_FILES_ONLY` | `bool` | `False` | Offline NLI HF cache |
+| `PALIMPSESTO_LOG_FORMAT` | `Literal` | `'text'` | Log output format: text (default) or structured json |
 | `PALIMPSESTO_LOG_LEVEL` | `str` | `'INFO'` | Logging level |
+| `PALIMPSESTO_METRICS_ENABLED` | `bool` | `False` | Expose Prometheus /metrics (internal network only; default off) |
 | `PALIMPSESTO_NLI_BACKEND` | `str` | `'transformers'` | NLI backend: transformers \| ollama \| fake |
 | `PALIMPSESTO_NLI_MODEL` | `str` | `'MoritzLaurer/mDeBERTa-v3-base-mnli-xnli'` | NLI model name for contradiction detection |
 | `PALIMPSESTO_OIDC_ALGORITHMS` | `list` | (fábrica) | JWT algorithm allow-list; `none` is never accepted |
@@ -34,6 +36,9 @@
 | `PALIMPSESTO_OIDC_SCOPES_CLAIM` | `str` | `'scopes'` | Token claim carrying OAuth scopes |
 | `PALIMPSESTO_OIDC_TENANT_CLAIM` | `str` | `'tenant_id'` | Token claim carrying the tenant id |
 | `PALIMPSESTO_OLLAMA_BASE_URL` | `str` | `'http://localhost:11434'` | Ollama server base URL |
+| `PALIMPSESTO_OLLAMA_MAX_RETRIES` | `int` | `2` | Retries for transient Ollama/HTTP failures |
+| `PALIMPSESTO_OLLAMA_RETRY_BACKOFF` | `float` | `0.5` | Base seconds for exponential backoff with jitter |
+| `PALIMPSESTO_OLLAMA_TIMEOUT` | `float` | `120.0` | Timeout (s) for Ollama generation calls |
 | `PALIMPSESTO_RATE_LIMIT_AUTH_REQUESTS` | `int` | `20` | Stricter max per window for unauthenticated requests |
 | `PALIMPSESTO_RATE_LIMIT_ENABLED` | `bool` | `False` | Enable in-memory rate limiting |
 | `PALIMPSESTO_RATE_LIMIT_REQUESTS` | `int` | `100` | Max requests per window per client |

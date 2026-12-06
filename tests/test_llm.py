@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock, patch
 
+import httpx
 import pytest
+import respx
 
 from palimpsesto.llm.client import LLMError, LLMResponse, OllamaClient
 
@@ -261,3 +263,71 @@ class TestLLMError:
 
         assert str(error) == "Test error"
         assert isinstance(error, Exception)
+
+
+class TestOllamaRetries:
+    """Transient Ollama failures are retried; permanent ones are not."""
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_retries_transient_then_succeeds(self, monkeypatch) -> None:
+        from palimpsesto.config import settings
+        from palimpsesto.llm.client import OllamaClient
+
+        monkeypatch.setattr(settings, "ollama_retry_backoff", 0.0)
+        route = respx.post("http://localhost:11434/api/generate").mock(
+            side_effect=[httpx.Response(503), httpx.Response(200, json={"response": "ok", "done": True})]
+        )
+        client = OllamaClient(base_url="http://localhost:11434", model="m")
+        response = await client.generate("hi")
+        assert response.text == "ok"
+        assert route.call_count == 2
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_non_retryable_status_raises_immediately(self, monkeypatch) -> None:
+        from palimpsesto.config import settings
+        from palimpsesto.llm.client import LLMError, OllamaClient
+
+        monkeypatch.setattr(settings, "ollama_retry_backoff", 0.0)
+        route = respx.post("http://localhost:11434/api/generate").mock(return_value=httpx.Response(400))
+        client = OllamaClient(base_url="http://localhost:11434", model="m")
+        with pytest.raises(LLMError):
+            await client.generate("hi")
+        assert route.call_count == 1
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_exhausted_retries_raise(self, monkeypatch) -> None:
+        from palimpsesto.config import settings
+        from palimpsesto.llm.client import LLMError, OllamaClient
+
+        monkeypatch.setattr(settings, "ollama_retry_backoff", 0.0)
+        monkeypatch.setattr(settings, "ollama_max_retries", 2)
+        route = respx.post("http://localhost:11434/api/generate").mock(return_value=httpx.Response(503))
+        client = OllamaClient(base_url="http://localhost:11434", model="m")
+        with pytest.raises(LLMError):
+            await client.generate("hi")
+        assert route.call_count == 3  # initial + 2 retries
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_retry_after_is_honoured(self, monkeypatch) -> None:
+        import palimpsesto.llm.client as client_module
+        from palimpsesto.llm.client import OllamaClient
+
+        delays: list[float] = []
+
+        async def _fake_sleep(seconds: float) -> None:
+            delays.append(seconds)
+
+        monkeypatch.setattr(client_module.asyncio, "sleep", _fake_sleep)
+        respx.post("http://localhost:11434/api/generate").mock(
+            side_effect=[
+                httpx.Response(429, headers={"Retry-After": "7"}),
+                httpx.Response(200, json={"response": "ok", "done": True}),
+            ]
+        )
+        client = OllamaClient(base_url="http://localhost:11434", model="m")
+        await client.generate("hi")
+        assert delays and delays[0] == 7.0

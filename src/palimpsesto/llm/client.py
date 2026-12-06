@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import random
 from dataclasses import dataclass
 from typing import Any
 
@@ -11,6 +13,68 @@ import httpx
 from palimpsesto.config import settings
 
 logger = logging.getLogger(__name__)
+
+_RETRYABLE_STATUS = {429, 500, 502, 503, 504}
+
+
+async def _post_with_retries(
+    client: httpx.AsyncClient,
+    url: str,
+    *,
+    json: dict[str, Any],
+    timeout: float,
+    max_retries: int | None = None,
+    backoff: float | None = None,
+) -> httpx.Response:
+    """Send a request, retrying transient failures with jitter.
+
+    Retries on transport errors and HTTP 429/500/502/503/504, honouring a
+    numeric `Retry-After` (capped at 30 s). Non-retryable statuses raise
+    immediately via `raise_for_status`.
+
+    Args:
+        client: Async HTTP client.
+        url: Absolute URL.
+        json: Request body.
+        timeout: Per-attempt timeout in seconds.
+        max_retries: Overrides `settings.ollama_max_retries`.
+        backoff: Overrides `settings.ollama_retry_backoff`.
+
+    Returns:
+        The successful response.
+
+    Raises:
+        LLMError: On a non-retryable HTTP status or when retries are exhausted.
+    """
+    retries = settings.ollama_max_retries if max_retries is None else max_retries
+    base = settings.ollama_retry_backoff if backoff is None else backoff
+    last_exc: Exception | None = None
+    for attempt in range(retries + 1):
+        delay = base * (2**attempt)
+        if delay:
+            delay += random.uniform(0, delay * 0.1)  # jitter
+        try:
+            response = await client.post(url, json=json, timeout=timeout)
+        except httpx.TransportError as exc:
+            last_exc = exc
+        else:
+            if response.status_code not in _RETRYABLE_STATUS:
+                try:
+                    response.raise_for_status()
+                except httpx.HTTPStatusError as exc:
+                    raise LLMError(f"Ollama HTTP error: {exc}") from exc
+                return response
+            last_exc = httpx.HTTPStatusError(
+                f"HTTP {response.status_code}", request=response.request, response=response
+            )
+            retry_after = response.headers.get("Retry-After", "")
+            if isinstance(retry_after, str) and retry_after.strip().isdigit():
+                delay = float(min(int(retry_after), 30))
+        if attempt < retries:
+            await asyncio.sleep(delay)
+    if last_exc is None:
+        raise LLMError("Ollama request failed with no recorded error")
+    raise LLMError(f"Ollama request failed after retries: {last_exc}") from last_exc
 
 
 @dataclass
@@ -96,12 +160,12 @@ class OllamaClient:
 
         try:
             async with httpx.AsyncClient() as client:
-                response = await client.post(
+                response = await _post_with_retries(
+                    client,
                     f"{self.base_url}/api/generate",
                     json=payload,
-                    timeout=120.0,
+                    timeout=settings.ollama_timeout,
                 )
-                response.raise_for_status()
                 data = response.json()
 
                 return LLMResponse(
@@ -146,7 +210,8 @@ class OllamaClient:
 
         try:
             async with httpx.AsyncClient() as client:
-                response = await client.post(
+                response = await _post_with_retries(
+                    client,
                     f"{self.base_url}/api/embeddings",
                     json={
                         "model": model,
@@ -154,7 +219,6 @@ class OllamaClient:
                     },
                     timeout=30.0,
                 )
-                response.raise_for_status()
                 data = response.json()
                 return list(data.get("embedding", []))
         except Exception as e:

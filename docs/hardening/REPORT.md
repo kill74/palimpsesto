@@ -308,3 +308,12 @@ Nada pushed; output real desta data; gate WP2 verde.
 ### LS5 (review PT-PT das 150 perguntas construídas)
 - Modelo `qwen2.5:7b`, 150 chamadas: **149/150 flagged** (issues: `ambiguous` 148, `answer_leakage` 119, `pt_pt` 4, `awkward` 2, `br_ism` 1). `answer_leakage` é real por construção (os templates citam o trecho que contém a resposta). É revisão **LLM**, possível over-flagging, **não humana**; sugestões guardadas em `data/silver/questions.review.yaml` (gitignored) e **não aplicadas**; nenhum `gold_answer`/span alterado.
 - Consequência honesta: as perguntas construídas **não estão prontas**; precisam de reescrita/verificação humana (§12).
+
+## 21. Ops hardening batch 1 (branch `feat/production-hardening`, nada pushed)
+
+- **Readiness:** `GET /ready` → 200 `{"status":"ready"}` quando a BD responde, **503** caso contrário (probes k8s); `/health` deixou de expor `str(e)` (só log). Testes de 200/503 sem vazar detalhe.
+- **Logging estruturado:** `palimpsesto/log_config.py` (`JsonFormatter`, `configure_logging` idempotente); `PALIMPSESTO_LOG_FORMAT=text|json` (default `text`, retrocompatível). O formatter define `record.message` (paridade com `logging.Formatter`).
+- **Reliability Ollama:** `_post_with_retries` (jitter exponencial, honra `Retry-After` até 30 s, retry só em transporte/429/5xx), `PALIMPSESTO_OLLAMA_TIMEOUT/MAX_RETRIES/RETRY_BACKOFF`. 4 testes respx: sucesso após 503, 400 sem retry, esgotamento (3 tentativas), `Retry-After`.
+- **Drift ORM↔migrações:** `signals` passou a `JSON().with_variant(JSONB, "postgresql")`; migração **`005_timestamps_not_null`** (backfill + NOT NULL em `documents.created_at/updated_at`, `document_versions.ingested_at`, `contradictions.created_at/updated_at`, `eval_runs.created_at`). `alembic/env.py` exclui do autogenerate apenas índices (geridos por migrações) e `chunks.tsv` (trigger). **`alembic check` → "No new upgrade operations detected"** e passa a correr em CI.
+- **Secret scan:** `scripts/check_secrets.py` (padrões: chaves privadas, AWS, GitHub, Slack, Google, JWT), testado com positivos/negativos sintéticos, no CI; repo real → **clean**.
+- **Gate real (pós-mudanças):** `ruff` ✅ · `mypy --strict` **43 ficheiros** ✅ · `pytest -m 'not integration'` **554 passed** ✅ · `pytest -m integration` **11 passed, 1 skipped** ✅ · `bandit -ll` ✅ · `pip-audit` ✅ · `make docs-check` (3.12.16) ✅ · `alembic check` ✅.

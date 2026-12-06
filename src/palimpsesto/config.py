@@ -162,6 +162,25 @@ class Settings(BaseSettings):
         default="INFO",
         description="Logging level",
     )
+    metrics_enabled: bool = Field(
+        default=False,
+        description="Expose Prometheus /metrics (internal network only; default off)",
+    )
+    log_format: Literal["text", "json"] = Field(
+        default="text",
+        description="Log output format: text (default) or structured json",
+    )
+
+    # Ollama/HTTP reliability
+    ollama_timeout: float = Field(
+        default=120.0, gt=0, description="Timeout (s) for Ollama generation calls"
+    )
+    ollama_max_retries: int = Field(
+        default=2, ge=0, description="Retries for transient Ollama/HTTP failures"
+    )
+    ollama_retry_backoff: float = Field(
+        default=0.5, ge=0, description="Base seconds for exponential backoff with jitter"
+    )
 
     # LLM generation
     llm_temperature: float = Field(
