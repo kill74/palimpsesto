@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pytest
 from benchmark.eval_contradictions import (
     GoldPair,
     _split,
@@ -48,3 +49,28 @@ class TestMetrics:
         assert len(dev) + len(test) == 10
         dev2, test2 = _split(pairs, seed=42)
         assert [p.id for p in dev] == [p.id for p in dev2]
+
+
+@pytest.mark.asyncio
+async def test_unavailable_nli_is_unverified_not_negative(tmp_path, monkeypatch) -> None:
+    """NLI-unavailable pairs are excluded (None metrics), never a 0-contradiction."""
+    import yaml
+    from benchmark import eval_contradictions as ev
+
+    pairs = [
+        {"id": str(i), "text_a": "a", "text_b": "b", "gold_label": "neutral", "gold_contradiction": False}
+        for i in range(ev.MIN_GOLD_PAIRS)
+    ]
+    gold = tmp_path / "gold.yaml"
+    gold.write_text(yaml.safe_dump({"version": 1, "pairs": pairs}), encoding="utf-8")
+
+    async def _unavailable(*_a, **_k):
+        return (False, 0.0, "neutral", False)  # nli_ok=False
+
+    monkeypatch.setattr(ev, "_score_pair", _unavailable)
+    report = await ev.evaluate(str(gold), nli_mode="fake")
+    for mode in ev.MODES:
+        test = report["modes"][mode]["test"]
+        assert test["precision"] is None and test["f1"] is None
+        assert report["modes"][mode]["n_test_scored"] == 0
+        assert report["modes"][mode]["unverified_rate"] == 1.0

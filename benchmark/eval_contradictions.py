@@ -228,7 +228,6 @@ async def evaluate(
         nli = FakeNLI(default=NLIResult(label="neutral", score=0.0))
 
     dev, test = _split(pairs)
-    gold_test = [p.is_contradiction_gold for p in test]
 
     report: dict[str, Any] = {
         "seed": SEED,
@@ -263,21 +262,25 @@ async def evaluate(
             best_t, dev_f1 = pick_threshold([p.is_contradiction_gold for p in dev], dev_scores)
 
         # ---- TEST: evaluate with chosen threshold (no tuning on test) ----
-        pred_test: list[bool] = []
-        score_test: list[float] = []
-        pred_labels: list[str] = []
+        # NLI-unavailable pairs are UNVERIFIED: excluded from the metrics (never
+        # counted as a "no contradiction" prediction), but reported.
+        scored: list[tuple[bool, bool, str]] = []  # (gold, pred, pred_label)
         nli_ok_test = True
+        unscored = 0
         for p in test:
-            is_c, sc, lab, ok = await _score_pair(p, mode, nli, best_t)
+            is_c, _sc, lab, ok = await _score_pair(p, mode, nli, best_t)
             if not ok:
                 nli_ok_test = False
-            pred_test.append(is_c)
-            score_test.append(sc)
-            pred_labels.append(lab)
+                unscored += 1
+                continue
+            scored.append((p.is_contradiction_gold, is_c, lab))
 
-        tp, fp, fn = _confusion(gold_test, pred_test)
+        gold_eval = [g for g, _, _ in scored]
+        pred_eval = [c for _, c, _ in scored]
+        pred_labels = [lab for _, _, lab in scored]
+        tp, fp, fn = _confusion(gold_eval, pred_eval)
         prec, rec, f1 = prf(tp, fp, fn)
-        ci = bootstrap_ci(gold_test, pred_test)
+        ci = bootstrap_ci(gold_eval, pred_eval)
 
         report["modes"][mode] = {
             "threshold_chosen_on_dev": best_t,
@@ -294,7 +297,12 @@ async def evaluate(
                 "fn": fn,
             },
             "nli_available": nli_ok_test,
-            "accuracy_per_label": accuracy_per_label([p.gold_label for p in test], pred_labels),
+            "n_test_scored": len(scored),
+            "n_test_unscored": unscored,
+            "unverified_rate": round(unscored / len(test), 4) if test else 0.0,
+            "accuracy_per_label": accuracy_per_label(
+                [p.gold_label for p, _, _ in scored], pred_labels
+            ),
         }
 
     report["nli_available_overall"] = nli_available_overall
