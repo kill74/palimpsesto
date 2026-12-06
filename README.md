@@ -47,9 +47,10 @@ Status reflects `main` and the current CI state.
 | **Grounded Q&A** | Ollama LLM, delimited excerpts, source/version/section/page/date citations, `confidence`, warnings for multiple versions and contradictions, prompt-injection safeguards, excerpt fallback. | Implemented |
 | **Semantic diff** | Section alignment (cosine + `linear_sum_assignment`, positional fallback); `inalterada`, `adicionada`, `removida`, `alterada_no_significado`, `reformulada_mesmo_significado`; SHA-256; numeric/date/negation rules; symmetric NLI; grounded summaries. | Implemented |
 | **Substitution** | `supersedes` candidate detection (title, similarity, dates, `revoga`/`altera`/`substitui`/`em vez de`); scored suggestions, never applied automatically. | Implemented |
-| **Contradictions** | Time-valid, cross-document candidates; `nli_only`/`rules_only`/`hybrid`; symmetric NLI; numeric rules; hard negatives; batching; cache; review state machine; API + Q&A warnings. | **B1–B7 implemented; B8 calibration awaits annotated data** |
+| **Contradictions** | Time-valid, cross-document candidates; `nli_only`/`rules_only`/`hybrid`; symmetric NLI; numeric rules; hard negatives; batching; cache; review state machine; API + Q&A warnings. | **B1–B7 implemented; B8 awaits `human_verified` data (0/40)** |
 | **Connectors** | Local folders (v1). SharePoint / Microsoft Graph. | v1; SharePoint v2 |
-| **Evaluation** | Reproducible baselines B0–B3, seeded runs, bootstrap 95%, `eval_runs`; diff / contradiction / NLI-backend tools. | Pipeline implemented; real evaluation requires annotated gold |
+| **Evaluation** | Reproducible baselines B0–B3, seeded runs, bootstrap 95%, `eval_runs`; diff / contradiction / NLI-backend tools; LLM-**silver** and **constructed** exploratory sets. | Pipeline implemented; silver + constructed available; real B8 evaluation requires human-verified gold |
+| **Data acquisition** | Manifest-validated fetch (licence/PII gates), seeded document selection, independent change miner, constructed temporal QA. | Implemented for sources with verifiable licences |
 
 ### NLI backends
 
@@ -130,7 +131,7 @@ palimpsesto/
 ├── Makefile                    # Setup, tests, lint, evaluation
 ├── Dockerfile / docker-compose.yml
 ├── pyproject.toml / alembic.ini / .env.example
-├── alembic/                    # Migrations 001, 002
+├── alembic/                    # Migrations 001–004 (004 = row-level security)
 ├── src/palimpsesto/
 │   ├── api/                    # FastAPI routes + schemas
 │   ├── cli/                    # Typer commands
@@ -143,11 +144,12 @@ palimpsesto/
 │   ├── db/                     # SQLAlchemy models + sessions
 │   └── config.py
 ├── benchmark/                  # Gold data, guidelines, evaluation scripts
+├── scripts/                    # data/ fetchers+miner, eval/ silver tooling
 ├── tests/                      # Unit, API, integration
-├── docs/                       # Pages, report, limitations
+├── docs/                       # Pages, report, limitations, data/ + eval/ datasheets
 ├── examples/                   # Synthetic versioned holiday-policy example
 ├── .github/workflows/          # CI + Pages
-└── data/                       # Local snapshots (gitignored)
+└── data/                       # Local snapshots + fetched corpus (gitignored)
 ```
 
 ## Requirements and installation
@@ -187,7 +189,7 @@ make setup-db                  # alembic upgrade head
 ollama pull bge-m3
 ```
 
-Schema via **Alembic only**. `docker-init.sql` enables `pgvector`. `002_contradictions_phase3` additive nullable.
+Schema via **Alembic only**. `docker-init.sql` enables `pgvector`. Migrations 001–004: `002_contradictions_phase3` additive nullable; `003_tenant_id`; `004_rls` (row-level security).
 
 **Verify:** `make test`, `make lint`, `make test-integration`, `palimpsesto health`, `curl localhost:8000/health`, `http://localhost:8000/docs`.
 
@@ -212,6 +214,7 @@ Loaded from `.env` + env; **prefix `PALIMPSESTO_`.** `.env.example`. **Never com
 | `PALIMPSESTO_CONTRADICTION_THRESHOLD` | `0.7` | detection threshold |
 | `PALIMPSESTO_DIFF_MIN_SIMILARITY` | `0.3` | section alignment |
 | `PALIMPSESTO_DATA_DIR` | `./data` | snapshots |
+| `PALIMPSESTO_CONTACT` | `palimpsesto@example.invalid` | Contact in the data-fetch `User-Agent` (placeholder; set a real one) |
 | `PALIMPSESTO_LOG_LEVEL` | `INFO` | logging |
 
 `nli_backend=ollama` uses configured LLM; `fake` for tests. `POSTGRES_PASSWORD` for Compose. Unavailable NLI → `unavailable`.
@@ -328,10 +331,10 @@ erDiagram
 - No embeddings → `positional`; similarity not type guarantee. 
 - Renamed section→add+remove; `section=None`; metadata noise. 
 - No OCR; SharePoint v2. 
-- **B8 / Phase-4 blocked until annotated data; not production.** 
-- Hybrid thresholds uncalibrated without gold; summary may fall back. 
+- **B8 / Phase 4 remains HUMAN-BLOCKED: 0/40 `human_verified`. Not production.** Silver (LLM-annotated) and constructed results exist but are **NOT B8**. 
+- Hybrid thresholds uncalibrated without gold (calibration = proxy only); summary may fall back. 
 
-See `docs/limitations.md`.
+See `docs/LIMITATIONS.md`, `docs/limitations.yaml`, `docs/data/DATASHEET.md`, `docs/eval/RESULTS.md`.
 
 ## Evaluation and testing
 
@@ -340,11 +343,20 @@ Real annotated gold; **never invent benchmarks.** Tests ≠ accuracy. Seeds `42`
 | Command | Purpose | Data |
 |---|---|---|
 | `make eval-diff` | diff P/R/F1 + alignment; `--nli real\|fake` | `diff_gold.yaml` |
-| `make eval-contradictions` | per-label, dev-selected threshold→test, per-model, **bootstrap 95%** | `contradiction_gold.yaml` **≥40** |
+| `make eval-contradictions` | per-label, dev-selected threshold→test, per-model, **bootstrap 95%** | `contradiction_gold.yaml` **≥40 human-verified** |
 | `make eval-nli` | Transformers vs Ollama: agreement, kappa, runtime | eval set |
 | `make eval` | Fase4 B0–B3, 3 seeds, bootstrap, `eval_runs`, accuracy not fabricated | `questions.yaml` |
+| `make eval-contradictions-silver` | SILVER (LLM-annotated) — NOT B8: P/R/F1+CIs, coverage, `calibrated=proxy` | `data/silver/contradictions.silver.yaml` |
+| `make eval-constructed` | CONSTRUCTED — NOT B8: retrieval-level metrics on temporal QA | `data/benchmark/questions.draft.yaml` |
+| `make data-fetch` | verify fetched corpus hashes against the manifest (drift → error) | `data/manifest.yaml` |
+| `make annotate-contradictions` | human review (resumable, blind mode); writes `human_verified` only | DA2 candidates |
+| `make annotate-sample` | stratified blind 40-item sample from silver for human validation | silver set |
 
-Threshold on **dev**, never test. Synthetic only smoke. Missing gold → `blocked`/`N/A`. `make benchmark-draft`, `make contradiction-draft`, `make contradiction-synthetic-smoke`. `benchmark/annotation_guidelines.md`, `docs/report.md`, `docs/limitations.md`.
+Threshold on **dev**, never test. Synthetic only smoke. Missing gold → `blocked`/`N/A`. `make benchmark-draft`, `make contradiction-draft`, `make contradiction-synthetic-smoke`. `benchmark/annotation_guidelines.md`, `docs/report.md`, `docs/LIMITATIONS.md`.
+
+### Data and annotation status (honest)
+
+Evaluated on an LLM-annotated silver-standard set (n=54 silver of 160 annotated; 106 `needs_human`; strict agreement policy; controls passed) and on a constructed temporal benchmark (n=150); **human validation of a random sample is pending**. The silver annotators are LLMs, not humans, and are not model-independent. Sources: Portuguese Wikipedia dumps (CC BY-SA); EUR-Lex, DRE and ASSIN are unused pending verifiable licences (`docs/QUESTIONS.md` Q13–Q17). Nothing here counts as B8: **0/40 `human_verified`**.
 
 ### Tests and quality
 
@@ -357,7 +369,7 @@ make typecheck         # mypy strict
 make lint              # ruff + mypy
 ```
 
-**290+ tests.** hermetic DB; `FakeNLI`; mocks. CI `pytest`. **Line coverage ~68%, `fail_under=65`; not 80/100.**
+**540+ tests.** hermetic DB; `FakeNLI`; mocks. CI `pytest`. **Line coverage ~68%, `fail_under=65`; not 80/100.**
 
 ## Development and deployment
 
@@ -394,7 +406,8 @@ See `PALIMPSESTO.md` §15 + `CHANGELOG.md`.
 
 - **Completed:** F1; F2/2.5; F3 B1–B7; F4 pipeline; F5; lint; Docker; CI; Pages; v0.1.0. 
 - **In progress:** SharePoint; `known_at`; B8 harness. 
-- **Requires annotated data:** B8 `contradiction_gold.yaml` ≥40; `questions.yaml`; real `make eval`. 
+- **Available now (NOT B8):** real PT-PT corpus pipeline; LLM-silver standard (54 `llm_silver` / 106 `needs_human`, controls passed); constructed temporal QA (150 items, exploratory eval); blind 40-item human-validation sample.
+- **Requires human-verified data:** B8 `contradiction_gold.yaml` ≥40 (`human_verified`); `questions.yaml`; real `make eval`. 
 - **Further:** N:M split/merge; offline mDeBERTa; per-user; Rust `PyO3`. 
 
 ## Contributing and license
