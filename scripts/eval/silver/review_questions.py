@@ -111,13 +111,18 @@ def review(
             entry["review"] = "flag"
             entry["reason"] = "review unavailable (call failed); not a judgement"
         else:
+            # A non-empty issue list is a flag even if the model said "ok":
+            # trust the concrete issues, not the self-reported status.
+            issues = sorted({str(i) for i in raw.get("issues", []) if isinstance(i, str)})
             status = str(raw.get("status", "flag"))
+            review = "flag" if (issues or status == "flag") else "ok"
+            reason = str(raw.get("reason", "")).strip()
             entry.update(
                 {
-                    "review": status if status in ("ok", "flag") else "flag",
-                    "reason": str(raw.get("reason", ""))[:500],
+                    "review": review,
+                    "reason": reason[:500],
                     "suggested_rewording": str(raw.get("suggested_rewording", ""))[:500],
-                    "issues": [str(i) for i in raw.get("issues", []) if isinstance(i, str)],
+                    "issues": issues,
                 }
             )
         flagged += int(entry["review"] == "flag")

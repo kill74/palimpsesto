@@ -304,3 +304,7 @@ Nada pushed; output real desta data; gate WP2 verde.
 - **Humano:** `data/silver/annotate_sample.draft.yaml` (40 cegos), `docs/eval/HUMAN_VALIDATION.md`. **0/40 revistos.**
 - **Gate:** `ruff` ✅ · `mypy --strict` 42 ✅ · `pytest -m 'not integration'` **538 passed** ✅ · `pytest -m integration` **11 passed, 1 skipped** ✅ · `bandit -ll` ✅ · `pip-audit` ✅.
 - **B8 / Fase 4: HUMAN-BLOCKED (0/40 human_verified)**; o silver **não** conta para B8 e o gate não foi alterado.
+
+### LS5 (review PT-PT das 150 perguntas construídas)
+- Modelo `qwen2.5:7b`, 150 chamadas: **149/150 flagged** (issues: `ambiguous` 148, `answer_leakage` 119, `pt_pt` 4, `awkward` 2, `br_ism` 1). `answer_leakage` é real por construção (os templates citam o trecho que contém a resposta). É revisão **LLM**, possível over-flagging, **não humana**; sugestões guardadas em `data/silver/questions.review.yaml` (gitignored) e **não aplicadas**; nenhum `gold_answer`/span alterado.
+- Consequência honesta: as perguntas construídas **não estão prontas**; precisam de reescrita/verificação humana (§12).
