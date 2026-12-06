@@ -19,6 +19,7 @@ from palimpsesto.api.rbac import enforce_endpoint_role
 from palimpsesto.api.routes import api_router
 from palimpsesto.config import settings
 from palimpsesto.db.session import db, verify_rls_binding
+from palimpsesto.observability import TracingMiddleware, configure_tracing
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +30,7 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     from palimpsesto.log_config import configure_logging
 
     configure_logging()
+    configure_tracing()
     logger.info("Starting Palimpsesto API")
     try:
         # Test database connection
@@ -65,6 +67,9 @@ app = FastAPI(
     redoc_url=None if _is_production else "/redoc",
     openapi_url=None if _is_production else "/openapi.json",
 )
+
+# Tracing (no-op unless PALIMPSESTO_OTEL_ENABLED and the [otel] extra)
+app.add_middleware(TracingMiddleware)
 
 # Metrics recording (exposition gated by PALIMPSESTO_METRICS_ENABLED; default off)
 app.add_middleware(MetricsMiddleware)

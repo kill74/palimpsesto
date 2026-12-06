@@ -39,6 +39,9 @@
 | `PALIMPSESTO_OLLAMA_MAX_RETRIES` | `int` | `2` | Retries for transient Ollama/HTTP failures |
 | `PALIMPSESTO_OLLAMA_RETRY_BACKOFF` | `float` | `0.5` | Base seconds for exponential backoff with jitter |
 | `PALIMPSESTO_OLLAMA_TIMEOUT` | `float` | `120.0` | Timeout (s) for Ollama generation calls |
+| `PALIMPSESTO_OTEL_ENABLED` | `bool` | `False` | Enable OpenTelemetry tracing (requires the [otel] extra) |
+| `PALIMPSESTO_OTEL_EXPORTER_ENDPOINT` | `str | None` | `None` | OTLP/HTTP trace endpoint (unset = no export) |
+| `PALIMPSESTO_OTEL_SERVICE_NAME` | `str` | `'palimpsesto'` | service.name resource attribute for traces |
 | `PALIMPSESTO_RATE_LIMIT_AUTH_REQUESTS` | `int` | `20` | Stricter max per window for unauthenticated requests |
 | `PALIMPSESTO_RATE_LIMIT_ENABLED` | `bool` | `False` | Enable in-memory rate limiting |
 | `PALIMPSESTO_RATE_LIMIT_REDIS_URL` | `str | None` | `None` | Redis URL for a shared rate-limit store (multi-worker); requires the [ratelimit] extra |
