@@ -154,8 +154,11 @@ def test_create_version_path_traversal(tmp_path: Path) -> None:
 
 
 def test_create_version_missing_file() -> None:
+    from palimpsesto.config import settings
+
+    missing = Path(settings.data_dir).resolve() / "definitely-missing.md"
     client = _client(_FakeSession([_document(), None]))
-    payload = {"version_no": 1, "valid_from": "2024-01-01", "file_path": "data/nao-existe.md"}
+    payload = {"version_no": 1, "valid_from": "2024-01-01", "file_path": str(missing)}
     response = client.post("/documents/1/versions", json=payload)
     assert response.status_code == 400
     assert "File not found" in response.json()["detail"]
