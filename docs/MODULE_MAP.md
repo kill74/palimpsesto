@@ -93,6 +93,7 @@
 | `tests/test_retrieval.py` | Tests for retrieval engine. | 22 | 23/24 | — |
 | `tests/test_rls.py` | Row-level security wiring — unit tests (no Postgres required). | 9 | 6/14 | — |
 | `tests/test_rls_integration.py` | Row-level security against real Postgres — tenant isolation layer 3 (fail-closed). | 11 | 14/16 | — |
+| `tests/test_routes_unit.py` | Unit tests for documents/diff/contradictions route branches (fake DB). | 18 | 1/41 | — |
 | `tests/test_search_integration.py` | BM25 search against real Postgres — regression for the `:version_ids` bind. | 1 | 3/4 | — |
 | `tests/test_security_audit.py` | Audit regressions: tsquery injection + path traversal. | 8 | 1/9 | — |
 | `tests/test_silver.py` | Tests for the LLM-silver annotation layer. No real LLM in default CI. | 26 | 4/29 | — |

@@ -66,6 +66,8 @@ async def get_supersedes_suggestions(
             total=len(response_candidates),
         )
 
+    except HTTPException:
+        raise  # 404 etc. must not be converted to a generic 500
     except TemporalError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception:
