@@ -41,6 +41,7 @@
 | `src/palimpsesto/llm/nli.py` | NLI (natural language inference) classifier abstraction. | 15 | 21/21 | — |
 | `src/palimpsesto/llm/nli_transformers.py` | Dedicated multilingual NLI backend via HuggingFace transformers. | 3 | 9/9 | — |
 | `src/palimpsesto/log_config.py` | Logging configuration (text or structured JSON). | 3 | 4/4 | — |
+| `src/palimpsesto/observability.py` | OpenTelemetry tracing (API-only instrumentation; SDK optional). | 4 | 7/8 | — |
 | `src/palimpsesto/retrieval/__init__.py` | Retrieval package. | 0 | 1/1 | — |
 | `src/palimpsesto/retrieval/temporal.py` | Temporal retrieval engine with hybrid search (BM25 + vectors). | 4 | 13/13 | — |
 | `src/palimpsesto/temporal/__init__.py` | Temporal package. | 0 | 1/1 | — |
@@ -77,6 +78,7 @@
 | `tests/test_models.py` | Tests for database models. | 23 | 24/24 | — |
 | `tests/test_nli.py` | Fase 2 tests: NLI classifier (no Ollama needed). | 23 | 1/24 | — |
 | `tests/test_nli_transformers.py` | Tests for the transformers NLI backend without downloading models. | 4 | 5/23 | — |
+| `tests/test_observability.py` | Tests for tracing configuration and the observability assets. | 7 | 8/9 | — |
 | `tests/test_parsing.py` | Tests for document parsing. | 20 | 21/21 | — |
 | `tests/test_parsing_formats.py` | Coverage tests for PDF/DOCX parsing (real file formats, no network). | 6 | 4/8 | — |
 | `tests/test_phase3_contradictions.py` | Phase 3 contradiction tests (no real Ollama; synthetic pairs marked synthetic). | 32 | 3/36 | — |

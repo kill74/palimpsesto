@@ -38,6 +38,7 @@ COPY alembic/ alembic/
 COPY alembic.ini .
 COPY benchmark/ benchmark/
 COPY scripts/ scripts/
+COPY deploy/ deploy/
 COPY examples/ examples/
 COPY tests/ tests/
 COPY README.md LICENSE pyproject.toml ./

@@ -166,6 +166,16 @@ class Settings(BaseSettings):
         default="INFO",
         description="Logging level",
     )
+    otel_enabled: bool = Field(
+        default=False,
+        description="Enable OpenTelemetry tracing (requires the [otel] extra)",
+    )
+    otel_service_name: str = Field(
+        default="palimpsesto", description="service.name resource attribute for traces"
+    )
+    otel_exporter_endpoint: str | None = Field(
+        default=None, description="OTLP/HTTP trace endpoint (unset = no export)"
+    )
     metrics_enabled: bool = Field(
         default=False,
         description="Expose Prometheus /metrics (internal network only; default off)",

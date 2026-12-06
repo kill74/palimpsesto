@@ -1,0 +1,40 @@
+# Alert rules for metrics exposed by /metrics (PALIMPSESTO_METRICS_ENABLED=true).
+# Tune thresholds per deployment; these are starting points, not measured SLOs.
+groups:
+  - name: palimpsesto
+    rules:
+      - alert: PalimpsestoHighErrorRate
+        expr: |
+          sum(rate(palimpsesto_http_requests_total{status=~"5.."}[5m]))
+            / clamp_min(sum(rate(palimpsesto_http_requests_total[5m])), 0.001) > 0.05
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Palimpsesto 5xx rate above 5% for 10m"
+
+      - alert: PalimpsestoHighLatency
+        expr: |
+          sum(rate(palimpsesto_http_request_duration_seconds_sum[5m]))
+            / clamp_min(sum(rate(palimpsesto_http_request_duration_seconds_count[5m])), 0.001) > 2
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Palimpsesto mean request latency above 2s for 10m"
+
+      - alert: PalimpsestoNoTraffic
+        expr: sum(rate(palimpsesto_http_requests_total[5m])) == 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Palimpsesto is not receiving requests (or /metrics is not scraped)"
+
+      - alert: PalimpsestoRateLimitedSurge
+        expr: sum(rate(palimpsesto_http_requests_total{status="429"}[5m])) > 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Sustained 429s: clients rate-limited"
