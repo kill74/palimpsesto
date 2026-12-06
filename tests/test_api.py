@@ -307,3 +307,34 @@ class TestReadiness:
         response = client.get("/health")
         assert response.status_code == 200
         assert "SECRET_DB_DETAIL" not in response.text
+
+
+class TestLifespan:
+    """Startup/shutdown must close the DB even when cancelled."""
+
+    def test_shutdown_closes_db(self, monkeypatch) -> None:
+        import palimpsesto.api.main as main_module
+
+        closed: list[bool] = []
+
+        class _Sess:
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *a) -> bool:
+                return False
+
+            async def execute(self, *a, **k) -> None:
+                return None
+
+        class _DB:
+            def session(self, *a, **k) -> _Sess:
+                return _Sess()
+
+            async def close(self) -> None:
+                closed.append(True)
+
+        monkeypatch.setattr(main_module, "db", _DB())
+        with TestClient(main_module.app) as client:
+            assert client.get("/health").status_code == 200
+        assert closed == [True]

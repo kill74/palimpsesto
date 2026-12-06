@@ -195,6 +195,12 @@ class Settings(BaseSettings):
     ollama_retry_backoff: float = Field(
         default=0.5, ge=0, description="Base seconds for exponential backoff with jitter"
     )
+    ollama_circuit_failure_threshold: int = Field(
+        default=5, ge=1, description="Consecutive failures before the circuit opens"
+    )
+    ollama_circuit_reset_seconds: float = Field(
+        default=30.0, gt=0, description="Cooldown before a half-open trial"
+    )
 
     # LLM generation
     llm_temperature: float = Field(

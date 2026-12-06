@@ -36,6 +36,8 @@
 | `PALIMPSESTO_OIDC_SCOPES_CLAIM` | `str` | `'scopes'` | Token claim carrying OAuth scopes |
 | `PALIMPSESTO_OIDC_TENANT_CLAIM` | `str` | `'tenant_id'` | Token claim carrying the tenant id |
 | `PALIMPSESTO_OLLAMA_BASE_URL` | `str` | `'http://localhost:11434'` | Ollama server base URL |
+| `PALIMPSESTO_OLLAMA_CIRCUIT_FAILURE_THRESHOLD` | `int` | `5` | Consecutive failures before the circuit opens |
+| `PALIMPSESTO_OLLAMA_CIRCUIT_RESET_SECONDS` | `float` | `30.0` | Cooldown before a half-open trial |
 | `PALIMPSESTO_OLLAMA_MAX_RETRIES` | `int` | `2` | Retries for transient Ollama/HTTP failures |
 | `PALIMPSESTO_OLLAMA_RETRY_BACKOFF` | `float` | `0.5` | Base seconds for exponential backoff with jitter |
 | `PALIMPSESTO_OLLAMA_TIMEOUT` | `float` | `120.0` | Timeout (s) for Ollama generation calls |

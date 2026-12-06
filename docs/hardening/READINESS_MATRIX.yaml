@@ -1,0 +1,64 @@
+# Machine-readable readiness matrix (STEP A). Statuses:
+# DONE | PARTIAL | NOT_STARTED | HUMAN_BLOCKED | EXTERNAL
+# Evidence must be a command/test/commit actually run, never memory.
+briefs_available:
+  HARDENING: "summary only (docs/hardening/REPORT.md); WP3-WP11 brief text not in repo"
+  LIMITATIONS_CLOSURE: "brief text not in repo; audited via docs/LIMITATIONS.md + docs/limitations.yaml"
+  DATA_ACQUISITION: "delivered this session (docs/hardening/REPORT.md 12-19)"
+  LLM_SILVER: "delivered this session (docs/hardening/REPORT.md 20)"
+
+rows:
+  - {brief: HARDENING, id: WP1, item: "auth (none|api_key|oidc), RBAC, multi-tenant", status: DONE, evidence: "pytest tests/test_auth_oidc.py (24), test_rbac.py (15), test_authz_matrix.py (68), test_tenant_scoping.py (10), test_rls.py (9) all pass", needed_input: ""}
+  - {brief: HARDENING, id: WP1-H, item: "OIDC against a real IdP", status: EXTERNAL, evidence: "mocked JWKS (respx) only; REPORT §6", needed_input: "IdP issuer/audience/JWKS URL + client credentials"}
+  - {brief: HARDENING, id: WP1-F1..F5, item: "RLS fail-closed, separated roles, py3.12/13, bandit B110, coverage note", status: DONE, evidence: "REPORT §9; migrations 004_rls; tests/test_rls_integration.py green in `pytest -m integration` (11 passed, 2 skipped)"}
+  - {brief: HARDENING, id: WP1-PROD, item: "production non-superuser DB role + RLS proof", status: HUMAN_BLOCKED, evidence: "REPORT §4.1, §6", needed_input: "production PostgreSQL role (NOSUPERUSER NOBYPASSRLS) + PALIMPSESTO_REQUIRE_RLS=true"}
+  - {brief: HARDENING, id: WP2.1, item: "CORS allowlist + prod fail-fast", status: DONE, evidence: "pytest tests/test_cors.py"}
+  - {brief: HARDENING, id: WP2.2, item: "rate limiting", status: DONE, evidence: "pytest tests/test_rate_limit.py (12, incl. real Redis in CI); PR #20"}
+  - {brief: HARDENING, id: WP2.7, item: "pip-audit gate", status: DONE, evidence: "pip-audit --skip-editable => no known vulnerabilities"}
+  - {brief: HARDENING, id: WP-docs, item: "full documentation + docs gate", status: DONE, evidence: "make docs-check (interrogate 100%, mkdocs --strict, drift) passes"}
+  - {brief: HARDENING, id: WP3-WP8, item: "other hardening packages", status: EXTERNAL, evidence: "no record in REPORT.md", needed_input: "the HARDENING brief text (WP3-WP8) to enumerate items"}
+  - {brief: HARDENING, id: WP9, item: "backup + restore drill", status: NOT_STARTED, evidence: "docs/ops/runbook-pointers.md has pointers only", needed_input: "implement scripts + run local drill (package 2); production drill HUMAN_BLOCKED"}
+  - {brief: HARDENING, id: WP10-WP11, item: "remaining hardening packages", status: EXTERNAL, evidence: "no record", needed_input: "brief text"}
+  - {brief: HARDENING, id: HUMAN-GDPR, item: "GDPR/DPIA/retention legal decisions", status: HUMAN_BLOCKED, evidence: "REPORT §7", needed_input: "data-protection decisions + retention policy"}
+
+  - {brief: LIMITATIONS_CLOSURE, id: LC*, item: "LC0-LC11 brief items", status: EXTERNAL, evidence: "brief text not in repo", needed_input: "PALIMPSESTO_LIMITATIONS_CLOSURE.md"}
+  - {brief: LIMITATIONS_CLOSURE, id: known_at, item: "bitemporal known_at", status: NOT_STARTED, evidence: "docs/LIMITATIONS.md", needed_input: "implement (package 3)"}
+  - {brief: LIMITATIONS_CLOSURE, id: N-M, item: "N<->M alignment + rename", status: NOT_STARTED, evidence: "docs/LIMITATIONS.md (1<->1)", needed_input: "implement (package 3)"}
+  - {brief: LIMITATIONS_CLOSURE, id: normalization, item: "normalization + non-null section ids", status: PARTIAL, evidence: "align.py section=None path", needed_input: "implement fully (package 3)"}
+  - {brief: LIMITATIONS_CLOSURE, id: numeric, item: "numeric module (reject-only grounding, ReDoS-safe)", status: PARTIAL, evidence: "classify.py numeric rules; no ReDoS timing test", needed_input: "harden + timing tests (package 3/5)"}
+  - {brief: LIMITATIONS_CLOSURE, id: embeddings, item: "embedding fallback chain + change_kind", status: PARTIAL, evidence: "mean embedding fallback in align.py", needed_input: "full chain + semantic-risk change_kind (package 3)"}
+  - {brief: LIMITATIONS_CLOSURE, id: nli_failsafe, item: "NLI fail-safe (unverified, never no-contradiction)", status: PARTIAL, evidence: "nli_status=unavailable explicit; 'unverified' label not added", needed_input: "complete (package 3)"}
+  - {brief: LIMITATIONS_CLOSURE, id: ocr, item: "OCR opt-in extra", status: NOT_STARTED, evidence: "docs/LIMITATIONS.md (no OCR)", needed_input: "implement opt-in (package 3)"}
+  - {brief: LIMITATIONS_CLOSURE, id: sharepoint_v2, item: "SharePoint v2 Graph delta sync", status: NOT_STARTED, evidence: "connector v1 only", needed_input: "implement with mocked tests; Graph assumption to confirm"}
+  - {brief: LIMITATIONS_CLOSURE, id: L8, item: "human-verified contradiction gold (B8)", status: HUMAN_BLOCKED, evidence: "0/40; make eval-contradictions blocked", needed_input: "40 human annotations via make annotate-sample/annotate-contradictions"}
+  - {brief: LIMITATIONS_CLOSURE, id: L9, item: "human benchmark questions + 2nd annotator", status: HUMAN_BLOCKED, evidence: "questions.yaml absent; 149/150 LLM-flagged", needed_input: "human rewrite/verification of 150 questions + 2nd reviewer"}
+
+  - {brief: DATA_ACQUISITION, id: DA0, item: "legal pre-flight + manifest validator + polite client", status: DONE, evidence: "pytest tests/test_data_fetch.py (22); docs/data/SOURCES.md"}
+  - {brief: DATA_ACQUISITION, id: DA1, item: "fetchers + real corpus + PII gate + normal-path ingestion", status: DONE, evidence: "14 docs/90 versions ingested; make data-fetch => 90 verified, 0 drift"}
+  - {brief: DATA_ACQUISITION, id: DA2, item: "independent miner + 160 stratified candidates", status: DONE, evidence: "pytest tests/test_miner.py (13); 160 auto_proposed"}
+  - {brief: DATA_ACQUISITION, id: DA3, item: "constructed temporal QA (150)", status: DONE, evidence: "pytest tests/test_constructed_questions.py; 150 items spans verified"}
+  - {brief: DATA_ACQUISITION, id: DA3-H, item: "human spot-check of constructed questions", status: HUMAN_BLOCKED, evidence: "149/150 LLM-flagged", needed_input: "human review before questions.yaml"}
+  - {brief: DATA_ACQUISITION, id: DA4, item: "external NLI validation on licensed dataset", status: EXTERNAL, evidence: "ASSIN licence unknown -> refused; synthetic stand-in only", needed_input: "a human-labelled Portuguese NLI dataset with a verifiable open licence"}
+  - {brief: DATA_ACQUISITION, id: DA5, item: "human annotation CLI", status: DONE, evidence: "pytest tests/test_annotate.py (9); make annotate-contradictions"}
+  - {brief: DATA_ACQUISITION, id: DA5-H, item: "the human review itself", status: HUMAN_BLOCKED, evidence: "0 reviews", needed_input: "ANNOTATOR=<human id>"}
+  - {brief: DATA_ACQUISITION, id: DA6, item: "datasheet/results/limitations/CI", status: DONE, evidence: "docs/data/DATASHEET.md, docs/eval/RESULTS.md, docs/limitations.yaml, CI data-gates"}
+
+  - {brief: LLM_SILVER, id: LS1, item: "annotator ensemble + manifest + cache", status: DONE, evidence: "real run qwen2.5:7b@845dbda0ea48; 675 calls; data/silver/annotator_manifest.json", needed_input: ""}
+  - {brief: LLM_SILVER, id: LS1-IND, item: "model-independent annotators", status: PARTIAL, evidence: "only one generative model installed (qwen2.5:7b); 2 prompt configs + k=3, declared NOT model-independent", needed_input: "a second LLM family in Ollama for a truly independent annotator"}
+  - {brief: LLM_SILVER, id: LS2, item: "strict aggregation (+ majority sensitivity)", status: DONE, evidence: "pytest tests/test_silver.py; 54 llm_silver / 106 needs_human"}
+  - {brief: LLM_SILVER, id: LS3, item: "known-truth controls + pre-committed gate", value: 0.75, status: DONE, evidence: "gate 0.75 committed before run; PA 0.7559, PB 0.8346 => passed"}
+  - {brief: LLM_SILVER, id: LS4, item: "silver system eval + constructed eval", status: DONE, evidence: "eval_runs persisted; silver P/R/F1 null (no positives); constructed answer_in_context 0.9248 [0.8797,0.9624]"}
+  - {brief: LLM_SILVER, id: LS5, item: "PT-PT question review (LLM flags)", status: DONE, evidence: "150 reviewed, 149 flagged; suggestions not applied"}
+  - {brief: LLM_SILVER, id: LS6, item: "blind human sample prepared", status: DONE, evidence: "40-item blind sample; docs/eval/HUMAN_VALIDATION.md"}
+  - {brief: LLM_SILVER, id: LS6-H, item: "human review of the sample", status: HUMAN_BLOCKED, evidence: "0 done", needed_input: "a human reviewer (+ optional second for kappa)"}
+  - {brief: LLM_SILVER, id: LS7, item: "licence questions conservative defaults", status: DONE, evidence: "docs/QUESTIONS.md Q13-Q17"}
+  - {brief: LLM_SILVER, id: LS7-H, item: "licence confirmations", status: HUMAN_BLOCKED, evidence: "decisions pending", needed_input: "maintainer/licensor answers"}
+  - {brief: LLM_SILVER, id: LS8, item: "docs, wording, forbidden-wording test", status: DONE, evidence: "pytest tests/test_forbidden_wording.py; docs/data/DATASHEET.md"}
+  - {brief: LLM_SILVER, id: LS-DELIVERY, item: "PR/CI/merge per §12", status: DONE, evidence: "PRs #16-#28 merged; main re-verified"}
+
+  - {brief: HARDENING, id: READY-1, item: "circuit breaker (half-open) + graceful shutdown + cancellation tests", status: NOT_STARTED, evidence: "retries exist (PR #19); no breaker/shutdown tests", needed_input: "implement (package 1)"}
+  - {brief: HARDENING, id: READY-1B, item: "retention/erasure/export + audit log", status: NOT_STARTED, evidence: "audit logger exists; no retention/erasure/export", needed_input: "implement (package 1)"}
+  - {brief: HARDENING, id: READY-2, item: "backup scripts + PITR + automated local restore drill", status: NOT_STARTED, evidence: "none", needed_input: "implement + run locally (package 2); production drill HUMAN_BLOCKED"}
+  - {brief: HARDENING, id: READY-4, item: "compose hardening + k8s manifests", status: PARTIAL, evidence: "docker-compose.production.yml exists; no k8s", needed_input: "implement (package 4)"}
+  - {brief: HARDENING, id: READY-5, item: "branch coverage >=90, mutation testing, fuzz, concurrency, bench", status: PARTIAL, evidence: "line coverage 89% (636 tests); no mutation/fuzz/bench", needed_input: "implement (package 5)"}
+  - {brief: HARDENING, id: READY-7, item: "readiness.py + gates.yaml", status: NOT_STARTED, evidence: "none", needed_input: "implement (package 7)"}
