@@ -23,8 +23,8 @@ rows:
 
   - {brief: LIMITATIONS_CLOSURE, id: LC*, item: "LC0-LC11 brief items", status: EXTERNAL, evidence: "brief text not in repo", needed_input: "PALIMPSESTO_LIMITATIONS_CLOSURE.md"}
   - {brief: LIMITATIONS_CLOSURE, id: known_at, item: "bitemporal known_at", status: NOT_STARTED, evidence: "docs/LIMITATIONS.md", needed_input: "implement (package 3)"}
-  - {brief: LIMITATIONS_CLOSURE, id: N-M, item: "N<->M alignment + rename", status: NOT_STARTED, evidence: "docs/LIMITATIONS.md (1<->1)", needed_input: "implement (package 3)"}
-  - {brief: LIMITATIONS_CLOSURE, id: normalization, item: "normalization + non-null section ids", status: PARTIAL, evidence: "align.py section=None path", needed_input: "implement fully (package 3)"}
+  - {brief: LIMITATIONS_CLOSURE, id: N-M, item: "N<->M alignment + rename", status: DONE, evidence: "align.py match_kind split/merge + rename, group_id; pytest tests/test_align.py (24)", needed_input: ""}
+  - {brief: LIMITATIONS_CLOSURE, id: normalization, item: "normalization + non-null section ids", status: DONE, evidence: "align.py _normalize_text (NFC+ws) + Section.section_id always set; pytest tests/test_align.py", needed_input: ""}
   - {brief: LIMITATIONS_CLOSURE, id: numeric, item: "numeric module (reject-only grounding, ReDoS-safe)", status: PARTIAL, evidence: "classify.py numeric rules; no ReDoS timing test", needed_input: "harden + timing tests (package 3/5)"}
   - {brief: LIMITATIONS_CLOSURE, id: embeddings, item: "embedding fallback chain + change_kind", status: PARTIAL, evidence: "mean embedding fallback in align.py", needed_input: "full chain + semantic-risk change_kind (package 3)"}
   - {brief: LIMITATIONS_CLOSURE, id: nli_failsafe, item: "NLI fail-safe (unverified, never no-contradiction)", status: PARTIAL, evidence: "nli_status=unavailable explicit; 'unverified' label not added", needed_input: "complete (package 3)"}

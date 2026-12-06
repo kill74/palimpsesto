@@ -45,14 +45,14 @@
 | `src/palimpsesto/retrieval/__init__.py` | Retrieval package. | 0 | 1/1 | — |
 | `src/palimpsesto/retrieval/temporal.py` | Temporal retrieval engine with hybrid search (BM25 + vectors). | 4 | 13/13 | — |
 | `src/palimpsesto/temporal/__init__.py` | Temporal package. | 0 | 1/1 | — |
-| `src/palimpsesto/temporal/align.py` | Section alignment between two document versions. | 8 | 12/12 | — |
+| `src/palimpsesto/temporal/align.py` | Section alignment between two document versions. | 8 | 14/14 | — |
 | `src/palimpsesto/temporal/analyzer.py` | Temporal operations including diff and supersedes detection. | 7 | 19/19 | — |
 | `src/palimpsesto/temporal/classify.py` | Classification of section changes between document versions. | 9 | 13/13 | — |
 | `src/palimpsesto/temporal/summarize.py` | Semantic summary for `alterada_no_significado` changes. | 3 | 5/5 | — |
 | `tests/__init__.py` | Tests package. | 0 | 1/1 | — |
 | `tests/conftest.py` | Test configuration and fixtures. | 7 | 9/9 | — |
 | `tests/test_adversarial_phase2x.py` | Fase 2.x adversarial cases (no Ollama; deterministic + conservative). | 6 | 7/9 | — |
-| `tests/test_align.py` | Fase 2 tests: section alignment. | 22 | 2/28 | — |
+| `tests/test_align.py` | Fase 2 tests: section alignment. | 29 | 2/37 | — |
 | `tests/test_annotate.py` | Tests for the human annotation CLI (DA5). State machine only; no human data. | 9 | 10/10 | — |
 | `tests/test_api.py` | Tests for API endpoints. | 34 | 30/53 | — |
 | `tests/test_ask_route.py` | Unit tests for the /ask route with fake retriever/LLM/DB (no network). | 8 | 2/30 | — |

@@ -22,6 +22,7 @@ from __future__ import annotations
 import logging
 import math
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal
 
@@ -37,6 +38,10 @@ POSITION_EPSILON = 0.02
 
 # Default minimum cosine similarity to accept a pairing (else added+removed).
 DEFAULT_MIN_SIMILARITY = 0.3
+# Rename: an aligned pair whose titles differ but whose content is nearly equal.
+RENAME_MIN_SIMILARITY = 0.8
+# Split/merge: minimum normalized length for a part to be considered.
+MIN_PART_CHARS = 20
 
 # Metadata section titles (not counted, not aligned). Configurable patterns.
 DEFAULT_METADATA_PATTERNS = [
@@ -65,6 +70,7 @@ class Section:
     embedding: list[float] | None = None
     page: int | None = None
     is_metadata: bool = False
+    section_id: str = ""
 
     @property
     def key(self) -> str:
@@ -80,6 +86,8 @@ class SectionMatch:
     section_b: Section | None  # new version
     similarity: float | None
     status: MatchStatus
+    match_kind: str = "aligned"  # aligned | rename | split | merge
+    group_id: str | None = None
 
     @property
     def title(self) -> str | None:
@@ -131,6 +139,7 @@ def extract_sections(
                 embedding=embedding,
                 page=page,
                 is_metadata=is_metadata,
+                section_id=key,
             )
         )
     return sections
@@ -149,6 +158,50 @@ def _is_metadata_section(title: str | None, text: str, patterns: list[str] | Non
             if re.match(pat, name, re.IGNORECASE):
                 return True
     return any(re.match(pat, name, re.IGNORECASE) for pat in pats)
+
+
+def _normalize_text(text: str) -> str:
+    """NFC-normalize and collapse whitespace (comparison-stable text)."""
+    return re.sub(r"\s+", " ", unicodedata.normalize("NFC", text)).strip()
+
+
+def _annotate_nm(matches: list[SectionMatch]) -> list[SectionMatch]:
+    """Annotate rename / split / merge on top of the 1<->1 assignment.
+
+    Split (1 old -> N new): an unpaired *new* section contained in an aligned
+    old section is marked `split` (status stays `added`). Merge (N old -> 1
+    new) is the symmetric case (status stays `removed`). Rename: an aligned
+    pair with different titles but near-identical content.
+    """
+    aligned = [m for m in matches if m.status == "aligned" and m.section_a and m.section_b]
+    for match in aligned:
+        title_a = _normalize_text(match.section_a.title or "") if match.section_a else ""
+        title_b = _normalize_text(match.section_b.title or "") if match.section_b else ""
+        same = title_a.lower() == title_b.lower()
+        if title_a and title_b and not same and match.similarity is not None and match.similarity >= RENAME_MIN_SIMILARITY:
+            match.match_kind = "rename"
+    for match in matches:
+        if match.match_kind in ("split", "merge"):
+            continue
+        if match.status == "added" and match.section_b:
+            part = _normalize_text(match.section_b.text)
+            if len(part) < MIN_PART_CHARS:
+                continue
+            for other in aligned:
+                if other.section_a and part in _normalize_text(other.section_a.text):
+                    match.match_kind = "split"
+                    match.group_id = f"{other.section_a.section_id or other.section_a.key}->{other.section_b.section_id if other.section_b else '?'}"
+                    break
+        elif match.status == "removed" and match.section_a:
+            part = _normalize_text(match.section_a.text)
+            if len(part) < MIN_PART_CHARS:
+                continue
+            for other in aligned:
+                if other.section_b and part in _normalize_text(other.section_b.text):
+                    match.match_kind = "merge"
+                    match.group_id = f"{other.section_a.section_id if other.section_a else '?'}->{other.section_b.section_id or other.section_b.key}"
+                    break
+    return matches
 
 
 def content_sections(sections: list[Section]) -> list[Section]:
@@ -278,6 +331,8 @@ def align_sections(
             matches.append(
                 SectionMatch(section_a=None, section_b=sb, similarity=None, status="added")
             )
+
+    _annotate_nm(matches)
 
     # Stable ordering by new-version order then old.
     matches.sort(
