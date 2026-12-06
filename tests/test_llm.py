@@ -331,3 +331,104 @@ class TestOllamaRetries:
         client = OllamaClient(base_url="http://localhost:11434", model="m")
         await client.generate("hi")
         assert delays and delays[0] == 7.0
+
+
+class TestCircuitBreaker:
+    """Closed -> open -> half-open -> closed/re-open."""
+
+    def setup_method(self) -> None:
+        from palimpsesto.llm.client import reset_circuit_breakers
+
+        reset_circuit_breakers()
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_opens_after_threshold_and_fails_fast(self, monkeypatch) -> None:
+        from palimpsesto.config import settings
+        from palimpsesto.llm.client import CircuitOpenError, OllamaClient
+
+        monkeypatch.setattr(settings, "ollama_retry_backoff", 0.0)
+        monkeypatch.setattr(settings, "ollama_max_retries", 0)
+        monkeypatch.setattr(settings, "ollama_circuit_failure_threshold", 2)
+        respx.post("http://localhost:11434/api/generate").mock(return_value=httpx.Response(503))
+        client = OllamaClient(base_url="http://localhost:11434", model="m")
+        for _ in range(2):
+            with pytest.raises(LLMError):
+                await client.generate("hi")
+        # now open: fails fast without another HTTP call
+        route = respx.post("http://localhost:11434/api/generate")
+        before = route.call_count
+        with pytest.raises(CircuitOpenError):
+            await client.generate("hi")
+        assert route.call_count == before
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_half_open_trial_success_closes(self, monkeypatch) -> None:
+        from palimpsesto.config import settings
+        from palimpsesto.llm.client import OllamaClient, reset_circuit_breakers
+
+        monkeypatch.setattr(settings, "ollama_retry_backoff", 0.0)
+        monkeypatch.setattr(settings, "ollama_max_retries", 0)
+        monkeypatch.setattr(settings, "ollama_circuit_failure_threshold", 1)
+        monkeypatch.setattr(settings, "ollama_circuit_reset_seconds", 0.001)
+        route = respx.post("http://localhost:11434/api/generate").mock(
+            side_effect=[httpx.Response(503), httpx.Response(200, json={"response": "ok", "done": True})]
+        )
+        client = OllamaClient(base_url="http://localhost:11434", model="m")
+        with pytest.raises(LLMError):
+            await client.generate("hi")
+        import asyncio
+
+        await asyncio.sleep(0.01)  # cooldown elapsed -> half-open trial
+        response = await client.generate("hi")
+        assert response.text == "ok"
+        assert route.call_count == 2
+        # closed again: next call allowed
+        route.mock(return_value=httpx.Response(200, json={"response": "ok2", "done": True}))
+        assert (await client.generate("hi")).text == "ok2"
+        reset_circuit_breakers()
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_half_open_trial_failure_reopens(self, monkeypatch) -> None:
+        from palimpsesto.config import settings
+        from palimpsesto.llm.client import CircuitOpenError, OllamaClient, reset_circuit_breakers
+
+        monkeypatch.setattr(settings, "ollama_retry_backoff", 0.0)
+        monkeypatch.setattr(settings, "ollama_max_retries", 0)
+        monkeypatch.setattr(settings, "ollama_circuit_failure_threshold", 1)
+        monkeypatch.setattr(settings, "ollama_circuit_reset_seconds", 0.001)
+        respx.post("http://localhost:11434/api/generate").mock(return_value=httpx.Response(503))
+        client = OllamaClient(base_url="http://localhost:11434", model="m")
+        with pytest.raises(LLMError):
+            await client.generate("hi")
+        import asyncio
+
+        await asyncio.sleep(0.01)
+        with pytest.raises(LLMError):
+            await client.generate("hi")  # half-open trial fails -> re-opens
+        monkeypatch.setattr(settings, "ollama_circuit_reset_seconds", 3600)
+        with pytest.raises(CircuitOpenError):
+            await client.generate("hi")  # still open, fails fast
+        reset_circuit_breakers()
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_cancellation_propagates_not_swallowed(self, monkeypatch) -> None:
+        import asyncio
+
+        import palimpsesto.llm.client as client_module
+        from palimpsesto.llm.client import OllamaClient, reset_circuit_breakers
+
+        reset_circuit_breakers()
+        monkeypatch.setattr(client_module.random, "uniform", lambda *_a: 0.0)
+
+        async def _cancel(_seconds: float) -> None:
+            raise asyncio.CancelledError()
+
+        monkeypatch.setattr(client_module.asyncio, "sleep", _cancel)
+        respx.post("http://localhost:11434/api/generate").mock(return_value=httpx.Response(503))
+        client = OllamaClient(base_url="http://localhost:11434", model="m")
+        with pytest.raises(asyncio.CancelledError):
+            await client.generate("hi")

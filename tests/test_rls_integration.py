@@ -230,9 +230,13 @@ async def test_rls_bypass_member_sees_all_and_app_cannot_self_grant(pg: bool) ->
         await engine.dispose()
     assert count == 2
 
-    # app (not a member) cannot grant itself membership:
-    with pytest.raises(DBAPIError):
-        async with db.session(tenant_id="tenant-a") as session:
+    # app (not a member) cannot grant itself membership. Only meaningful as the
+    # `app` role: as a superuser the GRANT would succeed and poison the cluster.
+    async with db.session(tenant_id="tenant-a") as session:
+        role = (await session.execute(text("SELECT current_user"))).scalar()
+        if role != "app":
+            pytest.skip("requires the app-role URL (PALIMPSESTO_DATABASE_URL=...app...)")
+        with pytest.raises(DBAPIError):
             await session.execute(text("GRANT rls_bypass TO app"))
 
 

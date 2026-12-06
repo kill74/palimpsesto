@@ -48,10 +48,12 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
         logger.exception("Failed to connect to database")
         raise
 
-    yield
-
-    logger.info("Shutting down Palimpsesto API")
-    await db.close()
+    try:
+        yield
+    finally:
+        # Runs even if the app is cancelled during shutdown.
+        logger.info("Shutting down Palimpsesto API")
+        await db.close()
 
 
 # Create FastAPI app

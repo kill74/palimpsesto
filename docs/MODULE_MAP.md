@@ -37,7 +37,7 @@
 | `src/palimpsesto/ingest/pipeline.py` | Main ingestion pipeline for document versioning. | 4 | 12/12 | — |
 | `src/palimpsesto/ingest/snapshot.py` | File snapshot management for document versioning. | 6 | 8/8 | — |
 | `src/palimpsesto/llm/__init__.py` | LLM package. | 0 | 1/1 | — |
-| `src/palimpsesto/llm/client.py` | LLM client for Ollama integration. | 7 | 11/11 | — |
+| `src/palimpsesto/llm/client.py` | LLM client for Ollama integration. | 9 | 16/16 | — |
 | `src/palimpsesto/llm/nli.py` | NLI (natural language inference) classifier abstraction. | 15 | 21/21 | — |
 | `src/palimpsesto/llm/nli_transformers.py` | Dedicated multilingual NLI backend via HuggingFace transformers. | 3 | 9/9 | — |
 | `src/palimpsesto/log_config.py` | Logging configuration (text or structured JSON). | 3 | 4/4 | — |
@@ -54,7 +54,7 @@
 | `tests/test_adversarial_phase2x.py` | Fase 2.x adversarial cases (no Ollama; deterministic + conservative). | 6 | 7/9 | — |
 | `tests/test_align.py` | Fase 2 tests: section alignment. | 22 | 2/28 | — |
 | `tests/test_annotate.py` | Tests for the human annotation CLI (DA5). State machine only; no human data. | 9 | 10/10 | — |
-| `tests/test_api.py` | Tests for API endpoints. | 32 | 29/44 | — |
+| `tests/test_api.py` | Tests for API endpoints. | 34 | 30/53 | — |
 | `tests/test_ask_route.py` | Unit tests for the /ask route with fake retriever/LLM/DB (no network). | 8 | 2/30 | — |
 | `tests/test_auth_oidc.py` | WP1: OIDC/JWT authentication + principal model unit tests. | 33 | 12/35 | — |
 | `tests/test_authz_matrix.py` | WP1-C6: auth matrix parametrized over the OpenAPI route list. | 16 | 5/20 | — |
@@ -75,7 +75,7 @@
 | `tests/test_external_nli.py` | Tests for external NLI proxy evaluation (DA4). Synthetic stand-in only. | 5 | 6/7 | — |
 | `tests/test_forbidden_wording.py` | Forbidden-wording guard (LS8.4). | 1 | 2/2 | — |
 | `tests/test_hash.py` | Tests for content hashing. | 17 | 18/18 | — |
-| `tests/test_llm.py` | Tests for LLM client. | 26 | 23/28 | — |
+| `tests/test_llm.py` | Tests for LLM client. | 32 | 24/35 | — |
 | `tests/test_log_config.py` | Tests for structured logging configuration. | 4 | 2/6 | — |
 | `tests/test_metrics.py` | Tests for the minimal Prometheus-text metrics registry. | 5 | 2/8 | — |
 | `tests/test_miner.py` | Tests for the independent change miner (DA2). Synthetic fixtures only. | 6 | 7/8 | — |
@@ -143,6 +143,7 @@
 | `scripts/gen_config_docs.py` | Generate `docs/reference/configuration.md` from the settings model. | 1 | 3/3 | — |
 | `scripts/gen_module_map.py` | Generate `docs/MODULE_MAP.md`: inventory of every module + docstring coverage. | 1 | 5/6 | — |
 | `scripts/gen_openapi.py` | Generate `docs/openapi.json` from the app factory (production-safe config). | 1 | 2/2 | — |
+| `scripts/gen_readiness_matrix.py` | Generate READINESS_MATRIX.md from READINESS_MATRIX.yaml (single source). | 1 | 2/2 | — |
 | `benchmark/__init__.py` | Benchmark harnesses (evaluation + annotation drafting; no production code). | 0 | 1/1 | — |
 | `benchmark/eval_contradictions.py` | Contradiction evaluation + calibration (Phase 3, B8). | 9 | 11/14 | — |
 | `benchmark/eval_diff.py` | Diff semantic evaluation (Fase 2 §13 + task). | 9 | 13/16 | — |

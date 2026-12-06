@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import logging
 import random
+import threading
+import time
 from dataclasses import dataclass
 from typing import Any
 
@@ -15,6 +17,62 @@ from palimpsesto.config import settings
 logger = logging.getLogger(__name__)
 
 _RETRYABLE_STATUS = {429, 500, 502, 503, 504}
+
+
+@dataclass
+class _Breaker:
+    """Per-endpoint circuit state: closed -> open -> half-open."""
+
+    failures: int = 0
+    opened_at: float | None = None
+    half_open: bool = False
+
+
+_BREAKERS: dict[str, _Breaker] = {}
+_BREAKER_LOCK = threading.Lock()
+
+
+def reset_circuit_breakers() -> None:
+    """Clear all breaker state (tests/ops)."""
+    with _BREAKER_LOCK:
+        _BREAKERS.clear()
+
+
+def _breaker_allow(url: str) -> None:
+    """Allow a request or raise `CircuitOpenError` (single half-open trial).
+
+    Args:
+        url: Request URL (breaker key is its origin).
+
+    Raises:
+        CircuitOpenError: If the circuit is open and the cooldown has not elapsed,
+            or a half-open trial is already in flight.
+    """
+    key = url.split("/api/")[0]
+    with _BREAKER_LOCK:
+        state = _BREAKERS.setdefault(key, _Breaker())
+        if state.opened_at is None:
+            return
+        if not state.half_open and time.monotonic() - state.opened_at >= settings.ollama_circuit_reset_seconds:
+            state.half_open = True  # this caller becomes the trial
+            return
+        raise CircuitOpenError(f"circuit open for {key}; failing fast")
+
+
+def _breaker_record(url: str, *, success: bool) -> None:
+    """Record the outcome of a request (closes on success, re-opens on failure)."""
+    key = url.split("/api/")[0]
+    with _BREAKER_LOCK:
+        state = _BREAKERS.setdefault(key, _Breaker())
+        if success:
+            state.failures = 0
+            state.opened_at = None
+            state.half_open = False
+            return
+        state.failures += 1
+        if state.half_open or state.failures >= settings.ollama_circuit_failure_threshold:
+            state.opened_at = time.monotonic()
+            state.half_open = False
 
 
 async def _post_with_retries(
@@ -46,6 +104,7 @@ async def _post_with_retries(
     Raises:
         LLMError: On a non-retryable HTTP status or when retries are exhausted.
     """
+    _breaker_allow(url)
     retries = settings.ollama_max_retries if max_retries is None else max_retries
     base = settings.ollama_retry_backoff if backoff is None else backoff
     last_exc: Exception | None = None
@@ -63,6 +122,7 @@ async def _post_with_retries(
                     response.raise_for_status()
                 except httpx.HTTPStatusError as exc:
                     raise LLMError(f"Ollama HTTP error: {exc}") from exc
+                _breaker_record(url, success=True)
                 return response
             last_exc = httpx.HTTPStatusError(
                 f"HTTP {response.status_code}", request=response.request, response=response
@@ -72,6 +132,7 @@ async def _post_with_retries(
                 delay = float(min(int(retry_after), 30))
         if attempt < retries:
             await asyncio.sleep(delay)
+    _breaker_record(url, success=False)
     if last_exc is None:
         raise LLMError("Ollama request failed with no recorded error")
     raise LLMError(f"Ollama request failed after retries: {last_exc}") from last_exc
@@ -94,6 +155,10 @@ class LLMResponse:
 
 class LLMError(Exception):
     """Error during LLM interaction."""
+
+
+class CircuitOpenError(LLMError):
+    """Raised fast while a circuit breaker is open (after repeated failures)."""
 
 
 class OllamaClient:
@@ -136,6 +201,7 @@ class OllamaClient:
 
         Raises:
             LLMError: If generation fails.
+            CircuitOpenError: If the circuit breaker is open (subclass of LLMError).
         """
         model = model if model is not None else self.model
         temperature = temperature if temperature is not None else self.temperature
@@ -179,6 +245,8 @@ class OllamaClient:
                         "prompt_eval_duration": data.get("prompt_eval_duration"),
                     },
                 )
+        except CircuitOpenError:
+            raise  # breaker error is already an LLMError; do not rewrap
         except httpx.HTTPStatusError as e:
             logger.exception("HTTP error from Ollama")
             raise LLMError(f"Ollama HTTP error: {e}") from e
@@ -205,6 +273,7 @@ class OllamaClient:
 
         Raises:
             LLMError: If embedding fails.
+            CircuitOpenError: If the circuit breaker is open (subclass of LLMError).
         """
         model = model or settings.embedding_model
 
@@ -221,6 +290,8 @@ class OllamaClient:
                 )
                 data = response.json()
                 return list(data.get("embedding", []))
+        except CircuitOpenError:
+            raise  # breaker error is already an LLMError; do not rewrap
         except Exception as e:
             logger.exception("Embedding failed")
             raise LLMError(f"Embedding failed: {e}") from e
