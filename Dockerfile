@@ -42,6 +42,10 @@ COPY examples/ examples/
 COPY tests/ tests/
 COPY README.md LICENSE pyproject.toml ./
 
+# Runtime hardening: ensure no stale vulnerable setuptools survives the overlay.
+RUN pip install --no-cache-dir --upgrade "setuptools>=78.1.1" \
+    && rm -rf /root/.cache /tmp/*
+
 RUN chown -R app:app /app
 
 USER app
