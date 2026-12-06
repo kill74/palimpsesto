@@ -178,6 +178,8 @@ module = [
     "uvicorn.*",
     "transformers",
     "transformers.*",
+    "redis",
+    "redis.*",
     "torch",
     "torch.*",
     "typer.*",

@@ -18,7 +18,7 @@ from __future__ import annotations
 import time
 from collections import defaultdict, deque
 from collections.abc import Awaitable, Callable
-from typing import Protocol
+from typing import Any, Protocol
 from uuid import uuid4
 
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -142,9 +142,10 @@ class RedisStore:
         self.url = url
         self.max_requests = max_requests
         self.window_seconds = window_seconds
-        self._client: object | None = None
+        self._client: Any = None
 
-    def _client_or_raise(self) -> object:
+    def _client_or_raise(self) -> Any:
+        """Return the lazily-created Redis client (raises if the extra is missing)."""
         if self._client is None:
             try:
                 import redis.asyncio as redis
@@ -160,7 +161,7 @@ class RedisStore:
         """Atomically record a hit in a per-key sorted set."""
         client = self._client_or_raise()
         redis_key = f"palimpsesto:ratelimit:{key}"
-        allowed, retry = await client.eval(  # type: ignore[attr-defined]
+        allowed, retry = await client.eval(
             _REDIS_LUA,
             1,
             redis_key,
@@ -174,9 +175,9 @@ class RedisStore:
     async def reset(self) -> None:
         """Delete all rate-limit keys (test/ops helper)."""
         client = self._client_or_raise()
-        keys = [k async for k in client.scan_iter(match="palimpsesto:ratelimit:*")]  # type: ignore[attr-defined]
+        keys = [k async for k in client.scan_iter(match="palimpsesto:ratelimit:*")]
         if keys:
-            await client.delete(*keys)  # type: ignore[attr-defined]
+            await client.delete(*keys)
 
 
 def _is_unauthenticated(request: Request) -> bool:

@@ -9,7 +9,7 @@
 | `src/palimpsesto/api/auth.py` | Authentication (none \| api_key \| oidc), principal model and production config validation | 13 | 22/22 | — |
 | `src/palimpsesto/api/main.py` | FastAPI application for Palimpsesto. | 5 | 6/6 | — |
 | `src/palimpsesto/api/metrics.py` | Minimal Prometheus-text metrics (no external dependency). | 5 | 10/11 | — |
-| `src/palimpsesto/api/ratelimit.py` | In-memory per-client rate limiting (WP2.2). | 15 | 23/24 | — |
+| `src/palimpsesto/api/ratelimit.py` | In-memory per-client rate limiting (WP2.2). | 15 | 24/24 | — |
 | `src/palimpsesto/api/rbac.py` | RBAC: central endpoint -> minimum role registry + enforcement (WP1 authZ). | 2 | 3/3 | — |
 | `src/palimpsesto/api/routes/__init__.py` | API routes. | 0 | 1/1 | — |
 | `src/palimpsesto/api/routes/ask.py` | Ask routes - question answering with sources. | 1 | 3/3 | — |
