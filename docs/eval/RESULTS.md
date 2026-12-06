@@ -14,11 +14,23 @@ Comando real: `python3 benchmark/eval_contradictions.py benchmark/data/contradic
 **Veredito: HUMAN-BLOCKED.** Para desbloquear: `make annotate-contradictions ANNOTATOR=<id> ARGS=--export` até ≥40 revisões reais.
 
 ## B. Construído — `constructed` (NOT B8 — exploratory)
-| Conjunto | n | Proveniência | Comando |
-|---|---|---|---|
-| `questions.draft.yaml` | 150 (141 answerable, 9 `no_evidence`) | 14 documentos reais Wikipédia PT, dump sha256 em `data/manifest.yaml`, seed 42 | `python3 -m scripts.data.build_questions --root . --target 150 --seed 42` |
 
-Não há métricas de accuracy: gold é verdadeiro **por construção** (span reconstruído do texto armazenado). Naturalidade PT-PT por verificar por humano antes de `questions.yaml`.
+> Banner: **CONSTRUCTED — NOT B8**. Gold é verdadeiro **por construção** (span reconstruído do texto armazenado). Não é B8 nem revisto por humano.
+
+**Corpus:** 14 documentos / 84 versões reais (Wikipédia PT) no tenant `benchmark`; `questions.draft.yaml` n=150 (141 answerable, 9 `no_evidence`), seed 42, hash `a1b4da23…`.
+
+**Avaliação exploratória de retrieval em `as_of`** (query = pergunta gerada; configuração BM25-only `--alpha 0 --min-score 0` porque o modelo anotador ocupava a memória e o `bge-m3` não estava disponível em simultâneo):
+
+| Métrica | Valor [IC 95% bootstrap] | n |
+|---|---|---|
+| `answer_in_context` (answerable, exclui `first_version_with` cujo gold é um revision id) | **0.9248** [0.8797, 0.9624] | 133 |
+| `value_at` answer-in-context | 0.9318 [0.875, 0.9773] | 88 |
+| `changed_between` answer-in-context | 0.9111 [0.8222, 0.9778] | 45 |
+| `first_version_with` version-recall | 0.875 [0.625, 1.0] | 8 |
+| `no_evidence` correct-absence | 1.0 [1.0, 1.0] | 9 |
+
+Comando: `PALIMPSESTO_DATABASE_URL=… python -m scripts.eval.eval_constructed --root . --alpha 0 --min-score 0 --persist` · git SHA `4f534a5` · persistido em `eval_runs`.
+Ressalvas: métricas de retrieval, não de resposta; `no_evidence` = 9 e recuperação devolveu resultados em todos (ausência não trivial, mas n pequeno); `first_version_with` n=8. Naturalidade PT-PT por verificar por humano antes de `questions.yaml`.
 
 ## C. Validação externa — `external_human_dataset` (NOT B8 — domain/label mismatch)
 | Conjunto | n | Situação |
