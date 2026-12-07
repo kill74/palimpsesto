@@ -1,5 +1,7 @@
 -- Only enable pgvector; schema is managed by Alembic.
 CREATE EXTENSION IF NOT EXISTS vector;
+-- knowledge-time exclusion constraint (ADR 0002)
+CREATE EXTENSION IF NOT EXISTS btree_gist;
 
 -- WP1: PostgreSQL row-level security + separated roles (nothing pushed;
 -- dev passwords are dev-only; production supplies real secrets).

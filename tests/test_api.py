@@ -338,3 +338,27 @@ class TestLifespan:
         with TestClient(main_module.app) as client:
             assert client.get("/health").status_code == 200
         assert closed == [True]
+
+
+class TestKnownAsOfValidation:
+    """Knowledge-time input is fail-safe: naive or future values are 422."""
+
+    def test_search_rejects_future(self, client: TestClient) -> None:
+        from datetime import UTC, datetime, timedelta
+
+        future = (datetime.now(UTC) + timedelta(days=1)).isoformat()
+        assert client.get("/search", params={"q": "x", "known_as_of": future}).status_code == 422
+
+    def test_search_rejects_naive(self, client: TestClient) -> None:
+        response = client.get("/search", params={"q": "x", "known_as_of": "2024-01-01T00:00:00"})
+        assert response.status_code == 422
+
+    def test_ask_rejects_future(self, client: TestClient) -> None:
+        from datetime import UTC, datetime, timedelta
+
+        future = (datetime.now(UTC) + timedelta(days=1)).isoformat()
+        assert client.post("/ask", json={"question": "x", "known_as_of": future}).status_code == 422
+
+    def test_ask_rejects_naive(self, client: TestClient) -> None:
+        response = client.post("/ask", json={"question": "x", "known_as_of": "2024-01-01T00:00:00"})
+        assert response.status_code == 422

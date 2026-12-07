@@ -6,6 +6,7 @@ import logging
 from datetime import date
 from pathlib import Path
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from palimpsesto.db.models import Chunk, Document, DocumentVersion, VersionStatus
@@ -20,6 +21,10 @@ logger = logging.getLogger(__name__)
 
 class IngestionError(Exception):
     """Error during document ingestion."""
+
+
+class VersionConflictError(IngestionError):
+    """A concurrent write won the current-belief slot; the caller may retry."""
 
 
 class IngestionPipeline:
@@ -55,6 +60,8 @@ class IngestionPipeline:
 
         Raises:
             IngestionError: If ingestion fails.
+            VersionConflictError: If a concurrent write won the current-belief slot
+                (retryable); a subclass of `IngestionError`.
         """
         try:
             # Parse the document
@@ -92,8 +99,16 @@ class IngestionPipeline:
                 else VersionStatus.VIGENTE,
                 raw_path=snapshot_path,
             )
+            # Close the previous belief BEFORE inserting: the current-belief
+            # exclusion constraint is checked on insert (ADR 0002).
+            await self._close_previous_version(version)
             self.session.add(version)
-            await self.session.flush()
+            try:
+                await self.session.flush()
+            except IntegrityError as exc:
+                raise VersionConflictError(
+                    "concurrent version change for this document; retry"
+                ) from exc
 
             # Update status based on validity
             await self._update_version_status(version)
@@ -190,7 +205,7 @@ class IngestionPipeline:
         await self._close_previous_version(version)
 
     async def _close_previous_version(self, version: DocumentVersion) -> None:
-        """Close previous version `valid_to` + `supersedes_id` (unless explicit)."""
+        """Close previous belief (`known_to`), `valid_to` and `supersedes_id`."""
         from sqlalchemy import select
 
         try:
@@ -206,13 +221,26 @@ class IngestionPipeline:
             logger.exception("Could not close previous version; continuing ingestion")
             return
 
+        from datetime import UTC, datetime
+
+        now = datetime.now(UTC)
+        changed = False
         for previous in previous_versions:
+            if previous.known_to is None:
+                # knowledge close: ended when this version was learned
+                previous.known_to = now
+                changed = True
             if previous.valid_to is not None:
                 continue  # explicitly indicated; don't override
             previous.valid_to = version.valid_from
             previous.status = VersionStatus.SUBSTITUIDA
+            changed = True
             if version.supersedes_id is None and previous.id is not None:
                 version.supersedes_id = previous.id
+        if changed:
+            # Persist the close BEFORE the new row is inserted: the
+            # current-belief exclusion constraint is checked on INSERT.
+            await self.session.flush()
 
     async def ingest_folder(
         self,

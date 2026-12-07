@@ -30,6 +30,19 @@
             ],
             "title": "Confidence Threshold"
           },
+          "known_as_of": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Knowledge-time instant (UTC): what the system believed then",
+            "title": "Known As Of"
+          },
           "question": {
             "minLength": 1,
             "title": "Question",
@@ -2382,6 +2395,25 @@
               "minimum": 0.0,
               "title": "Hybrid Alpha",
               "type": "number"
+            }
+          },
+          {
+            "description": "Knowledge-time instant (UTC); default now",
+            "in": "query",
+            "name": "known_as_of",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Knowledge-time instant (UTC); default now",
+              "title": "Known As Of"
             }
           },
           {

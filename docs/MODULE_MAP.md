@@ -18,7 +18,7 @@
 | `src/palimpsesto/api/routes/documents.py` | Document routes. | 7 | 9/9 | — |
 | `src/palimpsesto/api/routes/search.py` | Search routes. | 1 | 2/2 | — |
 | `src/palimpsesto/api/routes/supersedes.py` | Supersedes routes. | 1 | 2/2 | — |
-| `src/palimpsesto/api/schemas.py` | Pydantic schemas for API request/response models. | 20 | 23/23 | — |
+| `src/palimpsesto/api/schemas.py` | Pydantic schemas for API request/response models. | 20 | 26/26 | — |
 | `src/palimpsesto/cli/__init__.py` | CLI package. | 0 | 1/1 | — |
 | `src/palimpsesto/cli/main.py` | Main CLI entry point for Palimpsesto. | 10 | 18/18 | — |
 | `src/palimpsesto/config.py` | Application configuration using pydantic-settings. | 3 | 7/7 | — |
@@ -34,7 +34,7 @@
 | `src/palimpsesto/ingest/chunking.py` | Text chunking strategies for document indexing. | 5 | 8/8 | — |
 | `src/palimpsesto/ingest/hash.py` | Content hashing for document versioning. | 3 | 4/4 | — |
 | `src/palimpsesto/ingest/parsing.py` | Document parsing for supported formats (PDF, DOCX, Markdown, TXT). | 8 | 10/10 | — |
-| `src/palimpsesto/ingest/pipeline.py` | Main ingestion pipeline for document versioning. | 4 | 12/12 | — |
+| `src/palimpsesto/ingest/pipeline.py` | Main ingestion pipeline for document versioning. | 5 | 13/13 | — |
 | `src/palimpsesto/ingest/snapshot.py` | File snapshot management for document versioning. | 6 | 8/8 | — |
 | `src/palimpsesto/llm/__init__.py` | LLM package. | 0 | 1/1 | — |
 | `src/palimpsesto/llm/client.py` | LLM client for Ollama integration. | 9 | 16/16 | — |
@@ -54,7 +54,7 @@
 | `tests/test_adversarial_phase2x.py` | Fase 2.x adversarial cases (no Ollama; deterministic + conservative). | 6 | 7/9 | — |
 | `tests/test_align.py` | Fase 2 tests: section alignment. | 29 | 2/37 | — |
 | `tests/test_annotate.py` | Tests for the human annotation CLI (DA5). State machine only; no human data. | 9 | 10/10 | — |
-| `tests/test_api.py` | Tests for API endpoints. | 34 | 30/53 | — |
+| `tests/test_api.py` | Tests for API endpoints. | 39 | 31/58 | — |
 | `tests/test_ask_route.py` | Unit tests for the /ask route with fake retriever/LLM/DB (no network). | 8 | 2/30 | — |
 | `tests/test_auth_oidc.py` | WP1: OIDC/JWT authentication + principal model unit tests. | 33 | 12/35 | — |
 | `tests/test_authz_matrix.py` | WP1-C6: auth matrix parametrized over the OpenAPI route list. | 16 | 5/20 | — |
@@ -76,6 +76,7 @@
 | `tests/test_external_nli.py` | Tests for external NLI proxy evaluation (DA4). Synthetic stand-in only. | 5 | 6/7 | — |
 | `tests/test_forbidden_wording.py` | Forbidden-wording guard (LS8.4). | 1 | 2/2 | — |
 | `tests/test_hash.py` | Tests for content hashing. | 17 | 18/18 | — |
+| `tests/test_known_time.py` | Bitemporal knowledge-time tests (ADR 0002). Integration: real Postgres. | 6 | 8/11 | — |
 | `tests/test_llm.py` | Tests for LLM client. | 32 | 24/35 | — |
 | `tests/test_log_config.py` | Tests for structured logging configuration. | 4 | 2/6 | — |
 | `tests/test_metrics.py` | Tests for the minimal Prometheus-text metrics registry. | 5 | 2/8 | — |
@@ -110,6 +111,7 @@
 | `alembic/versions/003_tenant_id.py` | WP1: tenant isolation — add `tenant_id` to tenant-scoped tables. | 2 | 1/3 | — |
 | `alembic/versions/004_rls.py` | WP1: row-level security — database-level tenant isolation (layer 3). | 2 | 1/3 | — |
 | `alembic/versions/005_timestamps_not_null.py` | Align timestamp columns with the ORM: SET NOT NULL (backfilled). | 2 | 3/3 | — |
+| `alembic/versions/006_known_time.py` | Bitemporal knowledge time: known_from/known_to + current-belief exclusion. | 2 | 3/3 | — |
 | `scripts/__init__.py` | Repository scripts (fetchers, validators, generators). | 0 | 1/1 | — |
 | `scripts/check_docs_only.py` | Verify a diff changes no executable code — documentation-only proof. | 1 | 8/14 | — |
 | `scripts/check_secrets.py` | Pattern-based secret scan of tracked files (CI + local). | 4 | 5/5 | — |

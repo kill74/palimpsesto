@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import re
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import Any, cast
 
 from sqlalchemy import text
@@ -107,30 +107,38 @@ class TemporalRetriever:
         top_k: int | None = None,
         min_score: float | None = None,
         hybrid_alpha: float | None = None,
+        known_as_of: datetime | None = None,
     ) -> list[SearchResult]:
         """Search for relevant chunks.
 
         Args:
             query: Search query.
-            as_of: Date for temporal filtering (if None, uses current date).
+            as_of: Valid-time date for filtering (if None, uses current date).
             top_k: Number of results to return.
             min_score: Minimum similarity score.
             hybrid_alpha: Weight for hybrid search (0=BM25, 1=vector).
+            known_as_of: Knowledge-time instant (UTC); None = now (current belief).
 
         Returns:
             List of search results.
 
         Raises:
             RetrievalError: If the underlying retrieval query fails.
+            ValueError: If `known_as_of` is naive or in the future.
         """
         top_k = top_k if top_k is not None else self.top_k
         min_score = min_score if min_score is not None else self.min_score
         hybrid_alpha = hybrid_alpha if hybrid_alpha is not None else self.hybrid_alpha
         as_of = as_of or date.today()
+        known_at = known_as_of or datetime.now(UTC)
+        if known_at.tzinfo is None:
+            raise ValueError("known_as_of must be timezone-aware (UTC)")
+        if known_at > datetime.now(UTC):
+            raise ValueError("known_as_of must not be in the future")
 
         try:
-            # Get valid versions at as_of date
-            valid_versions = await self._get_valid_versions(as_of)
+            # Get valid versions at as_of date, as believed at known_at
+            valid_versions = await self._get_valid_versions(as_of, known_at)
             if not valid_versions:
                 logger.info(f"No valid versions at {as_of}")
                 return []
@@ -157,10 +165,33 @@ class TemporalRetriever:
             logger.exception("Search failed")
             raise RetrievalError(f"Search failed: {e}") from e
 
-    async def _get_valid_versions(self, as_of: date) -> list[tuple[Any, ...]]:
-        """Get all document versions valid at the given date (tenant-scoped)."""
+    async def _get_valid_versions(
+        self, as_of: date, known_at: datetime | None = None
+    ) -> list[tuple[Any, ...]]:
+        """Versions valid at `as_of`, as believed at `known_at` (tenant-scoped).
+
+        Historical valid-time reconstruction: a row whose knowledge interval
+        was still open at `known_at` is treated as having an open `valid_to`
+        (it was not closed yet), so re-querying a past instant is stable after
+        later corrections (ADR 0002).
+        """
+        known_at = known_at or datetime.now(UTC)
         tenant_params = raw_tenant_params(self.session)
         query = text("""
+            WITH belief AS (
+                SELECT
+                    dv.id,
+                    dv.document_id,
+                    dv.version_no,
+                    dv.valid_from,
+                    dv.valid_to,
+                    dv.status,
+                    CASE WHEN dv.known_to IS NULL OR dv.known_to > :known_at
+                         THEN NULL ELSE dv.valid_to END AS eff_valid_to
+                FROM document_versions dv
+                WHERE dv.known_from <= :known_at
+                  AND (dv.known_to IS NULL OR :known_at < dv.known_to)
+            )
             SELECT
                 dv.id,
                 dv.document_id,
@@ -169,15 +200,15 @@ class TemporalRetriever:
                 dv.valid_to,
                 dv.status,
                 d.title
-            FROM document_versions dv
+            FROM belief dv
             JOIN documents d ON d.id = dv.document_id
             WHERE dv.valid_from <= :as_of
-              AND (dv.valid_to IS NULL OR :as_of < dv.valid_to)
+              AND (dv.eff_valid_to IS NULL OR :as_of < dv.eff_valid_to)
               AND dv.status != 'revogada'
               AND d.tenant_id = COALESCE(:tenant_id, d.tenant_id)
             ORDER BY dv.document_id, dv.version_no
         """)
-        params: dict[str, Any] = {"as_of": as_of}
+        params: dict[str, Any] = {"as_of": as_of, "known_at": known_at}
         params.update(tenant_params)
         result = await self.session.execute(query, params)
         return [tuple(r) for r in result.fetchall()]

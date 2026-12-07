@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import logging
-from datetime import date
+from datetime import UTC, date, datetime
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from palimpsesto.api.schemas import (
@@ -27,10 +27,17 @@ async def search(
     top_k: int = Query(10, ge=1, le=100, description="Number of results"),
     min_score: float = Query(0.3, ge=0.0, le=1.0, description="Minimum score"),
     hybrid_alpha: float = Query(0.5, ge=0.0, le=1.0, description="Hybrid weight"),
+    known_as_of: datetime | None = Query(
+        None, description="Knowledge-time instant (UTC); default now"
+    ),
     db: AsyncSession = Depends(get_db),
 ) -> SearchResponse:
     """Search for relevant chunks with temporal filtering."""
     as_of = as_of or date.today()
+    if known_as_of is not None and known_as_of.tzinfo is None:
+        raise HTTPException(status_code=422, detail="known_as_of must be timezone-aware (UTC)")
+    if known_as_of is not None and known_as_of > datetime.now(UTC):
+        raise HTTPException(status_code=422, detail="known_as_of must not be in the future")
 
     retriever = TemporalRetriever(
         session=db,
@@ -42,6 +49,7 @@ async def search(
     results = await retriever.search(
         query=q,
         as_of=as_of,
+        known_as_of=known_as_of,
         top_k=top_k,
         min_score=min_score,
         hybrid_alpha=hybrid_alpha,

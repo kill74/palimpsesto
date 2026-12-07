@@ -1,0 +1,37 @@
+# RUN LOG — autonomous completion run
+
+> Resumability anchor. On resume: read this + `DECISIONS.md` first; never restart finished work.
+> Chain: `run/NN-slug` stacked on the previous tip. Nothing merged to `main` until the finish line.
+
+## Status model
+`TODO` · `IN_PROGRESS` · `DONE` (pushed + green) · `PARKED` (side branch, not in chain) · `NOT_VERIFIED` · `HUMAN_BLOCKED` · `EXTERNAL`
+
+## Phase A packages
+| # | Package | Status | Branch | Tip SHA | PR | Gate | Next step |
+|---|---|---|---|---|---|---|---|
+| P1 | known_at (bitemporal) | DONE | run/01-known-at | e59eb81 | [#35](https://github.com/kill74/palimpsesto/pull/35) (draft) | ruff/mypy/660 unit/16 integration/docs ✅ | P2 next |
+| P2 | embedding fallback + change_kind | TODO | | | | | |
+| P3 | retention/erasure/export + audit | TODO | | | | | |
+| P4 | compose hardening + k8s | TODO | | | | | |
+| P5 | quality hardening (mutation/fuzz/bench) | TODO | | | | | |
+| P6 | OCR + SharePoint v2 (assumption) | TODO | | | | | |
+| P7 | docs pass + matrix + readiness | TODO | | | | | |
+
+## Phase B senior scan
+| Theme | Status | Branch | PR | Notes |
+|---|---|---|---|---|
+| S0 baseline freeze | TODO | | | |
+| S1 automated sweep | TODO | | | |
+| S2 manual bug/leak hunt | TODO | | | |
+| S3 dynamic verification | TODO | | | |
+| S4 findings ledger | TODO | | | |
+| S5 performance engineering | TODO | | | |
+| S6 supply chain/image | TODO | | | |
+| S7 scan report | TODO | | | |
+
+## Already done before this run (do not redo)
+circuit breaker, graceful shutdown, cancellation, backup/restore drill, readiness runner, N↔M alignment, rename, normalization, NLI fail-safe, ReDoS test, coverage 89%, silver/constructed pipeline, /ready + /metrics, JSON logging, OTel, Redis rate limiting, migration 005, secret scan, trivy + SBOM.
+
+## Environment
+- OS/CPU/RAM: Linux, CPU-only (AMD ROCm GPU present for Ollama), 14 GB RAM.
+- Python 3.15.2 (local) / 3.12.16 (mise, CI parity). PostgreSQL 16.16 + pgvector (Docker). Ollama qwen2.5:7b.
