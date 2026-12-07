@@ -176,6 +176,9 @@ class Settings(BaseSettings):
     otel_exporter_endpoint: str | None = Field(
         default=None, description="OTLP/HTTP trace endpoint (unset = no export)"
     )
+    retention_default_days: int = Field(
+        default=365, ge=0, description="Default retention window (days) for fully expired documents"
+    )
     metrics_enabled: bool = Field(
         default=False,
         description="Expose Prometheus /metrics (internal network only; default off)",

@@ -116,7 +116,8 @@ async def test_verify_rls_binding_passes_when_bound() -> None:
     )
     assert await verify_rls_binding(session) is None
     # every tenant-scoped table is checked (from the ORM metadata, no hardcoded list)
-    assert tables == sorted(("chunks", "contradictions", "document_versions", "documents"))
+    assert tables == sorted(_tenant_tables())
+    assert {"chunks", "contradictions", "document_versions", "documents", "audit_log"} <= set(tables)
 
 
 def test_require_rls_config_gated_default_off() -> None:

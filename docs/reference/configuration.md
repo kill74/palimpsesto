@@ -51,6 +51,7 @@
 | `PALIMPSESTO_RATE_LIMIT_WINDOW_SECONDS` | `int` | `60` | Rate limit window (seconds) |
 | `PALIMPSESTO_REQUIRE_AUTH` | `bool` | `False` | Legacy: require API key auth |
 | `PALIMPSESTO_REQUIRE_RLS` | `bool` | `False` | Fail fast at startup if the database role bypasses row-level security (superuser/BYPASSRLS) or migration 004_rls is missing |
+| `PALIMPSESTO_RETENTION_DEFAULT_DAYS` | `int` | `365` | Default retention window (days) for fully expired documents |
 | `PALIMPSESTO_RETRIEVAL_MIN_SCORE` | `float` | `0.3` | Minimum similarity score for retrieval |
 | `PALIMPSESTO_RETRIEVAL_TOP_K` | `int` | `10` | Number of chunks to retrieve for search |
 

@@ -2,7 +2,15 @@
 
 from fastapi import APIRouter
 
-from palimpsesto.api.routes import ask, contradictions, diff, documents, search, supersedes
+from palimpsesto.api.routes import (
+    admin_data,
+    ask,
+    contradictions,
+    diff,
+    documents,
+    search,
+    supersedes,
+)
 
 # Create main router
 api_router = APIRouter()
@@ -14,5 +22,6 @@ api_router.include_router(ask.router)
 api_router.include_router(diff.router)
 api_router.include_router(contradictions.router)
 api_router.include_router(supersedes.router)
+api_router.include_router(admin_data.router)
 
 __all__ = ["api_router"]

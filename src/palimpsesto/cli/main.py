@@ -424,5 +424,86 @@ def display_contradictions(response: Any, verbose: bool = False) -> None:
             )
 
 
+
+
+# --- Data lifecycle (export / erase / retention) -------------------------
+data_app = typer.Typer(help="Ciclo de vida dos dados: exportar, eliminar, retenção")
+app.add_typer(data_app, name="data")
+
+
+def _run_lifecycle(coro_fn: Any) -> Any:
+    """Run a lifecycle coroutine, mapping ValueError to a clean CLI error."""
+
+    async def _wrap() -> Any:
+        """Await the lifecycle coroutine."""
+        return await coro_fn()
+
+    try:
+        return asyncio.run(_wrap())
+    except ValueError as exc:
+        console.print(f"[red]✗[/red] {exc}")
+        raise typer.Exit(1) from exc
+
+
+@data_app.command("export")
+def data_export(
+    tenant: str = typer.Option(..., "--tenant", help="Tenant to export"),
+    out: Path = typer.Option(..., "--out", help="JSONL output file"),
+) -> None:
+    """Export a tenant's data as JSONL and print its manifest."""
+    from palimpsesto.data_lifecycle import export_tenant
+
+    async def _go() -> dict[str, Any]:
+        """Run the export in a tenant-scoped session."""
+        async with db.session(tenant_id=tenant) as session:
+            with out.open("w", encoding="utf-8") as handle:
+                return await export_tenant(session, tenant, handle)
+
+    manifest = _run_lifecycle(_go)
+    console.print_json(data=manifest)
+
+
+@data_app.command("erase")
+def data_erase(
+    tenant: str = typer.Option(..., "--tenant"),
+    document_id: int | None = typer.Option(None, "--document-id"),
+    confirm: str | None = typer.Option(None, "--confirm", help="Confirmation token"),
+    apply: bool = typer.Option(False, "--apply", help="Apply (default: dry-run)"),
+) -> None:
+    """Erase a tenant or document (dry-run unless --apply + --confirm)."""
+    from palimpsesto.data_lifecycle import erase_document, erase_tenant
+
+    async def _go() -> dict[str, Any]:
+        """Run the erasure in a tenant-scoped session."""
+        async with db.session(tenant_id=tenant) as session:
+            if document_id is not None:
+                return await erase_document(
+                    session, tenant, document_id, actor="cli", dry_run=not apply, confirm=confirm
+                )
+            return await erase_tenant(session, tenant, actor="cli", dry_run=not apply, confirm=confirm)
+
+    console.print_json(data=_run_lifecycle(_go))
+
+
+@data_app.command("retention")
+def data_retention(
+    tenant: str = typer.Option(..., "--tenant"),
+    older_than_days: int = typer.Option(365, "--older-than-days", min=0),
+    confirm: str | None = typer.Option(None, "--confirm"),
+    apply: bool = typer.Option(False, "--apply", help="Apply (default: dry-run)"),
+) -> None:
+    """Retire fully expired documents beyond the retention window."""
+    from palimpsesto.data_lifecycle import apply_retention
+
+    async def _go() -> dict[str, Any]:
+        """Run the retention pass in a tenant-scoped session."""
+        async with db.session(tenant_id=tenant) as session:
+            return await apply_retention(
+                session, tenant, older_than_days, actor="cli", dry_run=not apply, confirm=confirm
+            )
+
+    console.print_json(data=_run_lifecycle(_go))
+
+
 if __name__ == "__main__":
     app()
