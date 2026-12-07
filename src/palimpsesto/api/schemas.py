@@ -196,6 +196,9 @@ class ChangeResponse(BaseModel):
     nli_available: bool = True
     nli_status: str = "ok"
     alignment_mode: str = "semantic"
+    alignment_method: str | None = None
+    alignment_confidence: float | None = None
+    change_kind: str | None = None
     is_metadata: bool = False
 
 

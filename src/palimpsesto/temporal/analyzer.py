@@ -48,6 +48,9 @@ class Change:
     nli_available: bool = True
     nli_status: str = "ok"
     alignment_mode: str = "semantic"
+    alignment_method: str | None = None  # embedding | lexical | structural
+    alignment_confidence: float | None = None
+    change_kind: str | None = None  # identical | cosmetic | modified | semantic_risk | added | removed
     is_metadata: bool = False
 
 
@@ -207,7 +210,11 @@ class TemporalAnalyzer:
     async def _diff_sections(self, chunks_a: list[Chunk], chunks_b: list[Chunk]) -> list[Change]:
         """Fase 2 semantic diff: reconstruct sections, align, classify, summarize."""
         from palimpsesto.llm.nli import NLIClassifier
-        from palimpsesto.temporal.align import align_sections, content_sections, extract_sections
+        from palimpsesto.temporal.align import (
+            align_sections_with_meta,
+            content_sections,
+            extract_sections,
+        )
         from palimpsesto.temporal.classify import ChangeType, classify_change
         from palimpsesto.temporal.summarize import summarize_change
 
@@ -220,9 +227,11 @@ class TemporalAnalyzer:
 
         # alignment_mode: semantic if any embeddings to score, else positional.
         has_embeddings = any(s.embedding for s in align_a) or any(s.embedding for s in align_b)
+        # Backward-compatible coarse mode; `alignment_method` is the precise one.
         alignment_mode = "semantic" if has_embeddings else "positional"
 
-        matches = align_sections(align_a, align_b)
+        alignment = align_sections_with_meta(align_a, align_b)
+        matches = alignment.matches
 
         nli = self.nli
         if not (isinstance(nli, NLIClassifier) or hasattr(nli, "predict")):
@@ -254,6 +263,9 @@ class TemporalAnalyzer:
                 nli_available=classification.nli_available,
                 nli_status=classification.nli_status,
                 alignment_mode=alignment_mode,
+                alignment_method=alignment.method,
+                alignment_confidence=alignment.confidence,
+                change_kind=classification.change_kind,
                 description=_describe(classification.change_type, section_a, section_b),
             )
 

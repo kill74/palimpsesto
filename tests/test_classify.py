@@ -149,3 +149,42 @@ class TestNumericReDoSSafety:
         extract_numbers_and_dates(adversarial)
         elapsed = time.perf_counter() - start
         assert elapsed < 5.0, f"possible ReDoS: {elapsed:.2f}s"
+
+
+class TestChangeKind:
+    def test_identical_and_cosmetic(self) -> None:
+        from palimpsesto.temporal.classify import change_kind
+
+        assert change_kind("O prazo é 30 dias.", "O prazo é 30 dias.") == "identical"
+        # normalization-only (markdown/whitespace/case) -> cosmetic, not semantic
+        assert change_kind("O *prazo* é 30 dias.", "o prazo é 30 dias.") == "cosmetic"
+
+    @pytest.mark.parametrize(
+        ("old", "new"),
+        [
+            ("O prazo é de 30 dias úteis.", "O prazo é de 60 dias úteis."),  # number
+            ("A reunião é em 2024-01-01.", "A reunião é em 2025-01-01."),  # date
+            ("O trabalhador pode faltar.", "O trabalhador não pode faltar."),  # negation/modality
+            ("A Associação decide.", "O Conselho decide."),  # entity
+            ("É permitido fumar.", "É proibido fumar."),  # modality
+        ],
+    )
+    def test_high_similarity_semantic_risk(self, old: str, new: str) -> None:
+        from palimpsesto.temporal.classify import change_kind
+
+        # near-identical strings but a real semantic change -> never identical/cosmetic
+        assert change_kind(old, new) == "semantic_risk"
+
+    def test_plain_edit_is_modified(self) -> None:
+        from palimpsesto.temporal.classify import change_kind
+
+        assert change_kind(
+            "Este parágrafo descreve o procedimento geral.",
+            "Esta secção explica o processo administrativo comum.",
+        ) == "modified"
+
+    def test_one_sided(self) -> None:
+        from palimpsesto.temporal.classify import change_kind
+
+        assert change_kind(None, "novo") == "added"
+        assert change_kind("antigo", None) == "removed"
