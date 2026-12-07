@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Literal
 
 from pydantic import Field, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
 
 
 class Settings(BaseSettings):
@@ -18,6 +19,42 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         case_sensitive=False,
     )
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        """Add Docker/k8s file secrets from `PALIMPSESTO_SECRETS_DIR` (env wins).
+
+        Args:
+            settings_cls: The settings class.
+            init_settings: Constructor keyword source.
+            env_settings: Environment-variable source (highest precedence here).
+            dotenv_settings: `.env` file source.
+            file_secret_settings: Default secrets-dir source (configured via model_config).
+
+        Returns:
+            The ordered sources; a `SecretsSettingsSource` is appended when the
+            secrets directory is configured. Secret files are named by field
+            (`api_key`), and environment variables still take precedence.
+        """
+        secrets_dir = os.environ.get("PALIMPSESTO_SECRETS_DIR")
+        if not secrets_dir:
+            return (init_settings, env_settings, dotenv_settings, file_secret_settings)
+        from pydantic_settings.sources import SecretsSettingsSource
+
+        # files are named by FIELD (api_key, database_url, ...), not env var
+        return (
+            init_settings,
+            env_settings,
+            dotenv_settings,
+            SecretsSettingsSource(settings_cls, secrets_dir, env_prefix=""),
+        )
 
     # Database
     database_url: str = Field(

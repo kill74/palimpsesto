@@ -1,0 +1,13 @@
+# Optional: requires the Prometheus Operator CRDs. Not in kustomization.yaml.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: palimpsesto-api
+  labels: {release: prometheus}
+spec:
+  selector:
+    matchLabels: {app.kubernetes.io/name: palimpsesto}
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 30s
