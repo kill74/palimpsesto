@@ -13,7 +13,7 @@
 | P2 | embedding fallback + change_kind | DONE | run/02-embedding-change-kind | (see git) | (draft) | ruff/mypy/671 unit/16 integration/docs ✅ | P3 next |
 | P3 | retention/erasure/export + audit | DONE | run/03-retention-erasure | e192fed | (draft) | ruff/mypy/686 unit/23 integration/docs ✅ | P4 next |
 | P4 | compose hardening + k8s | DONE (kind NOT VERIFIED) | run/04-compose-k8s | (see git) | (draft) | kubeconform 12/12, trivy config 0, unit/integration/docs ✅ | P5 next |
-| P5 | quality hardening (mutation/fuzz/bench) | TODO | | | | | |
+| P5 | quality hardening (mutation/fuzz/bench) | DONE (mutation PARKED) | run/05-quality | (see git) | (draft) | line 88% gate 85, branch 85%, 0/20 flaky, bench; mutmut PARKED | P6 next |
 | P6 | OCR + SharePoint v2 (assumption) | TODO | | | | | |
 | P7 | docs pass + matrix + readiness | TODO | | | | | |
 

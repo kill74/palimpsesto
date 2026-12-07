@@ -369,7 +369,7 @@ make typecheck         # mypy strict
 make lint              # ruff + mypy
 ```
 
-**570+ tests.** hermetic DB; `FakeNLI`; mocks. CI `pytest`. **Line coverage ~78%, `fail_under=75`; not 90/100.**
+**570+ tests.** hermetic DB; `FakeNLI`; mocks. CI `pytest`. **Line coverage ~88%, `fail_under=85`; branch ~85%; not 90/100.**
 
 ## Development and deployment
 

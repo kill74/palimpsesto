@@ -190,9 +190,9 @@ async def delete_document(
 
 
 def _is_within_root(file_path: Path, root: Path) -> bool:
-    """True if file_path is `root` itself or inside it (no `..` escape)."""
+    """True if `file_path` resolves to `root` or inside it (no `..`/symlink escape)."""
     try:
-        file_path.relative_to(root)
-    except ValueError:
+        file_path.resolve().relative_to(root.resolve())
+    except (ValueError, OSError):
         return False
     return True
