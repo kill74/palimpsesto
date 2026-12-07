@@ -112,10 +112,43 @@
       "ChangeResponse": {
         "description": "Schema for change in diff response.",
         "properties": {
+          "alignment_confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alignment Confidence"
+          },
+          "alignment_method": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alignment Method"
+          },
           "alignment_mode": {
             "default": "semantic",
             "title": "Alignment Mode",
             "type": "string"
+          },
+          "change_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Kind"
           },
           "change_type": {
             "title": "Change Type",

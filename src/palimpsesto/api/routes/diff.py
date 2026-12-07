@@ -81,6 +81,9 @@ async def diff(
                 nli_available=c.nli_available,
                 nli_status=c.nli_status,
                 alignment_mode=c.alignment_mode,
+                alignment_method=c.alignment_method,
+                alignment_confidence=c.alignment_confidence,
+                change_kind=c.change_kind,
                 is_metadata=c.is_metadata,
             )
             for c in diff_result.changes

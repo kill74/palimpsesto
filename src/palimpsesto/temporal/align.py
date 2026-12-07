@@ -241,106 +241,127 @@ def cosine_similarity(a: list[float], b: list[float]) -> float | None:
     return max(-1.0, min(1.0, sim))
 
 
+@dataclass
+class AlignmentResult:
+    """Alignment output plus which method was used and how confident."""
+
+    matches: list[SectionMatch]
+    method: str  # embedding | lexical | structural
+    confidence: float
+
+
+def _lexical_similarity(a: str, b: str) -> float:
+    """Jaccard similarity over normalized tokens (0.0 when either is empty)."""
+    tokens_a = set(_normalize_text(a).lower().split())
+    tokens_b = set(_normalize_text(b).lower().split())
+    if not tokens_a or not tokens_b:
+        return 0.0
+    return len(tokens_a & tokens_b) / len(tokens_a | tokens_b)
+
+
+def _finalize(matches: list[SectionMatch], method: str, confidence: float) -> AlignmentResult:
+    """Annotate N<->M, sort stably, and wrap as an `AlignmentResult`."""
+    _annotate_nm(matches)
+    matches.sort(
+        key=lambda m: (m.section_b.index if m.section_b else (m.section_a.index if m.section_a else 0))
+    )
+    return AlignmentResult(matches=matches, method=method, confidence=round(confidence, 4))
+
+
 def align_sections(
     sections_a: list[Section],
     sections_b: list[Section],
     min_similarity: float = DEFAULT_MIN_SIMILARITY,
 ) -> list[SectionMatch]:
-    """Align sections between versions with optimal one-to-one assignment.
+    """Align sections between versions (backward-compatible wrapper).
 
-    Uses stored embeddings (cosine) + relative-position tie-break. Pairs
-    below `min_similarity` are rejected. Unpaired old -> `removed`; unpaired
-    new -> `added`. If no embeddings are available at all, falls back to
-    purely positional matching.
+    See `align_sections_with_meta` for the fallback chain.
+    """
+    return align_sections_with_meta(sections_a, sections_b, min_similarity).matches
+
+
+def align_sections_with_meta(
+    sections_a: list[Section],
+    sections_b: list[Section],
+    min_similarity: float = DEFAULT_MIN_SIMILARITY,
+) -> AlignmentResult:
+    """Align sections with an explicit method and confidence.
+
+    Fallback chain: `embedding` (stored vectors) -> `lexical` (token Jaccard)
+    -> `structural` (relative position). Structural-only has low confidence and
+    never presents itself as semantic.
+
+    Args:
+        sections_a: Old-version sections.
+        sections_b: New-version sections.
+        min_similarity: Minimum score to accept a pairing.
+
+    Returns:
+        `AlignmentResult` with matches, method and confidence.
     """
     if not sections_a and not sections_b:
-        return []
+        return AlignmentResult([], "structural", 0.0)
 
     has_embeddings = any(s.embedding for s in sections_a) or any(s.embedding for s in sections_b)
+    lexical_signal = any(
+        _lexical_similarity(sa.text, sb.text) > 0.0 for sa in sections_a for sb in sections_b
+    )
 
-    if not has_embeddings:
-        return _align_positional(sections_a, sections_b)
+    if not has_embeddings and not lexical_signal:
+        return _finalize(_align_positional(sections_a, sections_b), "structural", 0.2)  # low
 
-    # Build cost matrix (1 - similarity) for embedding pairs.
-    n_a = len(sections_a)
-    n_b = len(sections_b)
-
-    # We build a square-ish cost; pairs lacking embeddings get high cost
-    # but keep positional tie-break so they can still pair positionally.
     import numpy as np
 
-    big = 2.0  # cost higher than any valid similarity (sim in [-1,1] -> cost [0,2])
+    n_a, n_b = len(sections_a), len(sections_b)
+    big = 2.0
     cost = np.full((n_a, n_b), big, dtype=float)
-
     sim_matrix: list[list[float | None]] = []
-    na = max(n_a, 1)
-    nb = max(n_b, 1)
+    na, nb = max(n_a, 1), max(n_b, 1)
     for i, sa in enumerate(sections_a):
         row: list[float | None] = []
         for j, sb in enumerate(sections_b):
-            sim: float | None = None
-            if sa.embedding and sb.embedding:
-                sim = cosine_similarity(sa.embedding, sb.embedding)
+            if has_embeddings and sa.embedding and sb.embedding:
+                sim: float | None = cosine_similarity(sa.embedding, sb.embedding)
+            else:
+                sim = _lexical_similarity(sa.text, sb.text)
             row.append(sim)
-
             base = (1.0 - sim) if sim is not None else big
-            # positional tie-break: closeness in relative order.
-            pos_dist = abs(sa.index / na - sb.index / nb)
-            cost[i, j] = base + POSITION_EPSILON * pos_dist
+            cost[i, j] = base + POSITION_EPSILON * abs(sa.index / na - sb.index / nb)
         sim_matrix.append(row)
 
     from scipy.optimize import linear_sum_assignment  # type: ignore[import-untyped]
 
     row_idx, col_idx = linear_sum_assignment(cost)
-
     matched_a: set[int] = set()
     matched_b: set[int] = set()
     matches: list[SectionMatch] = []
-
+    accepted_sims: list[float] = []
     for i, j in zip(row_idx, col_idx, strict=False):
         sim = sim_matrix[i][j]
-        # Reject low similarity pairs (can't accept if no embedding + over positional big).
         has_both = bool(sections_a[i].embedding) and bool(sections_b[j].embedding)
         accept = False
-        if has_both and sim is not None and sim >= min_similarity:
+        if sim is not None and sim >= min_similarity:
             accept = True
-        elif not has_both:
-            # No embeddings to score: accept the optimizer's positional pairing.
-            # Its cost is `big + POSITION_EPSILON * pos_dist`, i.e. never `< big`.
-            accept = cost[i, j] < big + POSITION_EPSILON
+        elif has_embeddings and not has_both and cost[i, j] < big + POSITION_EPSILON:
+            accept = True  # positional fit when one side lacks an embedding
         if accept:
             matches.append(
-                SectionMatch(
-                    section_a=sections_a[i],
-                    section_b=sections_b[j],
-                    similarity=sim,
-                    status="aligned",
-                )
+                SectionMatch(section_a=sections_a[i], section_b=sections_b[j], similarity=sim, status="aligned")
             )
             matched_a.add(i)
             matched_b.add(j)
-
-    # Unmatched old -> removed; unmatched new -> added.
+            if sim is not None:
+                accepted_sims.append(sim)
     for i, sa in enumerate(sections_a):
         if i not in matched_a:
-            matches.append(
-                SectionMatch(section_a=sa, section_b=None, similarity=None, status="removed")
-            )
+            matches.append(SectionMatch(section_a=sa, section_b=None, similarity=None, status="removed"))
     for j, sb in enumerate(sections_b):
         if j not in matched_b:
-            matches.append(
-                SectionMatch(section_a=None, section_b=sb, similarity=None, status="added")
-            )
+            matches.append(SectionMatch(section_a=None, section_b=sb, similarity=None, status="added"))
 
-    _annotate_nm(matches)
-
-    # Stable ordering by new-version order then old.
-    matches.sort(
-        key=lambda m: (
-            m.section_b.index if m.section_b else (m.section_a.index if m.section_a else 0)
-        )
-    )
-    return matches
+    confidence = sum(accepted_sims) / len(accepted_sims) if accepted_sims else 0.0
+    method = "embedding" if has_embeddings else "lexical"
+    return _finalize(matches, method, confidence)
 
 
 def _align_positional(

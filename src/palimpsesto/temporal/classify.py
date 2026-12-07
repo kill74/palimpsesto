@@ -47,6 +47,8 @@ class ChangeClassification:
     nli_ba_score: float | None = None
     nli_available: bool = True
     nli_status: str = "ok"
+    # Independent of similarity/NLI (see `change_kind`).
+    change_kind: str = "modified"
 
     @property
     def output(self) -> str:
@@ -211,6 +213,69 @@ def _distinguishing_keywords_differ(old: str, new: str) -> bool:
     return False
 
 
+# Modality vocabulary (PT-PT): a flip is a semantic risk even at high similarity.
+_MODALITY_RE = re.compile(
+    r"\b(não pode|não deve|pode|podem|deve|devem|é proibido|é permitido|é obrigatório|"
+    r"é opcional|proibido|permitido|obrigatório|opcional)\b",
+    re.IGNORECASE,
+)
+# Capitalized tokens that are not entities (sentence starters / function words).
+_ENTITY_STOP = {
+    "o", "a", "os", "as", "um", "uma", "de", "da", "do", "das", "dos", "em", "no",
+    "na", "nos", "nas", "este", "esta", "esse", "essa", "qual", "quais", "segundo",
+    "se", "não", "e", "ou", "para", "por", "com", "que", "artigo", "secção", "versão",
+}
+
+
+def extract_modalities(text: str) -> list[str]:
+    """Modality markers (lowercased) present in `text`."""
+    return sorted({m.group(0).lower() for m in _MODALITY_RE.finditer(text)})
+
+
+def _entity_tokens(text: str) -> set[str]:
+    """Capitalized non-stopword tokens (a coarse named-entity signal)."""
+    tokens: set[str] = set()
+    for sentence in re.split(r"(?<=[.!?])\s+", text):
+        words = sentence.split()
+        for word in words[1:] if words else []:  # skip sentence-initial capital
+            clean = re.sub(r"^[^\wÀ-ÿ]+|[^\wÀ-ÿ]+$", "", word)
+            if clean[:1].isupper() and clean.lower() not in _ENTITY_STOP:
+                tokens.add(clean)
+    return tokens
+
+
+def _semantic_risk(old: str, new: str) -> bool:
+    """True if numbers/dates/negations/modality/entities changed."""
+    if signatures_differ(old, new):
+        return True
+    if extract_modalities(old) != extract_modalities(new):
+        return True
+    return _entity_tokens(old) != _entity_tokens(new)
+
+
+def change_kind(old: str | None, new: str | None) -> str:
+    """Kind of change independent of similarity: identical|cosmetic|modified|semantic_risk.
+
+    `added`/`removed` are returned for one-sided changes. A near-identical pair
+    with a changed number, negation, date, entity or modality is `semantic_risk`,
+    never `identical`/`cosmetic`.
+    """
+    if old is None and new is not None:
+        return "added"
+    if new is None and old is not None:
+        return "removed"
+    if old is None and new is None:
+        return "identical"
+    old, new = old or "", new or ""
+    if old == new:
+        return "identical"
+    if normalized_hash(old) == normalized_hash(new):
+        return "cosmetic"
+    if _semantic_risk(old, new):
+        return "semantic_risk"
+    return "modified"
+
+
 async def classify_change(
     old_text: str | None,
     new_text: str | None,
@@ -219,22 +284,23 @@ async def classify_change(
     """Classify a single aligned (or added/removed) section change."""
     # 1. Added / removed.
     if old_text is None and new_text is not None:
-        return ChangeClassification(ChangeType.ADICIONADA)
+        return ChangeClassification(ChangeType.ADICIONADA, change_kind="added")
     if new_text is None and old_text is not None:
-        return ChangeClassification(ChangeType.REMOVIDA)
+        return ChangeClassification(ChangeType.REMOVIDA, change_kind="removed")
     if old_text is None and new_text is None:
-        return ChangeClassification(ChangeType.INALTERADA)
+        return ChangeClassification(ChangeType.INALTERADA, change_kind="identical")
 
     old = old_text or ""
     new = new_text or ""
 
     # 2. Identical normalized content (same hash) -> inalterada.
+    kind = change_kind(old, new)
     if normalized_hash(old) == normalized_hash(new):
-        return ChangeClassification(ChangeType.INALTERADA)
+        return ChangeClassification(ChangeType.INALTERADA, change_kind=kind)
 
     # 3. Deterministic regex signatures -> always alterada_no_significado.
     if signatures_differ(old, new):
-        return ChangeClassification(ChangeType.ALTERADA_NO_SIGNIFICADO)
+        return ChangeClassification(ChangeType.ALTERADA_NO_SIGNIFICADO, change_kind=kind)
 
     # 4. NLI bidirectional.
     nli_ab = await nli.predict(old, new)
@@ -250,6 +316,7 @@ async def classify_change(
 
     return ChangeClassification(
         change_type=change_type,
+        change_kind=kind,
         nli_ab=nli_ab.label if nli_available else None,
         nli_ba=nli_ba.label if nli_available else None,
         nli_ab_score=nli_ab.score if nli_available else None,

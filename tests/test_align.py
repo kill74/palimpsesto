@@ -223,3 +223,32 @@ class TestNormalizationAndNM:
         new = [_sec("A", "texto", 0, [1.0, 0.0])]
         match = [m for m in align_sections(old, new) if m.status == "aligned"][0]
         assert match.match_kind == "aligned" and match.group_id is None
+
+
+class TestAlignmentMeta:
+    def test_embedding_method_confidence(self) -> None:
+        from palimpsesto.temporal.align import align_sections_with_meta
+
+        old = [_sec("A", "x", 0, [1.0, 0.0])]
+        new = [_sec("A", "x", 0, [1.0, 0.0])]
+        result = align_sections_with_meta(old, new)
+        assert result.method == "embedding"
+        assert result.confidence > 0.99
+
+    def test_lexical_method_when_no_embeddings(self) -> None:
+        from palimpsesto.temporal.align import align_sections_with_meta
+
+        old = [_sec("A", "regulamento de férias anual", 0, None)]
+        new = [_sec("A", "regulamento de férias anual", 0, None)]
+        result = align_sections_with_meta(old, new)
+        assert result.method == "lexical"
+        assert result.confidence > 0.0
+
+    def test_structural_is_low_confidence(self) -> None:
+        from palimpsesto.temporal.align import align_sections_with_meta
+
+        old = [_sec("A", "zzz", 0, None)]
+        new = [_sec("B", "qqq", 0, None)]
+        result = align_sections_with_meta(old, new)
+        assert result.method == "structural"
+        assert result.confidence <= 0.2

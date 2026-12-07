@@ -45,14 +45,14 @@
 | `src/palimpsesto/retrieval/__init__.py` | Retrieval package. | 0 | 1/1 | — |
 | `src/palimpsesto/retrieval/temporal.py` | Temporal retrieval engine with hybrid search (BM25 + vectors). | 4 | 13/13 | — |
 | `src/palimpsesto/temporal/__init__.py` | Temporal package. | 0 | 1/1 | — |
-| `src/palimpsesto/temporal/align.py` | Section alignment between two document versions. | 8 | 14/14 | — |
+| `src/palimpsesto/temporal/align.py` | Section alignment between two document versions. | 10 | 18/18 | — |
 | `src/palimpsesto/temporal/analyzer.py` | Temporal operations including diff and supersedes detection. | 7 | 19/19 | — |
-| `src/palimpsesto/temporal/classify.py` | Classification of section changes between document versions. | 9 | 13/13 | — |
+| `src/palimpsesto/temporal/classify.py` | Classification of section changes between document versions. | 11 | 17/17 | — |
 | `src/palimpsesto/temporal/summarize.py` | Semantic summary for `alterada_no_significado` changes. | 3 | 5/5 | — |
 | `tests/__init__.py` | Tests package. | 0 | 1/1 | — |
 | `tests/conftest.py` | Test configuration and fixtures. | 7 | 9/9 | — |
 | `tests/test_adversarial_phase2x.py` | Fase 2.x adversarial cases (no Ollama; deterministic + conservative). | 6 | 7/9 | — |
-| `tests/test_align.py` | Fase 2 tests: section alignment. | 29 | 2/37 | — |
+| `tests/test_align.py` | Fase 2 tests: section alignment. | 33 | 2/41 | — |
 | `tests/test_annotate.py` | Tests for the human annotation CLI (DA5). State machine only; no human data. | 9 | 10/10 | — |
 | `tests/test_api.py` | Tests for API endpoints. | 39 | 31/58 | — |
 | `tests/test_ask_route.py` | Unit tests for the /ask route with fake retriever/LLM/DB (no network). | 8 | 2/30 | — |
@@ -62,7 +62,7 @@
 | `tests/test_candidates.py` | Unit tests for candidate generation/scoring (no real DB). | 4 | 1/16 | — |
 | `tests/test_check_secrets.py` | Tests for the pattern-based secret scanner (synthetic fixtures). | 2 | 1/3 | — |
 | `tests/test_chunking.py` | Tests for text chunking. | 20 | 21/21 | — |
-| `tests/test_classify.py` | Fase 2 tests: change classification. | 21 | 3/23 | — |
+| `tests/test_classify.py` | Fase 2 tests: change classification. | 26 | 3/28 | — |
 | `tests/test_cli.py` | Tests for CLI commands. | 18 | 20/23 | — |
 | `tests/test_cli_commands.py` | Tests for CLI command bodies and display paths (fake DB/endpoints). | 10 | 1/34 | — |
 | `tests/test_config.py` | Tests for configuration. | 22 | 19/26 | — |
