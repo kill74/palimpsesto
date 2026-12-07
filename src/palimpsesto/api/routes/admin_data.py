@@ -59,6 +59,7 @@ async def export_data(
         manifest = await data_lifecycle.export_tenant(db, request.tenant, handle)
 
     def _iter() -> Iterator[bytes]:
+        """Yield the temp file in bounded chunks, then delete it."""
         try:
             with path.open("rb") as file:
                 yield from iter(lambda: file.read(65536), b"")

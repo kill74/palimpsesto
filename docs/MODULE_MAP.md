@@ -12,7 +12,7 @@
 | `src/palimpsesto/api/ratelimit.py` | In-memory per-client rate limiting (WP2.2). | 15 | 24/24 | — |
 | `src/palimpsesto/api/rbac.py` | RBAC: central endpoint -> minimum role registry + enforcement (WP1 authZ). | 2 | 3/3 | — |
 | `src/palimpsesto/api/routes/__init__.py` | API routes. | 0 | 1/1 | — |
-| `src/palimpsesto/api/routes/admin_data.py` | Admin-only data-lifecycle routes (export/erase/retention), audited. | 6 | 7/8 | — |
+| `src/palimpsesto/api/routes/admin_data.py` | Admin-only data-lifecycle routes (export/erase/retention), audited. | 6 | 8/8 | — |
 | `src/palimpsesto/api/routes/ask.py` | Ask routes - question answering with sources. | 1 | 3/3 | — |
 | `src/palimpsesto/api/routes/contradictions.py` | Contradiction routes. | 4 | 5/5 | — |
 | `src/palimpsesto/api/routes/diff.py` | Diff routes. | 2 | 3/3 | — |
@@ -21,14 +21,14 @@
 | `src/palimpsesto/api/routes/supersedes.py` | Supersedes routes. | 1 | 2/2 | — |
 | `src/palimpsesto/api/schemas.py` | Pydantic schemas for API request/response models. | 20 | 26/26 | — |
 | `src/palimpsesto/cli/__init__.py` | CLI package. | 0 | 1/1 | — |
-| `src/palimpsesto/cli/main.py` | Main CLI entry point for Palimpsesto. | 13 | 22/26 | — |
+| `src/palimpsesto/cli/main.py` | Main CLI entry point for Palimpsesto. | 13 | 26/26 | — |
 | `src/palimpsesto/config.py` | Application configuration using pydantic-settings. | 3 | 7/7 | — |
 | `src/palimpsesto/contradictions/__init__.py` | Contradictions package (Phase 3). | 0 | 1/1 | — |
 | `src/palimpsesto/contradictions/candidates.py` | Contradiction candidate generation (PALIMPSESTO.md §6 F6, phase 3). | 4 | 6/6 | — |
 | `src/palimpsesto/contradictions/detection.py` | Contradiction detection with three configurable modes (RQ2 ablation). | 3 | 5/5 | — |
 | `src/palimpsesto/contradictions/service.py` | Phase-3 contradiction service: scan candidates -> detect -> persist. | 4 | 11/11 | — |
 | `src/palimpsesto/contradictions/states.py` | Contradiction lifecycle state machine (PALIMPSESTO.md §7). | 5 | 6/6 | — |
-| `src/palimpsesto/data_lifecycle.py` | Tenant-scoped data lifecycle: export, erasure, retention and audit log. | 8 | 10/12 | — |
+| `src/palimpsesto/data_lifecycle.py` | Tenant-scoped data lifecycle: export, erasure, retention and audit log. | 8 | 12/12 | — |
 | `src/palimpsesto/db/__init__.py` | Database package. | 0 | 1/1 | — |
 | `src/palimpsesto/db/models.py` | Database models using SQLAlchemy 2.0 with type annotations. | 10 | 17/17 | — |
 | `src/palimpsesto/db/session.py` | Database connection and session management with tenant scoping (WP1). | 10 | 19/19 | — |

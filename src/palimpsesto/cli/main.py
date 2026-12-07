@@ -435,6 +435,7 @@ def _run_lifecycle(coro_fn: Any) -> Any:
     """Run a lifecycle coroutine, mapping ValueError to a clean CLI error."""
 
     async def _wrap() -> Any:
+        """Await the lifecycle coroutine."""
         return await coro_fn()
 
     try:
@@ -453,6 +454,7 @@ def data_export(
     from palimpsesto.data_lifecycle import export_tenant
 
     async def _go() -> dict[str, Any]:
+        """Run the export in a tenant-scoped session."""
         async with db.session(tenant_id=tenant) as session:
             with out.open("w", encoding="utf-8") as handle:
                 return await export_tenant(session, tenant, handle)
@@ -472,6 +474,7 @@ def data_erase(
     from palimpsesto.data_lifecycle import erase_document, erase_tenant
 
     async def _go() -> dict[str, Any]:
+        """Run the erasure in a tenant-scoped session."""
         async with db.session(tenant_id=tenant) as session:
             if document_id is not None:
                 return await erase_document(
@@ -493,6 +496,7 @@ def data_retention(
     from palimpsesto.data_lifecycle import apply_retention
 
     async def _go() -> dict[str, Any]:
+        """Run the retention pass in a tenant-scoped session."""
         async with db.session(tenant_id=tenant) as session:
             return await apply_retention(
                 session, tenant, older_than_days, actor="cli", dry_run=not apply, confirm=confirm

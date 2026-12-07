@@ -28,6 +28,7 @@ EXPORT_EXEMPT: dict[str, str] = {}
 
 
 def _tenant_tables(exempt: dict[str, str]) -> list[str]:
+    """Tenant-scoped tables from ORM metadata, minus the explicitly exempt ones."""
     return sorted(
         name
         for name, table in Base.metadata.tables.items()
@@ -119,6 +120,7 @@ async def export_tenant(session: AsyncSession, tenant: str, out: TextIO) -> dict
 
 
 async def _count_tenant(session: AsyncSession, tenant: str, tables: list[str]) -> dict[str, int]:
+    """Row counts per tenant table (used for dry-run reports)."""
     counts: dict[str, int] = {}
     for name in tables:
         table = Base.metadata.tables[name]
