@@ -34,10 +34,9 @@ dependencies = [
     "httpx>=0.27.0",
     "pdfplumber>=0.11.0",
     "python-docx>=1.1.0",
-    "pypdf>=4.2.0",
-    "python-multipart>=0.0.9",
     "scipy>=1.13.0",
-    "tenacity>=8.4.0",
+    "numpy>=1.26",
+    "rich>=13",
     "pyjwt[crypto]>=2.13.0",
 ]
 
@@ -83,6 +82,7 @@ dev = [
     "aiosqlite>=0.19.0",
     "respx>=0.21.0",
     "hypothesis>=6",
+    "pyyaml>=6",
 ]
 
 [project.scripts]
@@ -244,3 +244,10 @@ check-class-attributes = false
 # ruff pydocstyle D107 requires __init__ docstrings; pydoclint DOC301 conflicts.
 check-style-mismatch = false
 allow_init_docstring = true
+
+[tool.deptry]
+known_first_party = ["palimpsesto"]
+# Drivers/tooling/optional extras loaded indirectly, with reasons:
+# - uvicorn: ASGI server entrypoint; asyncpg/psycopg2: SQLAlchemy DB drivers (URL), pdf2image/pytesseract/Pillow/redis/otel SDK: optional extras imported lazily
+# - pytest*: test runner + plugins; mkdocs*/pymdown/mkdocstrings/pydoclint/interrogate: docs tooling
+per_rule_ignores = { DEP002 = ["uvicorn", "asyncpg", "psycopg2-binary", "pytest", "pytest-asyncio", "pytest-cov", "pytest-mock", "mkdocs", "mkdocs-material", "mkdocstrings", "mkdocstrings-python", "pymdown-extensions", "mkdocs-gen-files", "mkdocs-literate-nav", "pydoclint", "interrogate", "pdf2image", "pytesseract", "Pillow", "redis", "opentelemetry-sdk", "opentelemetry-exporter-otlp-proto-http", "ruff", "mypy", "types-psycopg2", "pre-commit", "testcontainers", "aiosqlite", "respx", "hypothesis"], DEP003 = ["starlette"] }

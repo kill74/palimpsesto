@@ -70,6 +70,10 @@ class SyncState(Protocol):
         """Store the idempotency key for an item."""
         ...
 
+    async def remove_item_key(self, tenant: str, drive: str, item_id: str) -> None:
+        """Forget an item (deleted upstream) to keep the state bounded."""
+        ...
+
 
 class InMemorySyncState:
     """Process-local sync state (tests and single-run syncs)."""
@@ -94,6 +98,10 @@ class InMemorySyncState:
     async def set_item_key(self, tenant: str, drive: str, item_id: str, key: str) -> None:
         """Store the idempotency key for an item."""
         self._items[(tenant, drive, item_id)] = key
+
+    async def remove_item_key(self, tenant: str, drive: str, item_id: str) -> None:
+        """Forget a deleted item (bounded state)."""
+        self._items.pop((tenant, drive, item_id), None)
 
 
 def _parse_dt(value: Any) -> datetime:
@@ -177,9 +185,12 @@ class SharePointDeltaSource:
         if page.delta_token:
             await state.set_token(self.tenant_id, self.drive_id, page.delta_token)
         for item in page.items:
-            await state.set_item_key(
-                self.tenant_id, self.drive_id, item.item_id, item.idempotency_key
-            )
+            if item.deleted:
+                await state.remove_item_key(self.tenant_id, self.drive_id, item.item_id)
+            else:
+                await state.set_item_key(
+                    self.tenant_id, self.drive_id, item.item_id, item.idempotency_key
+                )
         return page
 
     async def versions(self, item_id: str) -> list[SharePointVersion]:
@@ -315,5 +326,17 @@ class DbSyncState:
         row = await self._ensure(tenant, drive)
         keys = dict(row.item_keys or {})
         keys[item_id] = key
+        row.item_keys = keys
+        flag_modified(row, "item_keys")
+
+    async def remove_item_key(self, tenant: str, drive: str, item_id: str) -> None:
+        """Forget a deleted item (bounded state)."""
+        from sqlalchemy.orm.attributes import flag_modified
+
+        row = await self._row(tenant, drive)
+        if row is None or not isinstance(row.item_keys, dict) or item_id not in row.item_keys:
+            return
+        keys = dict(row.item_keys)
+        keys.pop(item_id, None)
         row.item_keys = keys
         flag_modified(row, "item_keys")

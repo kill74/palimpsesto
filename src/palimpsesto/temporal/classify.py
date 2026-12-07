@@ -232,15 +232,25 @@ def extract_modalities(text: str) -> list[str]:
     return sorted({m.group(0).lower() for m in _MODALITY_RE.finditer(text)})
 
 
+_ENTITY_WORD = re.compile(r"[A-ZÀ-Ý][\wÀ-ÿ]+")
+
+
 def _entity_tokens(text: str) -> set[str]:
-    """Capitalized non-stopword tokens (a coarse named-entity signal)."""
+    """Capitalized non-stopword tokens (a coarse named-entity signal).
+
+    Single regex pass; a token right after start/`.!?` is sentence-initial and
+    skipped (same rule as before, without building every sentence string).
+    """
     tokens: set[str] = set()
-    for sentence in re.split(r"(?<=[.!?])\s+", text):
-        words = sentence.split()
-        for word in words[1:] if words else []:  # skip sentence-initial capital
-            clean = re.sub(r"^[^\wÀ-ÿ]+|[^\wÀ-ÿ]+$", "", word)
-            if clean[:1].isupper() and clean.lower() not in _ENTITY_STOP:
-                tokens.add(clean)
+    for match in _ENTITY_WORD.finditer(text):
+        j = match.start() - 1
+        while j >= 0 and text[j].isspace():
+            j -= 1
+        if j < 0 or text[j] in ".!?":
+            continue  # sentence-initial capital
+        word = match.group()
+        if word.lower() not in _ENTITY_STOP:
+            tokens.add(word)
     return tokens
 
 

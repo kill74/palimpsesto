@@ -283,6 +283,10 @@ class TestIngestionPipeline:
         mock_result = MagicMock()
         mock_result.scalar_one_or_none.return_value = None
         mock_session.execute.return_value = mock_result
+        nested = MagicMock()
+        nested.__aenter__ = AsyncMock(return_value=None)
+        nested.__aexit__ = AsyncMock(return_value=False)
+        mock_session.begin_nested = MagicMock(return_value=nested)  # sync call -> async CM
 
         result = await pipeline._get_or_create_document(
             title="New Document",
@@ -291,6 +295,31 @@ class TestIngestionPipeline:
 
         assert result.title == "New Document"
         mock_session.add.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_get_or_create_document_race_uses_winner(
+        self,
+        pipeline: IngestionPipeline,
+        mock_session: AsyncMock,
+    ) -> None:
+        """A concurrent insert loses the unique constraint: re-select the winner."""
+        from sqlalchemy.exc import IntegrityError
+
+        first = MagicMock()
+        first.scalar_one_or_none.return_value = None
+        winner = MagicMock()
+        winner.title = "New Document"
+        winner_result = MagicMock()
+        winner_result.scalar_one_or_none.return_value = winner
+        mock_session.execute.side_effect = [first, winner_result]
+        nested = MagicMock()
+        nested.__aenter__ = AsyncMock(return_value=None)
+        nested.__aexit__ = AsyncMock(return_value=False)
+        mock_session.begin_nested = MagicMock(return_value=nested)  # sync call -> async CM
+        mock_session.flush.side_effect = IntegrityError("dup", None, Exception("unique"))
+
+        result = await pipeline._get_or_create_document(title="New Document", source_uri=None)
+        assert result is winner
 
     @pytest.mark.asyncio
     async def test_get_next_version_no_existing(

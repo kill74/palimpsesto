@@ -119,7 +119,7 @@ A version is valid on date `d` when `valid_from <= d AND (valid_to IS NULL OR d 
 | **Infrastructure** | Docker, Docker Compose, GitHub Actions |
 | **Evaluation** | reproducible pipeline, fixed seeds, bootstrap CIs |
 
-SharePoint and Rust are future options, not current dependencies. `pdfplumber` is used; `pypdf` installed but not used.
+SharePoint and Rust are future options, not current dependencies. `pdfplumber` is used for PDF parsing.
 
 ## Project structure
 

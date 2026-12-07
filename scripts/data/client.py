@@ -82,7 +82,8 @@ class PoliteClient:
             self._last_request = time.monotonic()
 
     def _cache_paths(self, url: str) -> tuple[Path, Path]:
-        assert self.cache_dir is not None
+        if self.cache_dir is None:
+            raise RuntimeError("cache_dir is required for cache paths")
         name = httpx.URL(url).path.rstrip("/").replace("/", "_") or "index"
         digest = hashlib.sha256(url.encode("utf-8")).hexdigest()[:12]
         base = self.cache_dir / f"{name}-{digest}"
@@ -146,7 +147,8 @@ class PoliteClient:
     ) -> None:
         if body_path is None:
             return
-        assert etag_path is not None
+        if etag_path is None:
+            raise RuntimeError("etag_path is required when storing a cached body")
         body_path.write_text(response.text, encoding="utf-8")
         etag = response.headers.get("ETag")
         if etag:

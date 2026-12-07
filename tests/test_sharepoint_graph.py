@@ -231,3 +231,12 @@ async def test_db_sync_state_roundtrip_and_tenant_scope() -> None:
         state = DbSyncState(session)
         # RLS hides tenant-a rows from tenant-b
         assert await state.get_token("tenant-a", "d1") is None
+
+
+@pytest.mark.asyncio
+async def test_deleted_item_is_pruned_from_state() -> None:
+    """Deleted items are forgotten so sync state stays bounded."""
+    state = InMemorySyncState()
+    await state.set_item_key("t", "d", "i1", "k")
+    await state.remove_item_key("t", "d", "i1")
+    assert await state.get_item_key("t", "d", "i1") is None

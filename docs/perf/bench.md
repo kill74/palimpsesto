@@ -5,7 +5,7 @@
 
 | cenário | mediana (ms) | IQR (ms) |
 |---|---|---|
-| `align_50x50_embedding` | 11.433 | 0.407 |
-| `extract_numbers_1MB` | 47.761 | 1.415 |
-| `change_kind_1MB` | 293.885 | 7.99 |
-| `tsquery_long` | 0.059 | 0.001 |
+| `align_50x50_embedding` | 11.428 | 0.353 |
+| `extract_numbers_1MB` | 47.743 | 1.224 |
+| `change_kind_1MB` | 212.393 | 3.515 |
+| `tsquery_long` | 0.06 | 0.003 |

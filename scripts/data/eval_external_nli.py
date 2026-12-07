@@ -144,7 +144,7 @@ def report(
     threshold, dev_f1 = 0.5, 0.0
     if dev:
         threshold, dev_f1 = 0.5, 0.0  # explicit: fake NLI has no score signal
-    preds, flags, abstain = asyncio.run(score(test, nli, threshold))
+    preds, _flags, abstain = asyncio.run(score(test, nli, threshold))
     gold = [r["gold_label"] for r in test]
     labels = ("contradiction", "entailment", "neutral")
     per_class = {

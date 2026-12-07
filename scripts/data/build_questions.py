@@ -195,8 +195,8 @@ def build(root: Path, target: int = TARGET, seed: int = SEED) -> dict[str, objec
                 item["gold_answer"] in str(span["text"])
                 or item["template_id"] == "first_version_with"
             )
-        else:
-            assert not item["gold_evidence"]
+        elif item["gold_evidence"]:
+            raise RuntimeError(f"unanswerable item {item['id']} has gold evidence")
 
     out = root / "data/benchmark/questions.draft.yaml"
     out.parent.mkdir(parents=True, exist_ok=True)
