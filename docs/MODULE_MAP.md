@@ -66,6 +66,7 @@
 | `tests/test_auth_oidc.py` | WP1: OIDC/JWT authentication + principal model unit tests. | 33 | 12/35 | — |
 | `tests/test_authz_matrix.py` | WP1-C6: auth matrix parametrized over the OpenAPI route list. | 16 | 5/20 | — |
 | `tests/test_backup_restore.py` | Unit tests for backup/restore helpers (no database). | 3 | 1/4 | — |
+| `tests/test_branch_edges.py` | Targeted branch tests to close partial-branch gaps. | 12 | 1/18 | — |
 | `tests/test_candidates.py` | Unit tests for candidate generation/scoring (no real DB). | 4 | 1/16 | — |
 | `tests/test_check_secrets.py` | Tests for the pattern-based secret scanner (synthetic fixtures). | 2 | 1/3 | — |
 | `tests/test_chunking.py` | Tests for text chunking. | 20 | 21/21 | — |

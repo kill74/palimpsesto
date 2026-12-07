@@ -62,6 +62,8 @@ The shared `NLIClassifier` protocol (`llm/nli.py`) returns `NLIResult(label, sco
 
 Configure `nli_backend` + `nli_model`, or `build_nli_classifier(...)`. Cache `(sha256, sha256, model)`; `predict_batch`. If a backend cannot answer, `nli_status=unavailable` is **explicit — never silent `neutral` or zero contradictions.**
 
+**Input chunking.** `split_sentences` splits long excerpts at sentence boundaries; overlong sentences are whitespace-aware wrapped, and individual words longer than `max_chars` are hard-sliced.
+
 ### Answer contract
 
 Responses include `answer`, `as_of`, `confidence` (`high`, `low`, `no_evidence`), `sources[]`, `warnings[]`, `metadata`. Sources carry document, version, section, page, validity dates, excerpt. No sufficient source → `no_evidence` + refusal, not an invented answer. Missing NLI → `unavailable`; absent evaluation cases → `N/A`, never `0.0`.
@@ -369,7 +371,7 @@ make typecheck         # mypy strict
 make lint              # ruff + mypy
 ```
 
-**570+ tests.** hermetic DB; `FakeNLI`; mocks. CI `pytest`. **Line coverage ~88%, `fail_under=85`; branch ~85%; not 90/100.**
+**741 unit + 25 integration tests passed; 2 integration tests skipped.** Hermetic DB; `FakeNLI`; mocks. Unit-only coverage **87.58%**, `fail_under=85`. **No 90% branch-coverage threshold.**
 
 ## Development and deployment
 
