@@ -135,6 +135,9 @@ class IngestionPipeline:
 
             return version
 
+        except VersionConflictError:
+            # Retryable: keep the type so callers can back off and retry.
+            raise
         except Exception as e:
             logger.exception(f"Ingestion failed for {file_path}")
             raise IngestionError(f"Failed to ingest document: {e}") from e
@@ -144,16 +147,30 @@ class IngestionPipeline:
         title: str,
         source_uri: str | None,
     ) -> Document:
-        """Get existing document or create a new one."""
+        """Get existing document or create one (race-safe via a savepoint).
+
+        Two concurrent ingests can both see "no document" and insert; the
+        unique (tenant_id, title) constraint then rejects the loser. A
+        SAVEPOINT lets us roll back only that insert and re-select the winner,
+        instead of poisoning the whole transaction.
+        """
         from sqlalchemy import select
 
         result = await self.session.execute(select(Document).where(Document.title == title))
         document = result.scalar_one_or_none()
 
         if document is None:
-            document = Document(title=title, source_uri=source_uri)
-            self.session.add(document)
-            await self.session.flush()
+            try:
+                async with self.session.begin_nested():
+                    document = Document(title=title, source_uri=source_uri)
+                    self.session.add(document)
+                    await self.session.flush()
+            except IntegrityError:
+                # Another transaction won the insert; use its row.
+                result = await self.session.execute(select(Document).where(Document.title == title))
+                document = result.scalar_one_or_none()
+                if document is None:
+                    raise
 
         return document
 

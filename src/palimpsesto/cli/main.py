@@ -47,12 +47,14 @@ def ingest(
     if valid_to:
         console.print(f"[bold]Valid to:[/bold] {valid_to}")
 
+    is_directory = path.is_dir()  # blocking check done before the event loop
+
     async def run_ingest() -> None:
         """Async body of the `ingest` command."""
         async with db.session() as session:
             pipeline = IngestionPipeline(session)
             try:
-                if path.is_dir():
+                if is_directory:
                     versions = await pipeline.ingest_folder(
                         folder_path=path,
                         title=doc,
@@ -73,7 +75,7 @@ def ingest(
                     console.print(f"[green]✓[/green] Ingested version {version.version_no}")
             except IngestionError as e:
                 console.print(f"[red]✗[/red] Ingestion failed: {e}")
-                raise typer.Exit(1)
+                raise typer.Exit(1) from None
 
     asyncio.run(run_ingest())
 
@@ -107,7 +109,7 @@ def ask(
                 display_ask_response(response)
             except Exception as e:
                 console.print(f"[red]✗[/red] Ask failed: {e}")
-                raise typer.Exit(1)
+                raise typer.Exit(1) from None
 
     asyncio.run(run_ask())
 
@@ -142,7 +144,7 @@ def search(
                 display_search_response(response)
             except Exception as e:
                 console.print(f"[red]✗[/red] Search failed: {e}")
-                raise typer.Exit(1)
+                raise typer.Exit(1) from None
 
     asyncio.run(run_search())
 
@@ -174,7 +176,7 @@ def diff(
 
             if not document:
                 console.print(f"[red]✗[/red] Document not found: {doc}")
-                raise typer.Exit(1)
+                raise typer.Exit(1) from None
 
             try:
                 response = await diff_endpoint(
@@ -186,7 +188,7 @@ def diff(
                 display_diff_response(response, verbose=verbose)
             except Exception as e:
                 console.print(f"[red]✗[/red] Diff failed: {e}")
-                raise typer.Exit(1)
+                raise typer.Exit(1) from None
 
     asyncio.run(run_diff())
 
@@ -220,12 +222,12 @@ def contradictions(
                     display_contradictions(response, verbose=verbose)
                 except Exception as e:
                     console.print(f"[red]✗[/red] List failed: {e}")
-                    raise typer.Exit(1)
+                    raise typer.Exit(1) from None
 
             elif action in ("confirm", "reject"):
                 if not contradiction_id:
                     console.print("[red]✗[/red] --id required for confirm/reject")
-                    raise typer.Exit(1)
+                    raise typer.Exit(1) from None
 
                 new_status = "confirmada" if action == "confirm" else "rejeitada"
 
@@ -238,11 +240,11 @@ def contradictions(
                     console.print(f"[green]✓[/green] Contradiction {contradiction_id} {new_status}")
                 except Exception as e:
                     console.print(f"[red]✗[/red] Update failed: {e}")
-                    raise typer.Exit(1)
+                    raise typer.Exit(1) from None
 
             else:
                 console.print(f"[red]✗[/red] Unknown action: {action}")
-                raise typer.Exit(1)
+                raise typer.Exit(1) from None
 
     asyncio.run(run_contradictions())
 

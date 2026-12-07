@@ -100,8 +100,8 @@ def main() -> None:
         "|---|---|---|---|---|",
     ]
     for rel, purpose, n_public, _covered, cov in rows:
-        purpose = purpose.replace("|", "\\|")[:90]
-        lines.append(f"| `{rel}` | {purpose} | {n_public} | {cov} | — |")
+        clean_purpose = purpose.replace("|", "\\|")[:90]
+        lines.append(f"| `{rel}` | {clean_purpose} | {n_public} | {cov} | — |")
 
     lines.append("\n## Infra (não-Python)\n")
     for name in INFRA:

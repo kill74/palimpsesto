@@ -37,11 +37,11 @@ async def list_contradictions(
         try:
             status_enum = ContradictionStatus(status)
             query = query.where(Contradiction.status == status_enum)
-        except ValueError:
+        except ValueError as exc:
             raise HTTPException(
                 status_code=400,
                 detail=f"Invalid status: {status}",
-            )
+            ) from exc
 
     if as_of is not None:
         query = query.where((Contradiction.as_of.is_(None)) | (Contradiction.as_of == as_of))
@@ -95,11 +95,11 @@ async def update_contradiction(
     # Update status with state-machine validation (invalid transition = error)
     try:
         new_status = ContradictionStatus(update.status)
-    except ValueError:
+    except ValueError as exc:
         raise HTTPException(
             status_code=400,
             detail=f"Invalid status: {update.status}",
-        )
+        ) from exc
 
     from palimpsesto.contradictions.states import InvalidTransitionError, assert_transition
 

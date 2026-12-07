@@ -100,10 +100,10 @@ async def diff(
     except HTTPException:
         raise  # 404 etc. must not be converted to a generic 500
     except TemporalError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except Exception:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    except Exception as exc:
         logger.exception("Diff failed")
-        raise HTTPException(status_code=500, detail="Internal server error")
+        raise HTTPException(status_code=500, detail="Internal server error") from exc
 
 
 @router.post("", response_model=DiffResponse)

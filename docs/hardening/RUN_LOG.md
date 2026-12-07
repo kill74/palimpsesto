@@ -20,14 +20,14 @@
 ## Phase B senior scan
 | Theme | Status | Branch | PR | Notes |
 |---|---|---|---|---|
-| S0 baseline freeze | TODO | | | |
-| S1 automated sweep | TODO | | | |
-| S2 manual bug/leak hunt | TODO | | | |
-| S3 dynamic verification | TODO | | | |
-| S4 findings ledger | TODO | | | |
-| S5 performance engineering | TODO | | | |
-| S6 supply chain/image | TODO | | | |
-| S7 scan report | TODO | | | |
+| S0 baseline freeze | DONE | run/07-senior-scan | | | Baseline e428131; env recorded in SENIOR_SCAN_REPORT |
+| S1 automated sweep | DONE | run/07-senior-scan | | | ruff extended triaged, bandit -l, vulture, deptry, pip-licenses |
+| S2 manual bug/leak hunt | DONE | run/07-senior-scan | | | 9 findings fixed (F1-F9) |
+| S3 dynamic verification | DONE | run/07-senior-scan | | | soak (no leak), fault injection (recover), concurrency (invariants) |
+| S4 findings ledger | DONE | run/07-senior-scan | | | SENIOR_SCAN_REPORT.md |
+| S5 performance engineering | DONE | run/07-senior-scan | | | change_kind 293.9->212.4 ms measured |
+| S6 supply chain/image | DONE | run/07-senior-scan | | | deps fixed; licence notes; image scan in CI |
+| S7 scan report | DONE | run/07-senior-scan | | | docs/hardening/SENIOR_SCAN_REPORT.md |
 
 ## Already done before this run (do not redo)
 circuit breaker, graceful shutdown, cancellation, backup/restore drill, readiness runner, N↔M alignment, rename, normalization, NLI fail-safe, ReDoS test, coverage 89%, silver/constructed pipeline, /ready + /metrics, JSON logging, OTel, Redis rate limiting, migration 005, secret scan, trivy + SBOM.

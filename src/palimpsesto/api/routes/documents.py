@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from pathlib import Path
 
@@ -106,22 +107,13 @@ async def create_version(
             detail=f"Version {version.version_no} already exists for this document",
         )
 
-    # Ingest the file
-    # Path traversal protection: resolve + require file under an allowed root.
+    # Ingest the file. Path validation does blocking filesystem work, so it
+    # runs in a worker thread (never blocks the event loop).
     from palimpsesto.config import settings as _settings
 
-    file_path = Path(version.file_path).resolve()
-    allowed_root = Path(_settings.data_dir).resolve()
-    if not _is_within_root(file_path, allowed_root):
-        raise HTTPException(
-            status_code=400,
-            detail="file_path must be within the configured ingest data directory",
-        )
-    if not file_path.exists() or not file_path.is_file():
-        raise HTTPException(
-            status_code=400,
-            detail=f"File not found: {version.file_path}",
-        )
+    file_path = await asyncio.to_thread(
+        _resolve_ingest_path, version.file_path, Path(_settings.data_dir)
+    )
 
     try:
         pipeline = IngestionPipeline(db)
@@ -135,7 +127,7 @@ async def create_version(
         await db.refresh(new_version)
         return new_version
     except IngestionError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=str(e)) from e
 
 
 @router.get("/{document_id}/versions", response_model=list[VersionResponse])
@@ -187,6 +179,31 @@ async def delete_document(
 
     await db.delete(document)
     await db.flush()
+
+
+def _resolve_ingest_path(raw: str, data_dir: Path) -> Path:
+    """Resolve and validate an ingest path (blocking; runs in a thread).
+
+    Args:
+        raw: Client-provided file path.
+        data_dir: Allowed ingest root.
+
+    Returns:
+        The resolved, existing file path.
+
+    Raises:
+        HTTPException: 400 if outside the root or missing.
+    """
+    file_path = Path(raw).resolve()
+    allowed_root = data_dir.resolve()
+    if not _is_within_root(file_path, allowed_root):
+        raise HTTPException(
+            status_code=400,
+            detail="file_path must be within the configured ingest data directory",
+        )
+    if not file_path.exists() or not file_path.is_file():
+        raise HTTPException(status_code=400, detail=f"File not found: {raw}")
+    return file_path
 
 
 def _is_within_root(file_path: Path, root: Path) -> bool:

@@ -9,6 +9,7 @@ binaries are external (tesseract/poppler), so tests use a fake engine.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -97,7 +98,7 @@ def detect_scanned(native_text: str, has_images: bool) -> bool:
 
 
 def ocr_pages(
-    render_page: object,
+    render_page: Callable[[int], bytes],
     engine: OcrEngine,
     pages: list[int],
     *,
@@ -122,9 +123,8 @@ def ocr_pages(
     if len(pages) > max_pages:
         raise OcrError(f"too many pages to OCR: {len(pages)} > {max_pages}")
     out: list[OcrPage] = []
-    render = render_page
     for page in pages:
-        image = render(page)  # type: ignore[operator]
+        image = render_page(page)
         if not isinstance(image, (bytes, bytearray)) or not image:
             raise OcrError(f"ocr_failed: no image for page {page}")
         if len(image) > MAX_IMAGE_BYTES:

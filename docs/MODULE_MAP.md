@@ -16,7 +16,7 @@
 | `src/palimpsesto/api/routes/ask.py` | Ask routes - question answering with sources. | 1 | 3/3 | — |
 | `src/palimpsesto/api/routes/contradictions.py` | Contradiction routes. | 4 | 5/5 | — |
 | `src/palimpsesto/api/routes/diff.py` | Diff routes. | 2 | 3/3 | — |
-| `src/palimpsesto/api/routes/documents.py` | Document routes. | 7 | 9/9 | — |
+| `src/palimpsesto/api/routes/documents.py` | Document routes. | 7 | 10/10 | — |
 | `src/palimpsesto/api/routes/search.py` | Search routes. | 1 | 2/2 | — |
 | `src/palimpsesto/api/routes/supersedes.py` | Supersedes routes. | 1 | 2/2 | — |
 | `src/palimpsesto/api/schemas.py` | Pydantic schemas for API request/response models. | 20 | 26/26 | — |
@@ -25,7 +25,7 @@
 | `src/palimpsesto/config.py` | Application configuration using pydantic-settings. | 4 | 8/8 | — |
 | `src/palimpsesto/connectors/__init__.py` | Document source connectors (local folder; SharePoint via Microsoft Graph). | 0 | 1/1 | — |
 | `src/palimpsesto/connectors/graph.py` | Microsoft Graph client with SSRF allow-list and polite retries. | 5 | 9/9 | — |
-| `src/palimpsesto/connectors/sharepoint.py` | SharePoint document source via Microsoft Graph delta sync. | 27 | 34/34 | — |
+| `src/palimpsesto/connectors/sharepoint.py` | SharePoint document source via Microsoft Graph delta sync. | 30 | 37/37 | — |
 | `src/palimpsesto/contradictions/__init__.py` | Contradictions package (Phase 3). | 0 | 1/1 | — |
 | `src/palimpsesto/contradictions/candidates.py` | Contradiction candidate generation (PALIMPSESTO.md §6 F6, phase 3). | 4 | 6/6 | — |
 | `src/palimpsesto/contradictions/detection.py` | Contradiction detection with three configurable modes (RQ2 ablation). | 3 | 5/5 | — |
@@ -72,6 +72,7 @@
 | `tests/test_classify.py` | Fase 2 tests: change classification. | 26 | 3/28 | — |
 | `tests/test_cli.py` | Tests for CLI commands. | 18 | 20/23 | — |
 | `tests/test_cli_commands.py` | Tests for CLI command bodies and display paths (fake DB/endpoints). | 10 | 1/34 | — |
+| `tests/test_concurrency.py` | Concurrency regression: parallel ingests of one document stay consistent. | 2 | 2/5 | — |
 | `tests/test_config.py` | Tests for configuration. | 23 | 20/27 | — |
 | `tests/test_constructed_questions.py` | Tests for the constructed QA pipeline (DA3). Synthetic fixtures only. | 2 | 3/3 | — |
 | `tests/test_contradiction_service_unit.py` | Unit tests for ContradictionService.scan (no DB, no NLI model). | 7 | 2/14 | — |
@@ -99,7 +100,7 @@
 | `tests/test_parsing.py` | Tests for document parsing. | 20 | 21/21 | — |
 | `tests/test_parsing_formats.py` | Coverage tests for PDF/DOCX parsing (real file formats, no network). | 6 | 4/8 | — |
 | `tests/test_phase3_contradictions.py` | Phase 3 contradiction tests (no real Ollama; synthetic pairs marked synthetic). | 32 | 3/36 | — |
-| `tests/test_pipeline.py` | Tests for ingestion pipeline. | 20 | 21/21 | — |
+| `tests/test_pipeline.py` | Tests for ingestion pipeline. | 21 | 22/22 | — |
 | `tests/test_properties.py` | Property-based tests (hypothesis) for parsers, sanitizers and helpers. | 8 | 4/11 | — |
 | `tests/test_rate_limit.py` | WP2.2 in-memory rate limiting: sliding window, 429 + Retry-After, two tiers. | 12 | 4/22 | — |
 | `tests/test_rbac.py` | WP1: RBAC registry coverage + endpoint role enforcement (fail-closed). | 20 | 7/27 | — |
@@ -110,7 +111,7 @@
 | `tests/test_routes_unit.py` | Unit tests for documents/diff/contradictions route branches (fake DB). | 18 | 1/41 | — |
 | `tests/test_search_integration.py` | BM25 search against real Postgres — regression for the `:version_ids` bind. | 1 | 3/4 | — |
 | `tests/test_security_audit.py` | Audit regressions: tsquery injection + path traversal. | 8 | 1/9 | — |
-| `tests/test_sharepoint_graph.py` | SharePoint/Graph connector tests with mocked Graph (no live tenant). | 11 | 2/15 | — |
+| `tests/test_sharepoint_graph.py` | SharePoint/Graph connector tests with mocked Graph (no live tenant). | 12 | 3/16 | — |
 | `tests/test_silver.py` | Tests for the LLM-silver annotation layer. No real LLM in default CI. | 26 | 4/29 | — |
 | `tests/test_snapshot.py` | Tests for snapshot management. | 14 | 15/15 | — |
 | `tests/test_summarize.py` | Fase 2 tests: semantic summary + grounding verification. | 15 | 1/17 | — |
