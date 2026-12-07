@@ -244,6 +244,29 @@ class Contradiction(Base):
         )
 
 
+class AuditLog(Base):
+    """Append-only record of data-lifecycle actions (no content or secrets)."""
+
+    __tablename__ = "audit_log"
+
+    id: Mapped[int] = mapped_column(BigIntId, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="default", server_default="default"
+    )
+    actor: Mapped[str] = mapped_column(String(200), nullable=False)
+    action: Mapped[str] = mapped_column(String(50), nullable=False)
+    scope: Mapped[str | None] = mapped_column(String(200))
+    counts: Mapped[object | None] = mapped_column(
+        JSON().with_variant(JSONB, "postgresql"), nullable=True
+    )
+    request_id: Mapped[str | None] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    def __repr__(self) -> str:
+        """Developer-friendly repr."""
+        return f"<AuditLog(id={self.id}, action='{self.action}', tenant='{self.tenant_id}')>"
+
+
 class EvalRun(Base):
     """Evaluation run record for benchmarking."""
 

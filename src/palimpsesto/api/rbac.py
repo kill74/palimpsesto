@@ -39,6 +39,10 @@ ENDPOINT_ROLES: dict[tuple[str, str], Role] = {
     ("GET", "/contradictions/{contradiction_id}"): Role.READER,
     ("PATCH", "/contradictions/{contradiction_id}"): Role.EDITOR,
     ("DELETE", "/contradictions/{contradiction_id}"): Role.ADMIN,
+    # data lifecycle: admin only (destructive, audited)
+    ("POST", "/admin/data/export"): Role.ADMIN,
+    ("POST", "/admin/data/erase"): Role.ADMIN,
+    ("POST", "/admin/data/retention"): Role.ADMIN,
 }
 
 

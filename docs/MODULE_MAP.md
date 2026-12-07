@@ -12,6 +12,7 @@
 | `src/palimpsesto/api/ratelimit.py` | In-memory per-client rate limiting (WP2.2). | 15 | 24/24 | — |
 | `src/palimpsesto/api/rbac.py` | RBAC: central endpoint -> minimum role registry + enforcement (WP1 authZ). | 2 | 3/3 | — |
 | `src/palimpsesto/api/routes/__init__.py` | API routes. | 0 | 1/1 | — |
+| `src/palimpsesto/api/routes/admin_data.py` | Admin-only data-lifecycle routes (export/erase/retention), audited. | 6 | 7/8 | — |
 | `src/palimpsesto/api/routes/ask.py` | Ask routes - question answering with sources. | 1 | 3/3 | — |
 | `src/palimpsesto/api/routes/contradictions.py` | Contradiction routes. | 4 | 5/5 | — |
 | `src/palimpsesto/api/routes/diff.py` | Diff routes. | 2 | 3/3 | — |
@@ -20,15 +21,16 @@
 | `src/palimpsesto/api/routes/supersedes.py` | Supersedes routes. | 1 | 2/2 | — |
 | `src/palimpsesto/api/schemas.py` | Pydantic schemas for API request/response models. | 20 | 26/26 | — |
 | `src/palimpsesto/cli/__init__.py` | CLI package. | 0 | 1/1 | — |
-| `src/palimpsesto/cli/main.py` | Main CLI entry point for Palimpsesto. | 10 | 18/18 | — |
+| `src/palimpsesto/cli/main.py` | Main CLI entry point for Palimpsesto. | 13 | 22/26 | — |
 | `src/palimpsesto/config.py` | Application configuration using pydantic-settings. | 3 | 7/7 | — |
 | `src/palimpsesto/contradictions/__init__.py` | Contradictions package (Phase 3). | 0 | 1/1 | — |
 | `src/palimpsesto/contradictions/candidates.py` | Contradiction candidate generation (PALIMPSESTO.md §6 F6, phase 3). | 4 | 6/6 | — |
 | `src/palimpsesto/contradictions/detection.py` | Contradiction detection with three configurable modes (RQ2 ablation). | 3 | 5/5 | — |
 | `src/palimpsesto/contradictions/service.py` | Phase-3 contradiction service: scan candidates -> detect -> persist. | 4 | 11/11 | — |
 | `src/palimpsesto/contradictions/states.py` | Contradiction lifecycle state machine (PALIMPSESTO.md §7). | 5 | 6/6 | — |
+| `src/palimpsesto/data_lifecycle.py` | Tenant-scoped data lifecycle: export, erasure, retention and audit log. | 8 | 10/12 | — |
 | `src/palimpsesto/db/__init__.py` | Database package. | 0 | 1/1 | — |
-| `src/palimpsesto/db/models.py` | Database models using SQLAlchemy 2.0 with type annotations. | 9 | 15/15 | — |
+| `src/palimpsesto/db/models.py` | Database models using SQLAlchemy 2.0 with type annotations. | 10 | 17/17 | — |
 | `src/palimpsesto/db/session.py` | Database connection and session management with tenant scoping (WP1). | 10 | 19/19 | — |
 | `src/palimpsesto/ingest/__init__.py` | Ingestion package. | 0 | 1/1 | — |
 | `src/palimpsesto/ingest/chunking.py` | Text chunking strategies for document indexing. | 5 | 8/8 | — |
@@ -51,6 +53,7 @@
 | `src/palimpsesto/temporal/summarize.py` | Semantic summary for `alterada_no_significado` changes. | 3 | 5/5 | — |
 | `tests/__init__.py` | Tests package. | 0 | 1/1 | — |
 | `tests/conftest.py` | Test configuration and fixtures. | 7 | 9/9 | — |
+| `tests/test_admin_data.py` | Admin data-lifecycle API routes and CLI (lifecycle logic is integration-tested). | 7 | 1/19 | — |
 | `tests/test_adversarial_phase2x.py` | Fase 2.x adversarial cases (no Ollama; deterministic + conservative). | 6 | 7/9 | — |
 | `tests/test_align.py` | Fase 2 tests: section alignment. | 33 | 2/41 | — |
 | `tests/test_annotate.py` | Tests for the human annotation CLI (DA5). State machine only; no human data. | 9 | 10/10 | — |
@@ -70,6 +73,7 @@
 | `tests/test_contradiction_service_unit.py` | Unit tests for ContradictionService.scan (no DB, no NLI model). | 7 | 2/14 | — |
 | `tests/test_cors.py` | WP2.1 CORS allowlist: production forbids `*` origins; default retrocompatível. | 4 | 1/5 | — |
 | `tests/test_data_fetch.py` | Tests for the data-acquisition layer (DA0/DA1). No live network in CI. | 14 | 15/17 | — |
+| `tests/test_data_lifecycle.py` | Data lifecycle (export/erase/retention/audit) tests. | 8 | 4/10 | — |
 | `tests/test_diff_integration.py` | Fase 2 integration test (marked; skipped if no DB/Ollama). | 2 | 3/3 | — |
 | `tests/test_e2e_api_integration.py` | End-to-end integration: ingest férias v1->v3, GET /diff via API (real DB + Ollama). | 1 | 1/4 | — |
 | `tests/test_eval_contradictions.py` | Tests for eval_contradictions (tooling, synthetic; no real gold; B8 still blocked). | 8 | 2/10 | — |
@@ -112,6 +116,7 @@
 | `alembic/versions/004_rls.py` | WP1: row-level security — database-level tenant isolation (layer 3). | 2 | 1/3 | — |
 | `alembic/versions/005_timestamps_not_null.py` | Align timestamp columns with the ORM: SET NOT NULL (backfilled). | 2 | 3/3 | — |
 | `alembic/versions/006_known_time.py` | Bitemporal knowledge time: known_from/known_to + current-belief exclusion. | 2 | 3/3 | — |
+| `alembic/versions/007_audit_log.py` | Data-lifecycle audit log: append-only, RLS-scoped, no content/secrets. | 2 | 3/3 | — |
 | `scripts/__init__.py` | Repository scripts (fetchers, validators, generators). | 0 | 1/1 | — |
 | `scripts/check_docs_only.py` | Verify a diff changes no executable code — documentation-only proof. | 1 | 8/14 | — |
 | `scripts/check_secrets.py` | Pattern-based secret scan of tracked files (CI + local). | 4 | 5/5 | — |
