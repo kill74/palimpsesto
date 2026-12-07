@@ -59,6 +59,7 @@ async def ask(
             as_of=as_of,
             top_k=10,
             min_score=confidence_threshold,
+            known_as_of=request.known_as_of,
         )
 
         # If no relevant results, return no_evidence

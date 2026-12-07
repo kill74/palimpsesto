@@ -99,6 +99,7 @@ def ask(
                 question=question,
                 as_of=as_of,
                 confidence_threshold=None,
+                known_as_of=None,
             )
 
             try:

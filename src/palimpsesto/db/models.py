@@ -116,6 +116,12 @@ class DocumentVersion(Base):
     ingested_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+    # Knowledge (transaction) time [known_from, known_to): known_to NULL = current
+    # belief. See docs/adr/0002-bitemporal-known-time.md.
+    known_from: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    known_to: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     supersedes_id: Mapped[int | None] = mapped_column(
         BigInteger, ForeignKey("document_versions.id")
     )

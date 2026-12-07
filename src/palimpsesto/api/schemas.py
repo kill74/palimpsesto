@@ -2,13 +2,24 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 # Document schemas
+def _validate_known_as_of(value: datetime | None) -> datetime | None:
+    """Reject naive or future knowledge-time values (fail-safe, 422)."""
+    if value is None:
+        return value
+    if value.tzinfo is None:
+        raise ValueError("known_as_of must be timezone-aware (UTC)")
+    if value > datetime.now(UTC):
+        raise ValueError("known_as_of must not be in the future")
+    return value
+
+
 class DocumentCreate(BaseModel):
     """Schema for creating a document."""
 
@@ -68,6 +79,15 @@ class SearchRequest(BaseModel):
     top_k: int | None = Field(None, ge=1, le=100)
     min_score: float | None = Field(None, ge=0.0, le=1.0)
     hybrid_alpha: float | None = Field(None, ge=0.0, le=1.0)
+    known_as_of: datetime | None = Field(
+        None, description="Knowledge-time instant (UTC): what the system believed then"
+    )
+
+    @field_validator("known_as_of")
+    @classmethod
+    def _check_known_as_of(cls, value: datetime | None) -> datetime | None:
+        """Reject naive/future knowledge-time values."""
+        return _validate_known_as_of(value)
 
 
 class SearchResultResponse(BaseModel):
@@ -104,6 +124,15 @@ class AskRequest(BaseModel):
     question: str = Field(..., min_length=1)
     as_of: date | None = Field(None, description="Date for temporal filtering")
     confidence_threshold: float | None = Field(None, ge=0.0, le=1.0)
+    known_as_of: datetime | None = Field(
+        None, description="Knowledge-time instant (UTC): what the system believed then"
+    )
+
+    @field_validator("known_as_of")
+    @classmethod
+    def _check_known_as_of(cls, value: datetime | None) -> datetime | None:
+        """Reject naive/future knowledge-time values."""
+        return _validate_known_as_of(value)
 
 
 class SourceResponse(BaseModel):
