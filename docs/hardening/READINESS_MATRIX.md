@@ -15,8 +15,8 @@
 | estado | n |
 |---|---|
 | DONE | 28 |
-| PARTIAL | 5 |
-| NOT_STARTED | 4 |
+| PARTIAL | 7 |
+| NOT_STARTED | 2 |
 | HUMAN_BLOCKED | 8 |
 | EXTERNAL | 5 |
 
@@ -45,8 +45,8 @@
 | LIMITATIONS_CLOSURE | numeric | numeric module (reject-only grounding, ReDoS-safe) | **DONE** | summarize.verify_summary_grounded rejects ungrounded; adversarial timing test tests/test_classify.py passes | — |
 | LIMITATIONS_CLOSURE | embeddings | embedding fallback chain + change_kind | **PARTIAL** | mean embedding fallback in align.py | full chain + semantic-risk change_kind (package 3) |
 | LIMITATIONS_CLOSURE | nli_failsafe | NLI fail-safe (unverified, never no-contradiction) | **DONE** | eval_contradictions excludes unavailable pairs (None metrics, unverified_rate); pytest tests/test_eval_contradictions.py | — |
-| LIMITATIONS_CLOSURE | ocr | OCR opt-in extra | **NOT_STARTED** | docs/LIMITATIONS.md (no OCR) | implement opt-in (package 3) |
-| LIMITATIONS_CLOSURE | sharepoint_v2 | SharePoint v2 Graph delta sync | **NOT_STARTED** | connector v1 only | implement with mocked tests; Graph assumption to confirm |
+| LIMITATIONS_CLOSURE | ocr | OCR opt-in extra | **PARTIAL** | ingest/ocr.py + [ocr] extra + Dockerfile.ocr; pytest tests/test_ocr.py (7) with fake engine; real OCR NOT VERIFIED (no tesseract); chunk text_source persistence not wired | tesseract/poppler to verify accuracy; wire text_source/ocr_confidence into chunks |
+| LIMITATIONS_CLOSURE | sharepoint_v2 | SharePoint v2 Graph delta sync | **PARTIAL** | connectors/{graph,sharepoint}.py + migration 008 sync-state (RLS); pytest tests/test_sharepoint_graph.py (11: pagination, 429, idempotency, deletions, malformed, SSRF, versions, mapping, DbSyncState); not wired into ingest CLI/API | wire into ingestion; confirm Graph assumption; live -m live contract test |
 | LIMITATIONS_CLOSURE | L8 | human-verified contradiction gold (B8) | **HUMAN_BLOCKED** | 0/40; make eval-contradictions blocked | 40 human annotations via make annotate-sample/annotate-contradictions |
 | LIMITATIONS_CLOSURE | L9 | human benchmark questions + 2nd annotator | **HUMAN_BLOCKED** | questions.yaml absent; 149/150 LLM-flagged | human rewrite/verification of 150 questions + 2nd reviewer |
 | DATA_ACQUISITION | DA0 | legal pre-flight + manifest validator + polite client | **DONE** | pytest tests/test_data_fetch.py (22); docs/data/SOURCES.md | — |

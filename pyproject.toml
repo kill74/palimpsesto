@@ -60,6 +60,11 @@ nli = [
 ratelimit = [
     "redis>=5.0",
 ]
+ocr = [
+    "pytesseract>=0.3",
+    "pdf2image>=1.17",
+    "Pillow>=10",
+]
 otel = [
     "opentelemetry-sdk>=1.25",
     "opentelemetry-exporter-otlp-proto-http>=1.25",
@@ -185,6 +190,7 @@ module = [
     "transformers.*",
     "redis",
     "redis.*",
+    "pytesseract",
     "opentelemetry.sdk.*",
     "opentelemetry.exporter.*",
     "torch",
