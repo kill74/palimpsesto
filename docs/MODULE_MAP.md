@@ -23,6 +23,9 @@
 | `src/palimpsesto/cli/__init__.py` | CLI package. | 0 | 1/1 | — |
 | `src/palimpsesto/cli/main.py` | Main CLI entry point for Palimpsesto. | 13 | 26/26 | — |
 | `src/palimpsesto/config.py` | Application configuration using pydantic-settings. | 4 | 8/8 | — |
+| `src/palimpsesto/connectors/__init__.py` | Document source connectors (local folder; SharePoint via Microsoft Graph). | 0 | 1/1 | — |
+| `src/palimpsesto/connectors/graph.py` | Microsoft Graph client with SSRF allow-list and polite retries. | 5 | 9/9 | — |
+| `src/palimpsesto/connectors/sharepoint.py` | SharePoint document source via Microsoft Graph delta sync. | 27 | 34/34 | — |
 | `src/palimpsesto/contradictions/__init__.py` | Contradictions package (Phase 3). | 0 | 1/1 | — |
 | `src/palimpsesto/contradictions/candidates.py` | Contradiction candidate generation (PALIMPSESTO.md §6 F6, phase 3). | 4 | 6/6 | — |
 | `src/palimpsesto/contradictions/detection.py` | Contradiction detection with three configurable modes (RQ2 ablation). | 3 | 5/5 | — |
@@ -30,11 +33,12 @@
 | `src/palimpsesto/contradictions/states.py` | Contradiction lifecycle state machine (PALIMPSESTO.md §7). | 5 | 6/6 | — |
 | `src/palimpsesto/data_lifecycle.py` | Tenant-scoped data lifecycle: export, erasure, retention and audit log. | 8 | 12/12 | — |
 | `src/palimpsesto/db/__init__.py` | Database package. | 0 | 1/1 | — |
-| `src/palimpsesto/db/models.py` | Database models using SQLAlchemy 2.0 with type annotations. | 10 | 17/17 | — |
+| `src/palimpsesto/db/models.py` | Database models using SQLAlchemy 2.0 with type annotations. | 11 | 19/19 | — |
 | `src/palimpsesto/db/session.py` | Database connection and session management with tenant scoping (WP1). | 10 | 19/19 | — |
 | `src/palimpsesto/ingest/__init__.py` | Ingestion package. | 0 | 1/1 | — |
 | `src/palimpsesto/ingest/chunking.py` | Text chunking strategies for document indexing. | 5 | 8/8 | — |
 | `src/palimpsesto/ingest/hash.py` | Content hashing for document versioning. | 3 | 4/4 | — |
+| `src/palimpsesto/ingest/ocr.py` | Opt-in OCR for scanned pages (requires the `[ocr]` extra). | 9 | 11/11 | — |
 | `src/palimpsesto/ingest/parsing.py` | Document parsing for supported formats (PDF, DOCX, Markdown, TXT). | 8 | 10/10 | — |
 | `src/palimpsesto/ingest/pipeline.py` | Main ingestion pipeline for document versioning. | 5 | 13/13 | — |
 | `src/palimpsesto/ingest/snapshot.py` | File snapshot management for document versioning. | 6 | 8/8 | — |
@@ -91,6 +95,7 @@
 | `tests/test_nli_ollama_unit.py` | Unit tests for the Ollama NLI backend and JSON parsing (no network). | 4 | 1/8 | — |
 | `tests/test_nli_transformers.py` | Tests for the transformers NLI backend without downloading models. | 4 | 5/23 | — |
 | `tests/test_observability.py` | Tests for tracing configuration and the observability assets. | 7 | 8/9 | — |
+| `tests/test_ocr.py` | OCR module tests with a fake engine (real OCR needs external binaries). | 7 | 2/14 | — |
 | `tests/test_parsing.py` | Tests for document parsing. | 20 | 21/21 | — |
 | `tests/test_parsing_formats.py` | Coverage tests for PDF/DOCX parsing (real file formats, no network). | 6 | 4/8 | — |
 | `tests/test_phase3_contradictions.py` | Phase 3 contradiction tests (no real Ollama; synthetic pairs marked synthetic). | 32 | 3/36 | — |
@@ -105,6 +110,7 @@
 | `tests/test_routes_unit.py` | Unit tests for documents/diff/contradictions route branches (fake DB). | 18 | 1/41 | — |
 | `tests/test_search_integration.py` | BM25 search against real Postgres — regression for the `:version_ids` bind. | 1 | 3/4 | — |
 | `tests/test_security_audit.py` | Audit regressions: tsquery injection + path traversal. | 8 | 1/9 | — |
+| `tests/test_sharepoint_graph.py` | SharePoint/Graph connector tests with mocked Graph (no live tenant). | 11 | 2/15 | — |
 | `tests/test_silver.py` | Tests for the LLM-silver annotation layer. No real LLM in default CI. | 26 | 4/29 | — |
 | `tests/test_snapshot.py` | Tests for snapshot management. | 14 | 15/15 | — |
 | `tests/test_summarize.py` | Fase 2 tests: semantic summary + grounding verification. | 15 | 1/17 | — |
@@ -119,6 +125,7 @@
 | `alembic/versions/005_timestamps_not_null.py` | Align timestamp columns with the ORM: SET NOT NULL (backfilled). | 2 | 3/3 | — |
 | `alembic/versions/006_known_time.py` | Bitemporal knowledge time: known_from/known_to + current-belief exclusion. | 2 | 3/3 | — |
 | `alembic/versions/007_audit_log.py` | Data-lifecycle audit log: append-only, RLS-scoped, no content/secrets. | 2 | 3/3 | — |
+| `alembic/versions/008_sharepoint_sync_state.py` | SharePoint sync state (delta token + idempotency keys), RLS-scoped. | 2 | 3/3 | — |
 | `scripts/__init__.py` | Repository scripts (fetchers, validators, generators). | 0 | 1/1 | — |
 | `scripts/bench.py` | Reproducible micro-benchmarks (median + IQR, fixed seed, real environment). | 3 | 5/6 | — |
 | `scripts/check_docs_only.py` | Verify a diff changes no executable code — documentation-only proof. | 1 | 8/14 | — |

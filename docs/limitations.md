@@ -11,22 +11,20 @@ Secções de metadados (`Versão N`, título, `autor`, `data`...) são
 `is_metadata`, **não** alinhadas nem contadas no `N section(s) changed`.
 Configurável (`treat_title_version_as_metadata`, `metadata_section_patterns`).
 
-## Alinhamento de secções 1↔1 (não N↔M)
+## Alinhamento de secções N↔M e rename (atualizado)
 
-O alinhamento usa `scipy.optimize.linear_sum_assignment`, que produz um
-emparelhamento **um-para-um** entre secções antigas e novas.
+O emparelhamento base continua a ser **1↔1** (`linear_sum_assignment`), mas cada resultado passa a ser **anotado** (`match_kind`/`group_id`):
 
-- **Divisão (1→N / split):** uma secção antiga que se torna duas novas não é
-  registada como "dividida". A secção antiga emparelha com a mais similar;
-  o excedente novo fica como `adicionada`.
-- **Fusão (N→1 / merge):** duas secções antigas fundidas numa nova não são
-  registadas como "fundida". Uma emparelha; a outra fica como `removida`.
-- **Chunking da Fase 1:** uma secção grande partida em vários chunks é
-  **reconstruída** por `section` + `position` antes de alinhar. Mas se a
-  nova versão renomeia/divide a secção, vê os pontos acima.
+- **Rename:** par alinhado com títulos diferentes e similaridade ≥ 0.8 → `match_kind="rename"`.
+- **Split (1→N):** secção nova não emparelhada contida numa secção antiga alinhada → `match_kind="split"` + `group_id` (status continua `added`).
+- **Merge (N→1):** secção antiga não emparelhada contida numa nova alinhada → `match_kind="merge"` + `group_id` (status continua `removed`).
+- A **classificação de mudanças** continua 1↔1 (os metadados N↔M não fundem mudanças).
 
-**Não implementado:** tipo `dividida`/`fundida` nem deteção N↔M.
-Proposta opcional para Fase 2.5.
+## Tempo de conhecimento (`known_at`) — ADR 0002
+
+`document_versions` tem `known_from`/`known_to` (tempo de conhecimento `[known_from, known_to)`, `known_to NULL` = crença atual). A consulta aceita `known_as_of` (UTC, não futuro) em `/search` e `/ask`; por omissão é "agora" e reproduz o comportamento `as_of` anterior.
+
+**Limitações:** `valid_to` ainda é fechado in-place ao substituir; para `known_at` no passado usa-se reconstrução (`known_to > T ⇒ valid_to tratado como aberto`), exata para fechos automáticos mas não para `valid_to` explícito depois substituído. Gestão de `known_at` para `diff`/candidatos de contradição não está exposta.
 
 ## Reconstrução de secções
 

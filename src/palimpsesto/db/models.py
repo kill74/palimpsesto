@@ -267,6 +267,30 @@ class AuditLog(Base):
         return f"<AuditLog(id={self.id}, action='{self.action}', tenant='{self.tenant_id}')>"
 
 
+class SharePointSyncState(Base):
+    """Resumable, tenant-scoped SharePoint delta state (token + item keys)."""
+
+    __tablename__ = "sharepoint_sync_state"
+    __table_args__ = (UniqueConstraint("tenant_id", "drive_id", name="uq_sync_state_tenant_drive"),)
+
+    id: Mapped[int] = mapped_column(BigIntId, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="default", server_default="default"
+    )
+    drive_id: Mapped[str] = mapped_column(String(200), nullable=False)
+    delta_token: Mapped[str | None] = mapped_column(Text)
+    item_keys: Mapped[object] = mapped_column(
+        JSON().with_variant(JSONB, "postgresql"), nullable=False, default=dict, server_default="{}"
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    def __repr__(self) -> str:
+        """Developer-friendly repr."""
+        return f"<SharePointSyncState(tenant='{self.tenant_id}', drive='{self.drive_id}')>"
+
+
 class EvalRun(Base):
     """Evaluation run record for benchmarking."""
 
