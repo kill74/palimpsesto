@@ -101,6 +101,13 @@ def split_sentences(text: str, max_chars: int = DEFAULT_MAX_INPUT_CHARS) -> list
             current = ""
             for word in words:
                 candidate = f"{current} {word}".strip() if current else word
+                if len(word) > max_chars:
+                    if current:
+                        chunks.append(current)
+                        current = ""
+                    for offset in range(0, len(word), max_chars):
+                        chunks.append(word[offset : offset + max_chars])
+                    continue
                 if len(candidate) <= max_chars:
                     current = candidate
                 else:
