@@ -87,18 +87,18 @@ Docker + compose + `Dockerfile` + `.dockerignore`. **`docs` off prod.** local-fi
 
 > Gerado por `scripts/readiness.py --write`. Não editar à mão.
 
-Contagens: PASS 8 · FAIL 1 · NOT_VERIFIED 11.
+Contagens: PASS 9 · FAIL 0 · NOT_VERIFIED 11.
 
 | gate | status | kind | detail |
 |---|---|---|---|
 | lint | **PASS** | automated | All checks passed! |
 | typecheck | **PASS** | automated | Success: no issues found in 51 source files |
-| unit_tests | **PASS** | automated | ================ 722 passed, 26 deselected, 4 warnings in 4.61s ================ |
-| integration_tests | **PASS** | automated_env | ================ 24 passed, 2 skipped, 722 deselected in 2.70s ================= |
+| unit_tests | **PASS** | automated | ================ 722 passed, 26 deselected, 4 warnings in 4.63s ================ |
+| integration_tests | **PASS** | automated_env | ================ 24 passed, 2 skipped, 722 deselected in 2.82s ================= |
 | bandit | **PASS** | automated |  |
 | pip_audit | **PASS** | automated | palimpsesto distribution marked as editable |
 | secret_scan | **PASS** | automated | secret scan: clean |
-| docs | **FAIL** | automated |  \| `src/palimpsesto/contradictions/detection.py` \| Contradiction detection with three configurable modes (RQ2 ablation |
+| docs | **PASS** | automated | wrote /home/guilhermesales/Projects/palimpsesto/docs/MODULE_MAP.md (169 python modules) |
 | b8_refusal | **PASS** | automated | } |
 | restore_drill | **NOT_VERIFIED** | automated_env | running Postgres + a seeded source DB; run `make restore-drill` |
 | b8_annotations | **NOT_VERIFIED** | human | 40 human annotations: make annotate-sample && make annotate-contradictions ANNOTATOR=<id> |
