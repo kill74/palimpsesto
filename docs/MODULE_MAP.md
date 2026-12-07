@@ -25,7 +25,7 @@
 | `src/palimpsesto/config.py` | Application configuration using pydantic-settings. | 4 | 8/8 | — |
 | `src/palimpsesto/connectors/__init__.py` | Document source connectors (local folder; SharePoint via Microsoft Graph). | 0 | 1/1 | — |
 | `src/palimpsesto/connectors/graph.py` | Microsoft Graph client with SSRF allow-list and polite retries. | 5 | 9/9 | — |
-| `src/palimpsesto/connectors/sharepoint.py` | SharePoint document source via Microsoft Graph delta sync. | 27 | 32/34 | — |
+| `src/palimpsesto/connectors/sharepoint.py` | SharePoint document source via Microsoft Graph delta sync. | 27 | 34/34 | — |
 | `src/palimpsesto/contradictions/__init__.py` | Contradictions package (Phase 3). | 0 | 1/1 | — |
 | `src/palimpsesto/contradictions/candidates.py` | Contradiction candidate generation (PALIMPSESTO.md §6 F6, phase 3). | 4 | 6/6 | — |
 | `src/palimpsesto/contradictions/detection.py` | Contradiction detection with three configurable modes (RQ2 ablation). | 3 | 5/5 | — |

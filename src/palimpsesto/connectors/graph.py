@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import random
+from collections.abc import AsyncIterator
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -109,17 +110,15 @@ class GraphClient:
                 await asyncio.sleep(delay)
         raise GraphError(f"Graph request failed after retries: {last}")
 
-    async def iter_pages(self, url: str) -> Any:
+    async def iter_pages(self, url: str) -> AsyncIterator[dict[str, Any]]:
         """Yield each page object, following `@odata.nextLink` (validated).
 
         Args:
             url: Initial absolute Graph URL.
 
         Yields:
-            Each JSON page object (the caller reads `value` and the delta link).
-
-        Raises:
-            GraphError: On an invalid pagination link.
+            dict[str, Any]: Each JSON page object (the caller reads `value` and
+            the delta link). Pagination links are validated before use.
         """
         next_url: str | None = url
         while next_url:

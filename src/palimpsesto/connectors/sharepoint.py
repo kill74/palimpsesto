@@ -249,6 +249,15 @@ class DbSyncState:
         self.session = session
 
     async def _row(self, tenant: str, drive: str) -> Any:
+        """Return the sync-state row for (tenant, drive), or None.
+
+        Args:
+            tenant: Tenant id.
+            drive: Drive id.
+
+        Returns:
+            The ORM row or None.
+        """
         from sqlalchemy import select
 
         from palimpsesto.db.models import SharePointSyncState
@@ -263,6 +272,15 @@ class DbSyncState:
         ).scalar_one_or_none()
 
     async def _ensure(self, tenant: str, drive: str) -> Any:
+        """Get or create the sync-state row for (tenant, drive).
+
+        Args:
+            tenant: Tenant id.
+            drive: Drive id.
+
+        Returns:
+            The existing or newly created ORM row.
+        """
         from palimpsesto.db.models import SharePointSyncState
 
         row = await self._row(tenant, drive)

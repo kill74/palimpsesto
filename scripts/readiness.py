@@ -79,12 +79,15 @@ def render_table(results: list[dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
-def write_status(path: Path, table: str, counts: dict[str, int]) -> None:
-    """Replace the generated section in PRODUCTION_READINESS.md (idempotent)."""
+def write_status(
+    path: Path, table: str, counts: dict[str, int], intro: str = ""
+) -> None:
+    """Replace the generated section in a readiness page (idempotent)."""
     text = path.read_text(encoding="utf-8") if path.exists() else "# Production readiness\n"
     head = text.split(STATUS_SECTION)[0].rstrip()
     block = (
         f"{STATUS_SECTION}\n\n"
+        f"{intro}"
         "> Gerado por `scripts/readiness.py --write`. Não editar à mão.\n\n"
         f"Contagens: PASS {counts['PASS']} · FAIL {counts['FAIL']} · NOT_VERIFIED {counts['NOT_VERIFIED']}.\n\n"
         f"{table}\n"
@@ -112,6 +115,16 @@ def main() -> None:
     table = render_table(results)
     if args.write:
         write_status(ROOT / "PRODUCTION_READINESS.md", table, counts)
+        write_status(
+            ROOT / "docs/PRODUCTION_READINESS.md",
+            table,
+            counts,
+            intro=(
+                "> Estado de prontidão calculado a partir de gates reais; "
+                "a fonte de verdade é `docs/hardening/READINESS_MATRIX.yaml`.\n"
+                "> **NOT PRODUCTION READY** enquanto os gates humanos/externos não tiverem evidência.\n\n"
+            ),
+        )
     if args.json:
         print(json.dumps({"counts": counts, "results": results}, ensure_ascii=False, indent=1))
     else:

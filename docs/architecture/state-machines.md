@@ -88,6 +88,18 @@ stateDiagram-v2
 
 **`_close_previous_*` never breaks ingestion** (`try/except return`; `continue`); embeddings falham→null; contradiction NLI `nli_status`. **`session` commit/rollback** `Database.session`. **RLS WITH CHECK** tenant. **atomicidade** ver FINDINGS.
 
-## 5. Rate limiting / circuit (`ratelimit.py`) & auth
+## 5. Rate limiting (`ratelimit.py`) & auth
 
-Sliding-window `RateLimiter`; `check`→429+`Retry-After`; `reset`. **Sem circuit breaker NLI no código** (não documentado como existente); `nli_status`. **Startup fail-fast** `require_rls`/auth/CORS.
+Sliding-window `RateLimiter` (`InMemoryStore`) ou `RedisStore` partilhado (Lua atómico) quando `PALIMPSESTO_RATE_LIMIT_REDIS_URL`; `check`→429+`Retry-After`; `reset`. **Startup fail-fast** `require_rls`/auth/CORS.
+
+## 6. Circuit breaker (`llm/client.py`) — verificado no código
+
+Estados por endpoint (`_BREAKERS`):
+`closed` (`opened_at=None`) → **open** quando `failures >= PALIMPSESTO_OLLAMA_CIRCUIT_FAILURE_THRESHOLD` → após `PALIMPSESTO_OLLAMA_CIRCUIT_RESET_SECONDS` entra em **half-open** (uma única tentativa) → sucesso volta a `closed`; falha volta a `open`. Em `open` os pedidos falham rápido com `CircuitOpenError` (subclasse de `LLMError`), sem chamada HTTP.
+
+## 7. Tempo de conhecimento (`known_from`/`known_to`, ADR 0002)
+
+- `known_to IS NULL` = **crença atual** (visível por omissão).
+- Ao substituir uma versão, a linha antiga passa a `known_to = now()` (fecho do conhecimento) e mantém-se imutável (histórico).
+- Consulta com `known_as_of=T`: visível se `known_from <= T < known_to` (ou `known_to NULL`).
+- O par `(valid time, knowledge time)` por documento é protegido por uma `EXCLUDE` parcial: não há duas crenças atuais com intervalos de validade sobrepostos.

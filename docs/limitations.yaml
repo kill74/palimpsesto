@@ -53,3 +53,24 @@ corpus:
   pii_excluded: 1
   ingested_tenant: benchmark
   note: "EUR-Lex bloqueado por AWS WAF; DRE sem termos verificaveis"
+
+known_at:
+  state: partial
+  implemented: "known_from/known_to columns, known_as_of filter (/search,/ask), exclusion constraint, ADR 0002"
+  not_done: "valid_to still closed in place (historical reconstruction approximation); diff/candidates filters not exposed"
+
+alignment_nm:
+  state: done
+  detail: "match_kind split/merge + rename with group_id (classification stays 1<->1)"
+
+ocr:
+  state: partial
+  detail: "opt-in module + [ocr] extra + Dockerfile.ocr, fake-engine tests; real OCR NOT VERIFIED (no tesseract)"
+
+sharepoint_v2:
+  state: partial
+  detail: "Graph delta connector + sync-state table (RLS) with mocked tests; not wired to ingest; ASSUMPTION to confirm"
+
+mutation_testing:
+  state: parked
+  reason: "mutmut 3 rejects this environment (mutants dir overlaps /); needs a scoped runner config"
