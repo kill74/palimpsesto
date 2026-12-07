@@ -12,7 +12,7 @@
 | P1 | known_at (bitemporal) | DONE | run/01-known-at | e59eb81 | [#35](https://github.com/kill74/palimpsesto/pull/35) (draft) | ruff/mypy/660 unit/16 integration/docs ✅ | P2 next |
 | P2 | embedding fallback + change_kind | DONE | run/02-embedding-change-kind | (see git) | (draft) | ruff/mypy/671 unit/16 integration/docs ✅ | P3 next |
 | P3 | retention/erasure/export + audit | DONE | run/03-retention-erasure | e192fed | (draft) | ruff/mypy/686 unit/23 integration/docs ✅ | P4 next |
-| P4 | compose hardening + k8s | TODO | | | | | |
+| P4 | compose hardening + k8s | DONE (kind NOT VERIFIED) | run/04-compose-k8s | (see git) | (draft) | kubeconform 12/12, trivy config 0, unit/integration/docs ✅ | P5 next |
 | P5 | quality hardening (mutation/fuzz/bench) | TODO | | | | | |
 | P6 | OCR + SharePoint v2 (assumption) | TODO | | | | | |
 | P7 | docs pass + matrix + readiness | TODO | | | | | |

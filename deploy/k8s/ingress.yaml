@@ -1,0 +1,19 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: palimpsesto-api
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "20m"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: ["palimpsesto.example.com"]
+      secretName: palimpsesto-tls
+  rules:
+    - host: palimpsesto.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service: {name: palimpsesto-api, port: {name: http}}

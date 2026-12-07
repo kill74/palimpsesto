@@ -221,3 +221,17 @@ class TestProductionAuthValidation:
         self._set(monkeypatch, environment="development")
 
         assert self._problems() == [], self._problems()
+
+
+def test_secrets_dir_reads_file_backed_secrets(tmp_path, monkeypatch) -> None:
+    """Secrets can come from files (`*_FILE` style) via PALIMPSESTO_SECRETS_DIR."""
+    from palimpsesto.config import Settings
+
+    (tmp_path / "api_key").write_text("file-secret", encoding="utf-8")
+    monkeypatch.setenv("PALIMPSESTO_SECRETS_DIR", str(tmp_path))
+    monkeypatch.delenv("PALIMPSESTO_API_KEY", raising=False)
+    settings = Settings(_env_file=None)
+    assert settings.api_key == "file-secret"
+    # env var wins over the file
+    monkeypatch.setenv("PALIMPSESTO_API_KEY", "env-secret")
+    assert Settings(_env_file=None).api_key == "env-secret"

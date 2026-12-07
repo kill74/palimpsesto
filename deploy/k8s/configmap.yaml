@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: palimpsesto-config
+data:
+  PALIMPSESTO_ENVIRONMENT: "production"
+  PALIMPSESTO_REQUIRE_RLS: "true"
+  PALIMPSESTO_AUTH_MODE: "oidc"
+  PALIMPSESTO_OIDC_ISSUER: "https://idp.example.com"
+  PALIMPSESTO_OIDC_AUDIENCE: "palimpsesto"
+  PALIMPSESTO_CORS_ORIGINS: '["https://palimpsesto.example.com"]'
+  PALIMPSESTO_RATE_LIMIT_ENABLED: "true"
+  PALIMPSESTO_RATE_LIMIT_REDIS_URL: "redis://palimpsesto-redis:6379/0"
+  PALIMPSESTO_METRICS_ENABLED: "true"
+  PALIMPSESTO_OLLAMA_BASE_URL: "http://ollama:11434"
+  PALIMPSESTO_LOG_FORMAT: "json"

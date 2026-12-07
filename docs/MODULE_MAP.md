@@ -22,7 +22,7 @@
 | `src/palimpsesto/api/schemas.py` | Pydantic schemas for API request/response models. | 20 | 26/26 | — |
 | `src/palimpsesto/cli/__init__.py` | CLI package. | 0 | 1/1 | — |
 | `src/palimpsesto/cli/main.py` | Main CLI entry point for Palimpsesto. | 13 | 26/26 | — |
-| `src/palimpsesto/config.py` | Application configuration using pydantic-settings. | 3 | 7/7 | — |
+| `src/palimpsesto/config.py` | Application configuration using pydantic-settings. | 4 | 8/8 | — |
 | `src/palimpsesto/contradictions/__init__.py` | Contradictions package (Phase 3). | 0 | 1/1 | — |
 | `src/palimpsesto/contradictions/candidates.py` | Contradiction candidate generation (PALIMPSESTO.md §6 F6, phase 3). | 4 | 6/6 | — |
 | `src/palimpsesto/contradictions/detection.py` | Contradiction detection with three configurable modes (RQ2 ablation). | 3 | 5/5 | — |
@@ -68,7 +68,7 @@
 | `tests/test_classify.py` | Fase 2 tests: change classification. | 26 | 3/28 | — |
 | `tests/test_cli.py` | Tests for CLI commands. | 18 | 20/23 | — |
 | `tests/test_cli_commands.py` | Tests for CLI command bodies and display paths (fake DB/endpoints). | 10 | 1/34 | — |
-| `tests/test_config.py` | Tests for configuration. | 22 | 19/26 | — |
+| `tests/test_config.py` | Tests for configuration. | 23 | 20/27 | — |
 | `tests/test_constructed_questions.py` | Tests for the constructed QA pipeline (DA3). Synthetic fixtures only. | 2 | 3/3 | — |
 | `tests/test_contradiction_service_unit.py` | Unit tests for ContradictionService.scan (no DB, no NLI model). | 7 | 2/14 | — |
 | `tests/test_cors.py` | WP2.1 CORS allowlist: production forbids `*` origins; default retrocompatível. | 4 | 1/5 | — |

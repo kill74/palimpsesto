@@ -1,19 +1,59 @@
 # Production overlay (apply with: docker compose -f docker-compose.yml -f docker-compose.production.yml up)
 # Requires: `alembic upgrade head` already applied as `migrator`, app role granted,
-# real secrets in env (never committed). WP1 fail-fast + RLS hardening.
+# real secrets in env or files (never committed). WP1 fail-fast + RLS hardening.
 services:
   api:
+    restart: unless-stopped
+    # Least privilege: read-only root FS, no caps, non-root (image uid 1000).
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    user: "1000:1000"
+    deploy:
+      resources:
+        limits:
+          cpus: "2"
+          memory: 2G
+        reservations:
+          cpus: "0.5"
+          memory: 512M
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
     environment:
       PALIMPSESTO_ENVIRONMENT: production
       # WP1: refuse to start if RLS would be inert (superuser/BYPASSRLS/rls_bypass
-      # member) or migration 004_rls is missing. App role is non-superuser.
+      # member) or migration 004_rls is missing.
       PALIMPSESTO_REQUIRE_RLS: "true"
-      # WP1: production forbids auth_mode=none; set real secrets, e.g.:
+      # Docker secrets as files, named by config field (api_key, database_url, ...).
+      PALIMPSESTO_SECRETS_DIR: /run/secrets
+      # Production forbids auth_mode=none; set real values via secrets:
       # PALIMPSESTO_AUTH_MODE: oidc
-      # PALIMPSESTO_OIDC_ISSUER: ...
-      # PALIMPSESTO_OIDC_AUDIENCE: ...
-      # PALIMPSESTO_OIDC_JWKS_URL: ...
-      # WP2.1 CORS allowlist (production forbids `*`):
-      # PALIMPSESTO_CORS_ORIGINS: ["https://your.example"]
-      # WP2.2 rate limiting (in-memory per worker; shared store for multi-worker):
+      # PALIMPSESTO_OIDC_ISSUER / _AUDIENCE / _JWKS_URL
+      # CORS allowlist (production forbids `*`):
+      # PALIMPSESTO_CORS_ORIGINS: '["https://your.example"]'
       PALIMPSESTO_RATE_LIMIT_ENABLED: "true"
+      # Shared store for multi-worker (requires the [ratelimit] extra + Redis):
+      # PALIMPSESTO_RATE_LIMIT_REDIS_URL: redis://redis:6379/0
+      # Metrics are internal-only; enable behind a private network:
+      # PALIMPSESTO_METRICS_ENABLED: "true"
+    secrets:
+      - api_key
+      - database_url
+      - oidc_jwks_url
+
+# Secret files live outside git (see .gitignore); compose injects them at /run/secrets.
+secrets:
+  api_key:
+    file: ./secrets/api_key
+  database_url:
+    file: ./secrets/database_url
+  oidc_jwks_url:
+    file: ./secrets/oidc_jwks_url

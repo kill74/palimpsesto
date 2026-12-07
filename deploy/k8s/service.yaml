@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: palimpsesto-api
+  labels: {app.kubernetes.io/name: palimpsesto}
+spec:
+  selector: {app.kubernetes.io/name: palimpsesto, app.kubernetes.io/component: api}
+  ports:
+    - {name: http, port: 80, targetPort: http}
