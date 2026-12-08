@@ -186,6 +186,11 @@
             "title": "Is Metadata",
             "type": "boolean"
           },
+          "low_confidence": {
+            "default": false,
+            "title": "Low Confidence",
+            "type": "boolean"
+          },
           "nli_ab": {
             "anyOf": [
               {
@@ -316,6 +321,11 @@
               }
             ],
             "title": "Text B"
+          },
+          "text_source": {
+            "default": "native",
+            "title": "Text Source",
+            "type": "string"
           }
         },
         "required": [

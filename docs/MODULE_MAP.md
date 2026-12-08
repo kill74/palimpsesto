@@ -62,7 +62,7 @@
 | `tests/test_admin_data.py` | Admin data-lifecycle API routes and CLI (lifecycle logic is integration-tested). | 7 | 1/19 | — |
 | `tests/test_admin_sharepoint.py` | Admin SharePoint sync route (thin wrapper; sync logic tested separately). | 2 | 5/7 | — |
 | `tests/test_adversarial_phase2x.py` | Fase 2.x adversarial cases (no Ollama; deterministic + conservative). | 6 | 7/9 | — |
-| `tests/test_align.py` | Fase 2 tests: section alignment. | 33 | 2/41 | — |
+| `tests/test_align.py` | Fase 2 tests: section alignment. | 34 | 3/42 | — |
 | `tests/test_annotate.py` | Tests for the human annotation CLI (DA5). State machine only; no human data. | 9 | 10/10 | — |
 | `tests/test_api.py` | Tests for API endpoints. | 39 | 31/58 | — |
 | `tests/test_ask_route.py` | Unit tests for the /ask route with fake retriever/LLM/DB (no network). | 8 | 2/30 | — |

@@ -14,8 +14,8 @@
 
 | estado | n |
 |---|---|
-| DONE | 31 |
-| PARTIAL | 6 |
+| DONE | 32 |
+| PARTIAL | 5 |
 | NOT_STARTED | 0 |
 | HUMAN_BLOCKED | 8 |
 | EXTERNAL | 5 |
@@ -54,7 +54,7 @@
 | LIMITATIONS_CLOSURE | numeric | numeric module (reject-only grounding, ReDoS-safe) | agent | **DONE** | summarize.verify_summary_grounded rejects ungrounded; adversarial timing test tests/test_classify.py passes | — |
 | LIMITATIONS_CLOSURE | embeddings | embedding fallback chain + change_kind | agent | **DONE** | PR #36 merged; align.py fallback chain; change_kind in temporal/classify.py; pytest tests/test_classify.py + tests/test_align.py | — |
 | LIMITATIONS_CLOSURE | nli_failsafe | NLI fail-safe (unverified, never no-contradiction) | agent | **DONE** | eval_contradictions excludes unavailable pairs (None metrics, unverified_rate); pytest tests/test_eval_contradictions.py | — |
-| LIMITATIONS_CLOSURE | ocr | OCR opt-in extra | agent | **PARTIAL** | migration 009 + chunks.text_source/ocr_confidence/ocr_engine persisted (up/down/up + alembic check on a populated DB); Section/Chunk/pipeline propagation; search API exposes text_source/ocr_confidence/low_confidence; parse_pdf invokes OCR for scanned pages only when PALIMPSESTO_OCR_ENABLED=true (default off) with explicit ocr_failed errors; pytest test_ocr (10) + test_chunking + test_retrieval; SYNTHETIC OCR (n=5 renders, tesseract 5.5.5+por): exact 5/5, char similarity 1.000, word confidence 0.943 (Wilson 95% for 5/5 ≈ 0.57-1.0) -- NOT real-world accuracy | propagate low_confidence to diff/NLI outputs |
+| LIMITATIONS_CLOSURE | ocr | OCR opt-in extra | agent | **DONE** | migration 009 + chunks.text_source/ocr_confidence/ocr_engine persisted (up/down/up + alembic check on a populated DB); Section/Chunk/pipeline propagation; search API exposes text_source/ocr_confidence/low_confidence; parse_pdf invokes OCR for scanned pages only when PALIMPSESTO_OCR_ENABLED=true (default off) with explicit ocr_failed errors; low_confidence/text_source aggregated per section and propagated to Change + ChangeResponse (diff API); pytest test_ocr (10) + test_chunking + test_retrieval + test_align; SYNTHETIC OCR (n=5 renders, tesseract 5.5.5+por): exact 5/5, char similarity 1.000, word confidence 0.943 (Wilson 95% for 5/5 ≈ 0.57-1.0) -- NOT real-world accuracy | — |
 | LIMITATIONS_CLOSURE | sharepoint_v2 | SharePoint v2 Graph delta sync | agent | **DONE** | connectors/{graph,sharepoint}.py + migration 008 sync-state (RLS); delta(commit=False)/commit for resumability; GraphClient.get_bytes with size limit; ingest/sharepoint_sync.py runs delta -> normal IngestionPipeline with per-item idempotency and token-after-success; CLI `palimpsesto sync sharepoint --dry-run`; admin API POST /admin/sharepoint/sync (RBAC admin, audited, global rate limit, 503 without credentials); pytest test_sharepoint_sync.py (5), test_sharepoint_graph.py (14 incl. live skip), test_admin_sharepoint.py (2), CLI test | — |
 | LIMITATIONS_CLOSURE | L8 | human-verified contradiction gold (B8) | human | **HUMAN_BLOCKED** | 0/40; make eval-contradictions blocked | 40 human annotations via make annotate-sample/annotate-contradictions (verifier: make human-progress) |
 | LIMITATIONS_CLOSURE | L9 | human benchmark questions + 2nd annotator | human | **HUMAN_BLOCKED** | questions.yaml absent; regenerated draft has 60 items, 60/60 LLM-flagged (saturated) | human review of the regenerated draft + 2nd reviewer (verifier: make build-questions-yaml / make kappa) |

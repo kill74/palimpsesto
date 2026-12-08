@@ -203,6 +203,8 @@ class ChangeResponse(BaseModel):
     alignment_confidence: float | None = None
     change_kind: str | None = None
     is_metadata: bool = False
+    text_source: str = "native"
+    low_confidence: bool = False
 
 
 class DiffResponse(BaseModel):

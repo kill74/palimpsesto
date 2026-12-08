@@ -252,3 +252,24 @@ class TestAlignmentMeta:
         result = align_sections_with_meta(old, new)
         assert result.method == "structural"
         assert result.confidence <= 0.2
+
+
+def test_sections_carry_ocr_provenance() -> None:
+    """Chunk provenance is aggregated: any OCR + the lowest confidence."""
+    from types import SimpleNamespace
+
+    from palimpsesto.temporal.align import extract_sections
+
+    chunks = [
+        SimpleNamespace(
+            id=1, text="a", section="S", position=0, page=None, embedding=None,
+            text_source="ocr", ocr_confidence=0.4,
+        ),
+        SimpleNamespace(
+            id=2, text="b", section="S", position=1, page=None, embedding=None,
+            text_source="native", ocr_confidence=None,
+        ),
+    ]
+    section = extract_sections(chunks)[0]
+    assert section.text_source == "ocr"
+    assert section.ocr_confidence == 0.4
