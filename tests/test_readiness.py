@@ -6,7 +6,6 @@ from pathlib import Path
 
 import yaml
 from scripts.readiness import (
-    STATUS_SECTION,
     load_gates,
     render_table,
     run_gate,
@@ -23,9 +22,23 @@ def _gates(tmp_path: Path) -> Path:
                 "version": 1,
                 "gates": [
                     {"id": "ok", "kind": "automated", "command": "python3 -c 'pass'"},
-                    {"id": "bad", "kind": "automated", "command": "python3 -c 'raise SystemExit(1)'"},
-                    {"id": "refusal", "kind": "automated", "command": "python3 -c 'raise SystemExit(2)'", "expect": "nonzero"},
-                    {"id": "human", "kind": "human", "command": None, "needed_input": "40 annotations"},
+                    {
+                        "id": "bad",
+                        "kind": "automated",
+                        "command": "python3 -c 'raise SystemExit(1)'",
+                    },
+                    {
+                        "id": "refusal",
+                        "kind": "automated",
+                        "command": "python3 -c 'raise SystemExit(2)'",
+                        "expect": "nonzero",
+                    },
+                    {
+                        "id": "human",
+                        "kind": "human",
+                        "command": None,
+                        "inputs_needed": "40 annotations",
+                    },
                 ],
             }
         ),
@@ -40,7 +53,7 @@ def test_run_gate_statuses(tmp_path: Path) -> None:
     assert run_gate(gates["bad"])["status"] == "FAIL"
     assert run_gate(gates["refusal"])["status"] == "PASS"  # deliberate refusal
     human = run_gate(gates["human"])
-    assert human["status"] == "NOT_VERIFIED" and human["needed_input"] == "40 annotations"
+    assert human["status"] == "NOT_VERIFIED" and human["inputs_needed"] == "40 annotations"
 
 
 def test_summarize_and_table(tmp_path: Path) -> None:
@@ -51,24 +64,28 @@ def test_summarize_and_table(tmp_path: Path) -> None:
     assert "**NOT_VERIFIED**" in table and "| human |" in table
 
 
-def test_write_status_is_idempotent(tmp_path: Path) -> None:
+def test_write_status_writes_generated_document(tmp_path: Path) -> None:
     target = tmp_path / "PRODUCTION_READINESS.md"
-    target.write_text("# Title\n\nHand-written intro.\n", encoding="utf-8")
-    table = "| gate | status | kind | detail |\n|---|---|---|---|\n| ok | **PASS** | automated | |"
-    counts = {"PASS": 1, "FAIL": 0, "NOT_VERIFIED": 0}
-    write_status(target, table, counts)
-    first = target.read_text(encoding="utf-8")
-    write_status(target, table, counts)
-    assert target.read_text(encoding="utf-8") == first
-    assert "Hand-written intro." in first
-    assert first.count(STATUS_SECTION) == 1
+    document = "# Title\n\nGenerated only.\n"
+    write_status(target, document)
+    assert target.read_text(encoding="utf-8") == document
+
+
+def test_record_roundtrip_never_assumes_pass(tmp_path: Path) -> None:
+    from scripts.readiness import declared_results, load_record
+
+    assert all(r["status"] == "NOT_VERIFIED" for r in declared_results())
+    assert load_record(tmp_path / "missing.yaml") == declared_results()
 
 
 def test_real_gates_yaml_has_no_unknown_kind() -> None:
-    """Every committed gate is automated/automated_env/human/external."""
+    """Every committed gate is automated/automated_env/human/external with an owner."""
     gates = load_gates()
     kinds = {g.get("kind") for g in gates}
     assert kinds <= {"automated", "automated_env", "human", "external"}
     for gate in gates:
+        assert gate.get("owner") in {"agent", "human", "external", "environment"}, gate["id"]
         if gate.get("command") is None:
-            assert gate.get("needed_input"), f"{gate['id']} has no command and no needed_input"
+            assert gate.get("inputs_needed"), f"{gate['id']} has no command and no inputs_needed"
+            assert gate.get("verify_command"), f"{gate['id']} has no verify_command"
+            assert gate.get("runbook"), f"{gate['id']} has no runbook"

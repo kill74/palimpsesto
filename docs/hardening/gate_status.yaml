@@ -1,0 +1,90 @@
+version: 1
+tree_hash: 701adf5138d1fc8cc798fca5e2699b1d83bd2114
+generated_at: '2026-12-08T19:09:17+00:00'
+counts:
+  PASS: 10
+  FAIL: 0
+  NOT_VERIFIED: 10
+gates:
+- id: lint
+  status: PASS
+  owner: agent
+  detail: All checks passed!
+- id: typecheck
+  status: PASS
+  owner: agent
+  detail: 'Success: no issues found in 51 source files'
+- id: unit_tests
+  status: PASS
+  owner: agent
+  detail: ================ 768 passed, 27 deselected, 4 warnings in 6.57s ================
+- id: integration_tests
+  status: PASS
+  owner: agent
+  detail: ================ 25 passed, 2 skipped, 768 deselected in 3.02s =================
+- id: bandit
+  status: PASS
+  owner: agent
+  detail: ''
+- id: pip_audit
+  status: PASS
+  owner: agent
+  detail: palimpsesto distribution marked as editable
+- id: secret_scan
+  status: PASS
+  owner: agent
+  detail: 'secret scan: clean'
+- id: docs
+  status: PASS
+  owner: agent
+  detail: wrote /home/guilhermesales/Projects/palimpsesto/docs/HUMAN_TODO.md not_verified=13
+- id: b8_refusal
+  status: PASS
+  owner: agent
+  detail: '}'
+- id: restore_drill
+  status: PASS
+  owner: agent
+  detail: running Postgres + a seeded source DB
+- id: b8_annotations
+  status: NOT_VERIFIED
+  owner: human
+  detail: '40 human annotations: make annotate-sample && make annotate-contradictions
+    ANNOTATOR=<id>'
+- id: second_reviewer
+  status: NOT_VERIFIED
+  owner: human
+  detail: a second human reviewer (PROFILE=reviewer2) for kappa
+- id: question_review
+  status: NOT_VERIFIED
+  owner: human
+  detail: rewrite/verify the 150 constructed questions (149 LLM-flagged)
+- id: licences
+  status: NOT_VERIFIED
+  owner: human
+  detail: confirm docs/QUESTIONS.md Q13-Q17 (DRE, ASSIN, PORTULAN, section 12 spec,
+    EUR-Lex)
+- id: oidc_idp
+  status: NOT_VERIFIED
+  owner: external
+  detail: real IdP issuer/audience/JWKS + client credentials
+- id: prod_db_role
+  status: NOT_VERIFIED
+  owner: external
+  detail: production PostgreSQL non-superuser role + PALIMPSESTO_REQUIRE_RLS=true
+- id: tls_domain
+  status: NOT_VERIFIED
+  owner: external
+  detail: TLS certificates + domain + reverse proxy/ingress
+- id: prod_restore
+  status: NOT_VERIFIED
+  owner: external
+  detail: production/staging restore drill + RPO/RTO definitions
+- id: sharepoint
+  status: NOT_VERIFIED
+  owner: external
+  detail: SharePoint/Graph credentials + confirm the delta-sync assumption
+- id: gdpr
+  status: NOT_VERIFIED
+  owner: human
+  detail: GDPR/DPIA retention and legal decisions

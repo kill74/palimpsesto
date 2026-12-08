@@ -22,3 +22,15 @@ _(first entry added with P1)_
 - **Options:** enable permanently in CI, or fix the meaningful codes and keep the project's configured set.
 - **Choice:** keep the configured set; fix B904/ASYNC240/PLW2901/S101/RUF059/RUF021. Many hits are rules the project already ignores on purpose (TRY003, B008, DTZ011, G004) or non-issues (S311 non-crypto jitter).
 - **Why:** enabling a noisy set would train people to ignore lint. **Reverse:** add the selects to `[tool.ruff.lint]`.
+
+## Readiness pages and matrix are generated from sources (2026-12-08, E0)
+- **Context:** `PRODUCTION_READINESS.md`, `docs/PRODUCTION_READINESS.md`, `READINESS_MATRIX.md` and `HUMAN_TODO.md` were hand-maintained and stale (known_at/N-M/retention were done but still listed as open).
+- **Options:** keep hand-editing; or render everything from `gates.yaml` + `READINESS_MATRIX.yaml` + a recorded gate status.
+- **Choice:** `scripts/readiness.py --record` runs the gates and stores statuses (bound to the git tree hash) in `docs/hardening/gate_status.yaml`; `--write` renders both readiness pages from that record without re-running. `gen_readiness_matrix.py` renders the matrix (owner column) and `gen_human_todo.py` renders the human todo. `make docs-check` fails on drift.
+- **Why:** docs cannot silently go stale and no status is invented. **Reverse:** delete the generators and restore hand-written files.
+- **Note:** `make readiness` = record + write + regenerate matrix/todo.
+
+## Verifiers never PASS by default (2026-12-08, §5)
+- **Context:** 10 gates need a human/external input; they must become one-command verifiers.
+- **Choice:** `scripts/verify_gate.py <gate>` with the contract PASS=0 only after a real check, FAIL=1 on a wrong/unreachable target, NOT_VERIFIED=3 (listing the exact missing inputs) when the input is absent. LLM annotator ids are refused for B8/kappa.
+- **Why:** a missing input must never look like success. **Reverse:** remove the script + Makefile targets.
