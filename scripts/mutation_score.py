@@ -28,11 +28,15 @@ def score(path: Path) -> tuple[int, int, float]:
     Raises:
         ValueError: If the session has no recorded results.
     """
-    connection = sqlite3.connect(path)
+    if not path.exists():
+        raise ValueError(f"no mutation session at {path}")
+    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
     try:
         rows = connection.execute(
             "SELECT test_outcome, count(*) FROM work_results GROUP BY test_outcome"
         ).fetchall()
+    except sqlite3.Error as exc:
+        raise ValueError(f"invalid mutation session {path}: {exc}") from exc
     finally:
         connection.close()
     killed = sum(count for outcome, count in rows if "KILLED" in str(outcome))

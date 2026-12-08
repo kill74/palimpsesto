@@ -74,7 +74,8 @@ audit: ## pip-audit --skip-editable
 bench: ## Reproducible micro-benchmarks -> docs/perf/bench.md
 	python scripts/bench.py
 
-mutation: ## Mutation testing on critical modules (cosmic-ray; floor FLOOR=55)
+mutation: ## Mutation testing on critical modules (needs `pip install cosmic-ray`; floor FLOOR=65)
+	@command -v cosmic-ray >/dev/null || (echo "cosmic-ray not installed: pip install cosmic-ray" >&2; exit 1)
 	rm -f .mutation.sqlite
 	cosmic-ray init mutation.toml .mutation.sqlite
 	cosmic-ray exec mutation.toml .mutation.sqlite
