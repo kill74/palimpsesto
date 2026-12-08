@@ -4,7 +4,7 @@
 
 > Gerado por `scripts/readiness.py --write`. Não editar à mão.
 > A fonte de verdade é `gates.yaml` + `docs/hardening/READINESS_MATRIX.yaml` + `docs/limitations.yaml`.
-> AI-side: **complete (all agent-owned gates PASS)**. B8 / Fase 4 continua HUMAN-BLOCKED (0/40 human_verified).
+> Gates agent-owned: **10/10 PASS** (o backlog restante está na matriz). B8 / Fase 4 continua HUMAN-BLOCKED (0/40 human_verified).
 
 Contagens: PASS 10 · FAIL 0 · NOT_VERIFIED 10.
 

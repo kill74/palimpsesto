@@ -32,13 +32,16 @@
 ## Phase C completion run (mission: finish the AI side)
 | # | Package | Status | Branch | Tip SHA | PR | Gate | Next step |
 |---|---|---|---|---|---|---|---|
-| E0 | truth reconciliation + generated docs | DONE (pushed) | run/08-e0-truth | (see git) | (draft) | ruff/mypy/768 unit/25 integration/docs/readiness PASS 10 FAIL 0 | E1 next |
-| §5 | one-command verifiers + runbooks | IN_PROGRESS | run/08-e0-truth | | | tests/test_verify_gate.py 19 tests | runbooks + remaining verifiers |
-| E1 | constructed-question generator fixes | TODO | | | | | |
-| E2 | SharePoint wired into ingest | TODO | | | | | |
-| E3 | OCR persistence + real accuracy | TODO | | | | | |
-| E4 | mutation testing + branch coverage | TODO | | | | | |
-| E5 | kind deploy/rolling/rollback | TODO | | | | | |
+| E0 | truth reconciliation + generated docs | DONE (pushed) | run/08-readiness-verifiers | (see git) | [#44](https://github.com/kill74/palimpsesto/pull/44) (draft) | ruff/mypy/768 unit/25 integration/docs-check; record PASS 10 FAIL 0 NOT_VERIFIED 10 | E1 next |
+| §5 | one-command verifiers + runbooks | DONE for the 10 gates (verifiers tested; real inputs still human/external) | run/08-readiness-verifiers | (see git) | #44 | tests/test_verify_gate.py (24 readiness+verifier tests) | human inputs |
+| E1 | constructed-question generator fixes | TODO | | | | | not started in this session |
+| E2 | SharePoint wired into ingest | TODO | | | | | not started in this session |
+| E3 | OCR persistence + real accuracy | TODO | | | | | not started in this session |
+| E4 | mutation testing + branch coverage | TODO | | | | | not started in this session |
+| E5 | kind deploy/rolling/rollback | TODO | | | | | not started in this session |
+
+> **Honest state:** E0 + §5 are done and green; E1–E5 remain agent work. §8 is NOT satisfied,
+> so this run does not claim "AI-side complete" or "COMPLETE".
 
 ## Already done before this run (do not redo)
 circuit breaker, graceful shutdown, cancellation, backup/restore drill, readiness runner, N↔M alignment, rename, normalization, NLI fail-safe, ReDoS test, coverage 89%, silver/constructed pipeline, /ready + /metrics, JSON logging, OTel, Redis rate limiting, migration 005, secret scan, trivy + SBOM.

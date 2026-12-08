@@ -101,7 +101,7 @@ def verdict(results: list[dict[str, Any]]) -> str:
 def ai_side_complete(results: list[dict[str, Any]]) -> bool:
     """True when every agent-owned gate is PASS (human/external may remain)."""
     agent = [r for r in results if r.get("owner") == "agent"]
-    return bool(agent) and all(r["status"] == "PASS" for r in agent)
+    return all(r["status"] == "PASS" for r in agent)
 
 
 def render_table(results: list[dict[str, Any]]) -> str:
@@ -191,15 +191,15 @@ def load_record(path: Path = STATUS_FILE) -> list[dict[str, Any]]:
 
 
 def _render_document(results: list[dict[str, Any]], counts: dict[str, int], intro: str) -> str:
-    ai_state = (
-        "complete (all agent-owned gates PASS)" if ai_side_complete(results) else "incomplete"
-    )
+    agent = [r for r in results if r.get("owner") == "agent"]
+    agent_pass = sum(1 for r in agent if r["status"] == "PASS")
     return (
         "# Production Readiness & Engineering Hardening\n\n"
         f"**Verdict (generated): `{verdict(results)}`.**\n\n"
         "> Gerado por `scripts/readiness.py --write`. Não editar à mão.\n"
         f"{intro}"
-        f"> AI-side: **{ai_state}**. B8 / Fase 4 continua HUMAN-BLOCKED (0/40 human_verified).\n\n"
+        f"> Gates agent-owned: **{agent_pass}/{len(agent)} PASS** (o backlog restante está na matriz). "
+        "B8 / Fase 4 continua HUMAN-BLOCKED (0/40 human_verified).\n\n"
         f"Contagens: PASS {counts['PASS']} · FAIL {counts['FAIL']} · "
         f"NOT_VERIFIED {counts['NOT_VERIFIED']}.\n\n"
         f"{render_table(results)}\n\n"

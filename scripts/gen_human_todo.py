@@ -54,13 +54,13 @@ def main() -> None:
     """Render the human todo page (PT-PT) and print its path."""
     results = [r for r in load_record() if r["status"] != "PASS"]
     counts = summarize(results)
-    ai_state = "completo" if ai_side_complete(results) else "incompleto"
+    ai_state = "todos PASS" if ai_side_complete(results) else "por resolver"
     lines = [
         "# O que falta ao humano (gerado)",
         "",
         "> Gerado por `scripts/gen_human_todo.py` a partir de `gates.yaml` + "
         "`docs/hardening/gate_status.yaml`. **Não editar à mão.**",
-        f"> Veredicto: **{verdict(results)}**. Lado IA: **{ai_state}**. "
+        f"> Veredicto: **{verdict(results)}**. Gates agent-owned: **{ai_state}**. "
         "B8 / Fase 4 continua HUMAN-BLOCKED (0/40 `human_verified`).",
         f"> Gates não verificados: {len(results)} "
         f"(PASS {counts['PASS']} · FAIL {counts['FAIL']} · NOT_VERIFIED {counts['NOT_VERIFIED']}).",

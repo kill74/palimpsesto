@@ -1,7 +1,7 @@
 # O que falta ao humano (gerado)
 
 > Gerado por `scripts/gen_human_todo.py` a partir de `gates.yaml` + `docs/hardening/gate_status.yaml`. **Não editar à mão.**
-> Veredicto: **NOT PRODUCTION READY**. Lado IA: **incompleto**. B8 / Fase 4 continua HUMAN-BLOCKED (0/40 `human_verified`).
+> Veredicto: **NOT PRODUCTION READY**. Gates agent-owned: **todos PASS**. B8 / Fase 4 continua HUMAN-BLOCKED (0/40 `human_verified`).
 > Gates não verificados: 10 (PASS 0 · FAIL 0 · NOT_VERIFIED 10).
 
 ## Humano
