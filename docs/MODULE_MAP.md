@@ -21,11 +21,11 @@
 | `src/palimpsesto/api/routes/supersedes.py` | Supersedes routes. | 1 | 2/2 | — |
 | `src/palimpsesto/api/schemas.py` | Pydantic schemas for API request/response models. | 20 | 26/26 | — |
 | `src/palimpsesto/cli/__init__.py` | CLI package. | 0 | 1/1 | — |
-| `src/palimpsesto/cli/main.py` | Main CLI entry point for Palimpsesto. | 13 | 26/26 | — |
+| `src/palimpsesto/cli/main.py` | Main CLI entry point for Palimpsesto. | 14 | 29/29 | — |
 | `src/palimpsesto/config.py` | Application configuration using pydantic-settings. | 4 | 8/8 | — |
 | `src/palimpsesto/connectors/__init__.py` | Document source connectors (local folder; SharePoint via Microsoft Graph). | 0 | 1/1 | — |
-| `src/palimpsesto/connectors/graph.py` | Microsoft Graph client with SSRF allow-list and polite retries. | 5 | 9/9 | — |
-| `src/palimpsesto/connectors/sharepoint.py` | SharePoint document source via Microsoft Graph delta sync. | 30 | 37/37 | — |
+| `src/palimpsesto/connectors/graph.py` | Microsoft Graph client with SSRF allow-list and polite retries. | 6 | 10/10 | — |
+| `src/palimpsesto/connectors/sharepoint.py` | SharePoint document source via Microsoft Graph delta sync. | 31 | 38/38 | — |
 | `src/palimpsesto/contradictions/__init__.py` | Contradictions package (Phase 3). | 0 | 1/1 | — |
 | `src/palimpsesto/contradictions/candidates.py` | Contradiction candidate generation (PALIMPSESTO.md §6 F6, phase 3). | 4 | 6/6 | — |
 | `src/palimpsesto/contradictions/detection.py` | Contradiction detection with three configurable modes (RQ2 ablation). | 3 | 5/5 | — |
@@ -41,6 +41,7 @@
 | `src/palimpsesto/ingest/ocr.py` | Opt-in OCR for scanned pages (requires the `[ocr]` extra). | 9 | 11/11 | — |
 | `src/palimpsesto/ingest/parsing.py` | Document parsing for supported formats (PDF, DOCX, Markdown, TXT). | 9 | 11/11 | — |
 | `src/palimpsesto/ingest/pipeline.py` | Main ingestion pipeline for document versioning. | 5 | 13/13 | — |
+| `src/palimpsesto/ingest/sharepoint_sync.py` | SharePoint/Graph delta sync into the normal ingestion path. | 4 | 5/5 | — |
 | `src/palimpsesto/ingest/snapshot.py` | File snapshot management for document versioning. | 6 | 8/8 | — |
 | `src/palimpsesto/llm/__init__.py` | LLM package. | 0 | 1/1 | — |
 | `src/palimpsesto/llm/client.py` | LLM client for Ollama integration. | 9 | 16/16 | — |
@@ -71,7 +72,7 @@
 | `tests/test_check_secrets.py` | Tests for the pattern-based secret scanner (synthetic fixtures). | 2 | 1/3 | — |
 | `tests/test_chunking.py` | Tests for text chunking. | 22 | 23/23 | — |
 | `tests/test_classify.py` | Fase 2 tests: change classification. | 42 | 4/44 | — |
-| `tests/test_cli.py` | Tests for CLI commands. | 18 | 20/23 | — |
+| `tests/test_cli.py` | Tests for CLI commands. | 19 | 21/24 | — |
 | `tests/test_cli_commands.py` | Tests for CLI command bodies and display paths (fake DB/endpoints). | 10 | 1/34 | — |
 | `tests/test_concurrency.py` | Concurrency regression: parallel ingests of one document stay consistent. | 2 | 2/5 | — |
 | `tests/test_config.py` | Tests for configuration. | 23 | 20/27 | — |
@@ -113,7 +114,8 @@
 | `tests/test_routes_unit.py` | Unit tests for documents/diff/contradictions route branches (fake DB). | 18 | 1/41 | — |
 | `tests/test_search_integration.py` | BM25 search against real Postgres — regression for the `:version_ids` bind. | 1 | 3/4 | — |
 | `tests/test_security_audit.py` | Audit regressions: tsquery injection + path traversal. | 8 | 1/9 | — |
-| `tests/test_sharepoint_graph.py` | SharePoint/Graph connector tests with mocked Graph (no live tenant). | 12 | 3/16 | — |
+| `tests/test_sharepoint_graph.py` | SharePoint/Graph connector tests with mocked Graph (no live tenant). | 15 | 5/19 | — |
+| `tests/test_sharepoint_sync.py` | Tests for the SharePoint -> ingest orchestration (no live tenant). | 11 | 3/16 | — |
 | `tests/test_silver.py` | Tests for the LLM-silver annotation layer. No real LLM in default CI. | 26 | 4/29 | — |
 | `tests/test_snapshot.py` | Tests for snapshot management. | 14 | 15/15 | — |
 | `tests/test_summarize.py` | Fase 2 tests: semantic summary + grounding verification. | 15 | 1/17 | — |

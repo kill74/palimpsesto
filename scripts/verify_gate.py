@@ -476,10 +476,9 @@ def gate_restore(_args: argparse.Namespace) -> None:
 def gate_graph(_args: argparse.Namespace) -> None:
     """H9: run the live Graph contract test when credentials exist."""
     required = {
-        "PALIMPSESTO_GRAPH_TENANT_ID": os.environ.get("PALIMPSESTO_GRAPH_TENANT_ID"),
-        "PALIMPSESTO_GRAPH_CLIENT_ID": os.environ.get("PALIMPSESTO_GRAPH_CLIENT_ID"),
-        "PALIMPSESTO_GRAPH_CLIENT_SECRET": os.environ.get("PALIMPSESTO_GRAPH_CLIENT_SECRET"),
+        "PALIMPSESTO_GRAPH_TOKEN": os.environ.get("PALIMPSESTO_GRAPH_TOKEN"),
         "PALIMPSESTO_GRAPH_SITE_ID": os.environ.get("PALIMPSESTO_GRAPH_SITE_ID"),
+        "PALIMPSESTO_GRAPH_DRIVE_ID": os.environ.get("PALIMPSESTO_GRAPH_DRIVE_ID"),
     }
     missing = [name for name, value in required.items() if not value]
     if missing:

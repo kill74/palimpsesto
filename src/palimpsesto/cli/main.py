@@ -506,6 +506,58 @@ def data_retention(
 
     console.print_json(data=_run_lifecycle(_go))
 
+# --- External source sync (SharePoint/Graph) -----------------------------
+sync_app = typer.Typer(help="Sincronização de fontes externas (SharePoint/Graph)")
+app.add_typer(sync_app, name="sync")
+
+
+@sync_app.command("sharepoint")
+def sync_sharepoint_cmd(
+    site_id: str = typer.Option(..., envvar="PALIMPSESTO_GRAPH_SITE_ID"),
+    drive_id: str = typer.Option(..., envvar="PALIMPSESTO_GRAPH_DRIVE_ID"),
+    tenant: str = typer.Option("default", "--tenant", envvar="PALIMPSESTO_TENANT_ID"),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Listar sem escrever"),
+) -> None:
+    """Sincroniza uma biblioteca SharePoint via Graph para a ingestão normal."""
+    import os
+
+    from palimpsesto.connectors.graph import GraphClient
+    from palimpsesto.connectors.sharepoint import DbSyncState, SharePointDeltaSource
+    from palimpsesto.ingest.pipeline import IngestionPipeline
+    from palimpsesto.ingest.sharepoint_sync import sync_sharepoint
+
+    token = os.environ.get("PALIMPSESTO_GRAPH_TOKEN")
+    if not token:
+        console.print(
+            "[yellow]Falta o token Graph.[/yellow] Define PALIMPSESTO_GRAPH_TOKEN "
+            "(ver docs/ops/sharepoint-graph.md). Nada foi feito."
+        )
+        raise typer.Exit(2)
+
+    async def _go() -> Any:
+        """Run one delta sync page in a tenant-scoped session."""
+        async with GraphClient(token) as client:
+            source = SharePointDeltaSource(
+                client, site_id=site_id, drive_id=drive_id, tenant_id=tenant
+            )
+            async with db.session(tenant_id=tenant) as session:
+                state = DbSyncState(session)
+                pipeline = IngestionPipeline(session)
+
+                async def fetch(item: Any, version: Any) -> bytes:
+                    """Download one item version's content from Graph."""
+                    url = (
+                        f"{source.base_url}/items/{item.item_id}"
+                        f"/versions/{version.version_id}/content"
+                    )
+                    return await client.get_bytes(url)
+
+                report = await sync_sharepoint(source, state, pipeline, fetch, dry_run=dry_run)
+                await session.commit()
+                return report
+
+    console.print(asyncio.run(_go()))
+
 
 if __name__ == "__main__":
     app()

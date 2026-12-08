@@ -35,12 +35,12 @@
 | E0 | truth reconciliation + generated docs | DONE (pushed) | run/08-readiness-verifiers | (see git) | [#44](https://github.com/kill74/palimpsesto/pull/44) (draft) | ruff/mypy/768 unit/25 integration/docs-check; record PASS 10 FAIL 0 NOT_VERIFIED 10 | E1 next |
 | §5 | one-command verifiers + runbooks | DONE for the 10 gates (verifiers tested; real inputs still human/external) | run/08-readiness-verifiers | (see git) | #44 | tests/test_verify_gate.py (24 readiness+verifier tests) | human inputs |
 | E1 | constructed-question generator fixes | DONE | run/08-readiness-verifiers | (see git) | #44 | 60 clean items; 0 deterministic flags; LLM 60/60 saturated | human spot-check |
-| E2 | SharePoint wired into ingest | TODO | | | | | not started in this session |
+| E2 | SharePoint wired into ingest | PARTIAL | run/08-readiness-verifiers | (see git) | #44 | service + CLI + download + resume tested; admin API trigger pending | API trigger |
 | E3 | OCR persistence + real accuracy | PARTIAL | run/08-readiness-verifiers | (see git) | #44 | migration 009 up/down/up; SYNTHETIC n=5 exact 5/5; OCR not yet invoked by ingestion | wire OCR + low_confidence to diff/NLI |
 | E4 | mutation testing + branch coverage | PARTIAL | run/08-readiness-verifiers | (see git) | #44 | cosmic-ray on classify.py: 65.68% killed (271 mutants; baseline 57.56%); ratchet floor 65; branch coverage not raised (86%) | raise to 80% / 90% |
 | E5 | kind deploy/rolling/rollback | DONE | run/08-readiness-verifiers | (see git) | #44 | kind drill: migration 001->009, rolling update + rollback, non-root/read-only, PDB, NetworkPolicy | none |
 
-> **Honest state:** E0, §5, E1, E3 (partial), E5 are done/recorded; E2 remains and E3 is partial; mutation (E4) is parked. §8 is NOT satisfied,
+> **Honest state:** E0, §5, E1, E5 done; E2/E3/E4 partial (API trigger, diff/NLI low_confidence, mutation target). §8 is NOT satisfied,
 > so this run does not claim "AI-side complete" or "COMPLETE".
 
 ## Already done before this run (do not redo)
