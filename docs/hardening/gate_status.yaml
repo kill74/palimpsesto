@@ -1,6 +1,6 @@
 version: 1
-tree_hash: 701adf5138d1fc8cc798fca5e2699b1d83bd2114
-generated_at: '2026-12-08T19:09:17+00:00'
+tree_hash: c931b1cd6303c3482225d5e76b0210c75ace46eb
+generated_at: '2026-12-08T20:14:21+00:00'
 counts:
   PASS: 10
   FAIL: 0
@@ -17,11 +17,11 @@ gates:
 - id: unit_tests
   status: PASS
   owner: agent
-  detail: ================ 768 passed, 27 deselected, 4 warnings in 6.57s ================
+  detail: ========== 774 passed, 1 skipped, 27 deselected, 4 warnings in 5.85s ===========
 - id: integration_tests
   status: PASS
   owner: agent
-  detail: ================ 25 passed, 2 skipped, 768 deselected in 3.02s =================
+  detail: ================ 25 passed, 2 skipped, 775 deselected in 5.91s =================
 - id: bandit
   status: PASS
   owner: agent
@@ -37,7 +37,7 @@ gates:
 - id: docs
   status: PASS
   owner: agent
-  detail: wrote /home/guilhermesales/Projects/palimpsesto/docs/HUMAN_TODO.md not_verified=13
+  detail: wrote /home/guilhermesales/Projects/palimpsesto/docs/HUMAN_TODO.md not_verified=10
 - id: b8_refusal
   status: PASS
   owner: agent

@@ -14,8 +14,8 @@
 
 | estado | n |
 |---|---|
-| DONE | 29 |
-| PARTIAL | 8 |
+| DONE | 30 |
+| PARTIAL | 7 |
 | NOT_STARTED | 0 |
 | HUMAN_BLOCKED | 8 |
 | EXTERNAL | 5 |
@@ -24,10 +24,10 @@
 
 | owner | n |
 |---|---|
-| agent | 33 |
+| agent | 34 |
 | human | 7 |
 | external | 8 |
-| environment | 2 |
+| environment | 1 |
 
 **Total: 50 linhas.**
 
@@ -82,6 +82,6 @@
 | HARDENING | READY-1 | circuit breaker (half-open) + graceful shutdown + cancellation tests | agent | **DONE** | PR #29; pytest tests/test_llm.py (26 incl. breaker states + cancellation), tests/test_api.py (lifespan close) | — |
 | HARDENING | READY-1B | retention/erasure/export + audit log | agent | **DONE** | migration 007 audit_log (append-only, RLS); data_lifecycle.py export/erase/retention; admin API + CLI; pytest tests/test_data_lifecycle.py (7) + test_admin_data.py (6) | — |
 | HARDENING | READY-2 | backup scripts + PITR + automated local restore drill | external | **PARTIAL** | local drill PASS; PITR config + nightly workflow present. Prod drill pending | production restore drill + RPO/RTO (verifier: make restore-drill-remote) |
-| HARDENING | READY-4 | compose hardening + k8s manifests | environment | **PARTIAL** | compose hardened; k8s manifests validated statically (kubeconform 12/12, trivy config 0); kind deploy NOT VERIFIED (no kind/kubectl here) | a cluster (kind) + registry image to verify rolling update/rollback |
+| HARDENING | READY-4 | compose hardening + k8s manifests | agent | **DONE** | kind v0.24 drill 2026-12-08: deploy OK, migration Job 001->009 complete, rolling update + rollback OK, pod uid 1000 non-root read-only FS, PDB allowed 1, NetworkPolicy applied, 2 endpoints; docs/ops/k8s-verification.md; fixed automountServiceAccountToken + Job imagePullPolicy | — |
 | HARDENING | READY-5 | branch coverage >=90, mutation testing, fuzz, concurrency, bench | agent | **PARTIAL** | line 88% (gate 85), branch ~85%, hypothesis properties, 0/20 flaky runs, make bench measured; mutation testing PARKED; branch 90% not reached | unpark mutation testing; raise branch coverage to >=90% |
 | HARDENING | READY-7 | readiness.py + gates.yaml | agent | **DONE** | scripts/readiness.py + gates.yaml; pytest tests/test_readiness.py; generated readiness pages from recorded status | — |

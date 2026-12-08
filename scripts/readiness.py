@@ -272,6 +272,8 @@ def main() -> None:
         results = load_record()
     counts = summarize(results)
     table = render_table(results)
+    agent = [r for r in results if r.get("owner") == "agent"]
+    agent_pass = sum(1 for r in agent if r["status"] == "PASS")
     if args.write:
         write_pages(results)
     if args.json:
@@ -281,9 +283,7 @@ def main() -> None:
         print(
             f"\nPASS {counts['PASS']} · FAIL {counts['FAIL']} · NOT_VERIFIED {counts['NOT_VERIFIED']}"
         )
-        print(
-            f"Verdict: {verdict(results)} · AI-side {'complete' if ai_side_complete(results) else 'incomplete'}"
-        )
+        print(f"Verdict: {verdict(results)} · agent-owned gates {agent_pass}/{len(agent)} PASS")
     ran_gates = bool(args.gate or args.record or not args.write)
     failed = ran_gates and counts["FAIL"] > 0
     not_verified = counts["NOT_VERIFIED"] > 0

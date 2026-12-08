@@ -1,0 +1,60 @@
+# Drill-only in-cluster Postgres (pgvector). Ephemeral: no production data.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-init
+  namespace: palimpsesto
+data:
+  init.sql: |
+    CREATE EXTENSION IF NOT EXISTS vector;
+    CREATE EXTENSION IF NOT EXISTS btree_gist;
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres
+  namespace: palimpsesto
+  labels: {app.kubernetes.io/name: postgres}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: postgres}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: postgres}
+    spec:
+      containers:
+        - name: postgres
+          image: pgvector/pgvector:pg16
+          imagePullPolicy: IfNotPresent
+          env:
+            - {name: POSTGRES_USER, value: palimpsesto}
+            - {name: POSTGRES_PASSWORD, value: palimpsesto_dev}  # drill-only, not a secret
+            - {name: POSTGRES_DB, value: palimpsesto}
+          ports:
+            - {containerPort: 5432}
+          volumeMounts:
+            - {name: pgdata, mountPath: /var/lib/postgresql/data}
+            - {name: init, mountPath: /docker-entrypoint-initdb.d, readOnly: true}
+          readinessProbe:
+            exec: {command: ["pg_isready", "-U", "palimpsesto"]}
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {cpu: "1", memory: 1Gi}
+      volumes:
+        - name: pgdata
+          emptyDir: {}
+        - name: init
+          configMap: {name: postgres-init}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: palimpsesto
+spec:
+  selector: {app.kubernetes.io/name: postgres}
+  ports:
+    - {port: 5432, targetPort: 5432}

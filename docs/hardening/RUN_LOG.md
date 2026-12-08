@@ -37,10 +37,10 @@
 | E1 | constructed-question generator fixes | DONE | run/08-readiness-verifiers | (see git) | #44 | 60 clean items; 0 deterministic flags; LLM 60/60 saturated | human spot-check |
 | E2 | SharePoint wired into ingest | TODO | | | | | not started in this session |
 | E3 | OCR persistence + real accuracy | PARTIAL | run/08-readiness-verifiers | (see git) | #44 | migration 009 up/down/up; SYNTHETIC n=5 exact 5/5; OCR not yet invoked by ingestion | wire OCR + low_confidence to diff/NLI |
-| E4 | mutation testing + branch coverage | TODO | | | | | not started in this session |
-| E5 | kind deploy/rolling/rollback | TODO | | | | | not started in this session |
+| E4 | mutation testing + branch coverage | PARKED (mutation) | (no branch) | | | mutmut 3.10 + pytest 9: stats run exits 4; exact repro in DECISIONS. Coverage stays 86% | needs a different mutation runner/venv |
+| E5 | kind deploy/rolling/rollback | DONE | run/08-readiness-verifiers | (see git) | #44 | kind drill: migration 001->009, rolling update + rollback, non-root/read-only, PDB, NetworkPolicy | none |
 
-> **Honest state:** E0 + §5 + E1 are done and green; E2–E5 remain agent work. §8 is NOT satisfied,
+> **Honest state:** E0, §5, E1, E3 (partial), E5 are done/recorded; E2 remains and E3 is partial; mutation (E4) is parked. §8 is NOT satisfied,
 > so this run does not claim "AI-side complete" or "COMPLETE".
 
 ## Already done before this run (do not redo)

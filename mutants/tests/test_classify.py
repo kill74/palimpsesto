@@ -1,0 +1,190 @@
+"""Fase 2 tests: change classification."""
+
+from __future__ import annotations
+
+import pytest
+
+from palimpsesto.llm.nli import FakeNLI, NLIResult
+from palimpsesto.temporal.classify import (
+    ChangeType,
+    classify_change,
+    extract_negations,
+    extract_numbers_and_dates,
+    normalized_hash,
+    signatures_differ,
+)
+
+
+def _nli_bidirectional_entail() -> FakeNLI:
+    """FakeNLI that entails in both directions for any pair."""
+    return FakeNLI(default=NLIResult(label="entailment", score=0.95))
+
+
+class TestExtraction:
+    def test_numbers_pt_comma_and_percent(self) -> None:
+        toks = extract_numbers_and_dates("22 dias, 1,5 anos, 25%")
+        assert "22" in toks and "1,5" in toks and "25%" in toks
+
+    def test_dates_iso_and_dmy(self) -> None:
+        toks = extract_numbers_and_dates("em 2024-09-01 e 31/12/2024")
+        assert "2024-09-01" in toks
+        assert "31/12/2024" in toks
+        # date digits not double counted
+        assert "2024" not in toks
+
+    def test_negations_pt_and_en(self) -> None:
+        assert extract_negations("não é permitido") == ["não"]
+        assert "nunca" in extract_negations("nunca permitir")
+        assert "not" in [n.lower() for n in extract_negations("not allowed")]
+        assert extract_negations("sem restrição") == ["sem"]
+
+    def test_normalized_hash_insensitive_to_whitespace_case(self) -> None:
+        assert normalized_hash("  Olá   Mundo ") == normalized_hash("olá mundo")
+
+    def test_signatures_differ_numbers(self) -> None:
+        assert signatures_differ("22 dias", "25 dias")
+        assert not signatures_differ("22 dias", "22 dias")
+
+    def test_signatures_differ_dates(self) -> None:
+        assert signatures_differ("em 2024-09-01", "em 2024-10-01")
+
+    def test_signatures_differ_negation(self) -> None:
+        assert signatures_differ("é permitido", "não é permitido")
+        assert not signatures_differ("não é permitido", "não é permitido")
+
+
+class TestClassifyChange:
+    @pytest.mark.asyncio
+    async def test_added(self) -> None:
+        r = await classify_change(None, "novo texto", _nli_bidirectional_entail())
+        assert r.change_type == ChangeType.ADICIONADA
+
+    @pytest.mark.asyncio
+    async def test_removed(self) -> None:
+        r = await classify_change("texto antigo", None, _nli_bidirectional_entail())
+        assert r.change_type == ChangeType.REMOVIDA
+
+    @pytest.mark.asyncio
+    async def test_inalterada_same_hash_no_nli(self) -> None:
+        nli = FakeNLI()
+        r = await classify_change("Texto igual.", "Texto   igual.", nli)
+        assert r.change_type == ChangeType.INALTERADA
+        assert nli.calls == []  # no NLI needed
+
+    @pytest.mark.asyncio
+    async def test_number_change_always_alterada_no_nli(self) -> None:
+        # 22 -> 25 dias (secção 5 férias v1->v2)
+        nli = FakeNLI(default=NLIResult(label="entailment", score=0.99))
+        r = await classify_change(
+            "O período de férias corresponde a 22 dias úteis.",
+            "O período de férias corresponde a 25 dias úteis.",
+            nli,
+        )
+        assert r.change_type == ChangeType.ALTERADA_NO_SIGNIFICADO
+        assert nli.calls == []  # regex precedence: NLI NOT called
+
+    @pytest.mark.asyncio
+    async def test_date_change_always_alterada(self) -> None:
+        nli = FakeNLI(default=NLIResult(label="entailment", score=0.99))
+        r = await classify_change("válido desde 2024-09-01", "válido desde 2024-10-01", nli)
+        assert r.change_type == ChangeType.ALTERADA_NO_SIGNIFICADO
+        assert nli.calls == []
+
+    @pytest.mark.asyncio
+    async def test_negation_change_always_alterada(self) -> None:
+        nli = FakeNLI(default=NLIResult(label="entailment", score=0.99))
+        r = await classify_change("é permitido faltar", "não é permitido faltar", nli)
+        assert r.change_type == ChangeType.ALTERADA_NO_SIGNIFICADO
+        assert nli.calls == []
+
+    @pytest.mark.asyncio
+    async def test_reformulated_same_meaning_nli_bidirectional(self) -> None:
+        nli = _nli_bidirectional_entail()
+        r = await classify_change(
+            "Os trabalhadores têm direito a 22 dias.",
+            "Cada trabalhador usufrui de 22 dias.",  # same number -> NLI path
+            nli,
+        )
+        # numbers equal (22==22); negations equal; NLI bidirectional entailment
+        assert r.change_type == ChangeType.REFORMULADA_MESMO_SIGNIFICADO
+        assert r.nli_ab == "entailment" and r.nli_ba == "entailment"
+        # NLI called both directions
+        assert (nli.calls[0][1], nli.calls[1][1]) == (
+            "Cada trabalhador usufrui de 22 dias.",
+            "Os trabalhadores têm direito a 22 dias.",
+        ) or len(nli.calls) == 2
+
+    @pytest.mark.asyncio
+    async def test_not_reformulated_if_one_direction_fails(self) -> None:
+        nli = FakeNLI(default=NLIResult(label="neutral", score=0.5))
+        # old->new entailment, new->old not
+        nli.results[("A 22 dias.", "B 22 dias.")] = NLIResult(label="entailment", score=0.9)
+        nli.results[("B 22 dias.", "A 22 dias.")] = NLIResult(label="neutral", score=0.5)
+        r = await classify_change("A 22 dias.", "B 22 dias.", nli)
+        assert r.change_type == ChangeType.ALTERADA_NO_SIGNIFICADO
+
+    @pytest.mark.asyncio
+    async def test_nli_contradiction_is_alterada(self) -> None:
+        nli = FakeNLI(default=NLIResult(label="contradiction", score=0.9))
+        r = await classify_change("texto X aqui", "texto Y aqui", nli)
+        assert r.change_type == ChangeType.ALTERADA_NO_SIGNIFICADO
+
+    def test_change_type_output_strings_pt(self) -> None:
+        assert ChangeType.INALTERADA.value == "inalterada"
+        assert ChangeType.ADICIONADA.value == "adicionada"
+        assert ChangeType.REMOVIDA.value == "removida"
+        assert ChangeType.ALTERADA_NO_SIGNIFICADO.value == "alterada_no_significado"
+        assert ChangeType.REFORMULADA_MESMO_SIGNIFICADO.value == "reformulada_mesmo_significado"
+
+
+class TestNumericReDoSSafety:
+    def test_adversarial_input_is_linear(self) -> None:
+        """Numeric/date extraction must not backtrack catastrophically."""
+        import time
+
+        from palimpsesto.temporal.classify import extract_numbers_and_dates
+
+        adversarial = "1," * 50000 + "x" + "9." * 50000 + "y" + "12/12/" * 20000
+        start = time.perf_counter()
+        extract_numbers_and_dates(adversarial)
+        elapsed = time.perf_counter() - start
+        assert elapsed < 5.0, f"possible ReDoS: {elapsed:.2f}s"
+
+
+class TestChangeKind:
+    def test_identical_and_cosmetic(self) -> None:
+        from palimpsesto.temporal.classify import change_kind
+
+        assert change_kind("O prazo é 30 dias.", "O prazo é 30 dias.") == "identical"
+        # normalization-only (markdown/whitespace/case) -> cosmetic, not semantic
+        assert change_kind("O *prazo* é 30 dias.", "o prazo é 30 dias.") == "cosmetic"
+
+    @pytest.mark.parametrize(
+        ("old", "new"),
+        [
+            ("O prazo é de 30 dias úteis.", "O prazo é de 60 dias úteis."),  # number
+            ("A reunião é em 2024-01-01.", "A reunião é em 2025-01-01."),  # date
+            ("O trabalhador pode faltar.", "O trabalhador não pode faltar."),  # negation/modality
+            ("A Associação decide.", "O Conselho decide."),  # entity
+            ("É permitido fumar.", "É proibido fumar."),  # modality
+        ],
+    )
+    def test_high_similarity_semantic_risk(self, old: str, new: str) -> None:
+        from palimpsesto.temporal.classify import change_kind
+
+        # near-identical strings but a real semantic change -> never identical/cosmetic
+        assert change_kind(old, new) == "semantic_risk"
+
+    def test_plain_edit_is_modified(self) -> None:
+        from palimpsesto.temporal.classify import change_kind
+
+        assert change_kind(
+            "Este parágrafo descreve o procedimento geral.",
+            "Esta secção explica o processo administrativo comum.",
+        ) == "modified"
+
+    def test_one_sided(self) -> None:
+        from palimpsesto.temporal.classify import change_kind
+
+        assert change_kind(None, "novo") == "added"
+        assert change_kind("antigo", None) == "removed"

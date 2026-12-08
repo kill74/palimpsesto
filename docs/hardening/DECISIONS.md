@@ -34,3 +34,8 @@ _(first entry added with P1)_
 - **Context:** 10 gates need a human/external input; they must become one-command verifiers.
 - **Choice:** `scripts/verify_gate.py <gate>` with the contract PASS=0 only after a real check, FAIL=1 on a wrong/unreachable target, NOT_VERIFIED=3 (listing the exact missing inputs) when the input is absent. LLM annotator ids are refused for B8/kappa.
 - **Why:** a missing input must never look like success. **Reverse:** remove the script + Makefile targets.
+
+## Mutation testing parked again (2026-12-08, E4)
+- **Context:** `mutmut` 3.10 is installed (Python 3.15.2, pytest 9.2.0). A scoped config (`source_paths=["src/palimpsesto/temporal/classify.py"]`, `pytest_add_cli_args_test_selection=["tests/test_classify.py"]`, `max_children=4`) generated mutants, but stats collection aborts with `BadTestExecutionCommandsException` (pytest exit 4) although the exact pytest command passes when run by hand in `mutants/`; mutmut runs pytest in-process twice, which pytest 9 does not tolerate.
+- **Options:** pin an older pytest in a separate venv for mutmut; try cosmic-ray; park.
+- **Choice:** park with the exact repro; no mutation score is claimed. **Reverse:** install mutmut + pytest<9 in a dedicated venv and rerun.

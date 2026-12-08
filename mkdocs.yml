@@ -81,6 +81,7 @@ nav:
       - Restauro: ops/restore-drill.md
       - RPO/RTO: ops/rpo-rto.md
       - SharePoint/Graph: ops/sharepoint-graph.md
+      - Verificação kind: ops/k8s-verification.md
   - Humano/externo:
       - O que falta: HUMAN_TODO.md
       - Prontidão: PRODUCTION_READINESS.md
