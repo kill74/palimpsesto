@@ -34,13 +34,13 @@
 |---|---|---|---|---|---|---|---|
 | E0 | truth reconciliation + generated docs | DONE (pushed) | run/08-readiness-verifiers | (see git) | [#44](https://github.com/kill74/palimpsesto/pull/44) (draft) | ruff/mypy/768 unit/25 integration/docs-check; record PASS 10 FAIL 0 NOT_VERIFIED 10 | E1 next |
 | §5 | one-command verifiers + runbooks | DONE for the 10 gates (verifiers tested; real inputs still human/external) | run/08-readiness-verifiers | (see git) | #44 | tests/test_verify_gate.py (24 readiness+verifier tests) | human inputs |
-| E1 | constructed-question generator fixes | TODO | | | | | not started in this session |
+| E1 | constructed-question generator fixes | DONE | run/08-readiness-verifiers | (see git) | #44 | 60 clean items; 0 deterministic flags; LLM 60/60 saturated | human spot-check |
 | E2 | SharePoint wired into ingest | TODO | | | | | not started in this session |
 | E3 | OCR persistence + real accuracy | TODO | | | | | not started in this session |
 | E4 | mutation testing + branch coverage | TODO | | | | | not started in this session |
 | E5 | kind deploy/rolling/rollback | TODO | | | | | not started in this session |
 
-> **Honest state:** E0 + §5 are done and green; E1–E5 remain agent work. §8 is NOT satisfied,
+> **Honest state:** E0 + §5 + E1 are done and green; E2–E5 remain agent work. §8 is NOT satisfied,
 > so this run does not claim "AI-side complete" or "COMPLETE".
 
 ## Already done before this run (do not redo)

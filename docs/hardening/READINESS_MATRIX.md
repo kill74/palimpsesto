@@ -57,12 +57,12 @@
 | LIMITATIONS_CLOSURE | ocr | OCR opt-in extra | agent | **PARTIAL** | ingest/ocr.py + [ocr] extra + Dockerfile.ocr; pytest tests/test_ocr.py (7) with fake engine; tesseract present here but real accuracy NOT VERIFIED; chunk text_source persistence not wired | wire text_source/ocr_confidence into chunks; verify accuracy on SYNTHETIC renders |
 | LIMITATIONS_CLOSURE | sharepoint_v2 | SharePoint v2 Graph delta sync | agent | **PARTIAL** | connectors/{graph,sharepoint}.py + migration 008 sync-state (RLS); pytest tests/test_sharepoint_graph.py (11); not wired into ingest CLI/API | wire into ingestion; live -m live contract test (verifier: make verify-graph) |
 | LIMITATIONS_CLOSURE | L8 | human-verified contradiction gold (B8) | human | **HUMAN_BLOCKED** | 0/40; make eval-contradictions blocked | 40 human annotations via make annotate-sample/annotate-contradictions (verifier: make human-progress) |
-| LIMITATIONS_CLOSURE | L9 | human benchmark questions + 2nd annotator | human | **HUMAN_BLOCKED** | questions.yaml absent; 149/150 LLM-flagged | human rewrite/verification of 150 questions + 2nd reviewer (verifier: make build-questions-yaml / make kappa) |
+| LIMITATIONS_CLOSURE | L9 | human benchmark questions + 2nd annotator | human | **HUMAN_BLOCKED** | questions.yaml absent; regenerated draft has 60 items, 60/60 LLM-flagged (saturated) | human review of the regenerated draft + 2nd reviewer (verifier: make build-questions-yaml / make kappa) |
 | DATA_ACQUISITION | DA0 | legal pre-flight + manifest validator + polite client | agent | **DONE** | pytest tests/test_data_fetch.py (22); docs/data/SOURCES.md | — |
 | DATA_ACQUISITION | DA1 | fetchers + real corpus + PII gate + normal-path ingestion | agent | **DONE** | 14 docs/90 versions ingested; make data-fetch => 90 verified, 0 drift | — |
 | DATA_ACQUISITION | DA2 | independent miner + 160 stratified candidates | agent | **DONE** | pytest tests/test_miner.py (13); 160 auto_proposed | — |
-| DATA_ACQUISITION | DA3 | constructed temporal QA (150) | agent | **PARTIAL** | pytest tests/test_constructed_questions.py; 150 items spans verified; 149/150 LLM-flagged ambiguous/leaky (generator defect signal, E1) | fix generator templates/selectors; regenerate draft |
-| DATA_ACQUISITION | DA3-H | human spot-check of constructed questions | human | **HUMAN_BLOCKED** | 149/150 LLM-flagged | human review before questions.yaml (verifier: make build-questions-yaml) |
+| DATA_ACQUISITION | DA3 | constructed temporal QA | agent | **PARTIAL** | regenerated 2026-12-08: 60 clean items (39 value_at, 14 first_version_with, 7 no_evidence) from 65 generated; 5 dropped for answer_leakage; 0 deterministic flags remain; LLM reviewer 60/60 flagged (saturated: 47 reasons are the literal DADO INERTE); pytest tests/test_constructed_questions.py (5) | human spot-check; the LLM reviewer is saturated and not a usable quality signal |
+| DATA_ACQUISITION | DA3-H | human spot-check of constructed questions | human | **HUMAN_BLOCKED** | 60/60 LLM-flagged on the regenerated draft (saturated) | human review before questions.yaml (verifier: make build-questions-yaml) |
 | DATA_ACQUISITION | DA4 | external NLI validation on licensed dataset | external | **EXTERNAL** | ASSIN licence unknown -> refused; synthetic stand-in only | a human-labelled Portuguese NLI dataset with a verifiable open licence |
 | DATA_ACQUISITION | DA5 | human annotation CLI | agent | **DONE** | pytest tests/test_annotate.py (9); make annotate-contradictions | — |
 | DATA_ACQUISITION | DA5-H | the human review itself | human | **HUMAN_BLOCKED** | 0 reviews | ANNOTATOR=<human id> (verifier: make human-progress) |
@@ -72,7 +72,7 @@
 | LLM_SILVER | LS2 | strict aggregation (+ majority sensitivity) | agent | **DONE** | pytest tests/test_silver.py; 54 llm_silver / 106 needs_human | — |
 | LLM_SILVER | LS3 | known-truth controls + pre-committed gate | agent | **DONE** | gate 0.75 committed before run; PA 0.7559, PB 0.8346 => passed | — |
 | LLM_SILVER | LS4 | silver system eval + constructed eval | agent | **DONE** | eval_runs persisted; silver P/R/F1 null (no positives); constructed answer_in_context 0.9248 [0.8797,0.9624] | — |
-| LLM_SILVER | LS5 | PT-PT question review (LLM flags) | agent | **DONE** | 150 reviewed, 149 flagged; suggestions not applied | — |
+| LLM_SILVER | LS5 | PT-PT question review (LLM flags) | agent | **DONE** | 60 reviewed, 60 flagged on the regenerated draft; 47 reasons are the literal DADO INERTE => reviewer saturated; suggestions not applied | — |
 | LLM_SILVER | LS6 | blind human sample prepared | agent | **DONE** | 40-item blind sample; docs/eval/HUMAN_VALIDATION.md | — |
 | LLM_SILVER | LS6-H | human review of the sample | human | **HUMAN_BLOCKED** | 0 done | a human reviewer (+ optional second for kappa) (verifier: make human-progress / make kappa) |
 | LLM_SILVER | LS7 | licence questions conservative defaults | agent | **DONE** | docs/QUESTIONS.md Q13-Q17 | — |

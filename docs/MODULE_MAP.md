@@ -75,7 +75,7 @@
 | `tests/test_cli_commands.py` | Tests for CLI command bodies and display paths (fake DB/endpoints). | 10 | 1/34 | — |
 | `tests/test_concurrency.py` | Concurrency regression: parallel ingests of one document stay consistent. | 2 | 2/5 | — |
 | `tests/test_config.py` | Tests for configuration. | 23 | 20/27 | — |
-| `tests/test_constructed_questions.py` | Tests for the constructed QA pipeline (DA3). Synthetic fixtures only. | 2 | 3/3 | — |
+| `tests/test_constructed_questions.py` | Tests for the constructed QA pipeline (DA3). Synthetic fixtures only. | 5 | 4/7 | — |
 | `tests/test_contradiction_service_unit.py` | Unit tests for ContradictionService.scan (no DB, no NLI model). | 7 | 2/14 | — |
 | `tests/test_cors.py` | WP2.1 CORS allowlist: production forbids `*` origins; default retrocompatível. | 4 | 1/5 | — |
 | `tests/test_data_fetch.py` | Tests for the data-acquisition layer (DA0/DA1). No live network in CI. | 14 | 15/17 | — |
@@ -137,7 +137,7 @@
 | `scripts/data/annotate.py` | Human annotation CLI for contradiction candidates (DA5). | 13 | 14/15 | — |
 | `scripts/data/build_candidates.py` | Build DA2 contradiction candidates from the real corpus (independent miner). | 2 | 3/3 | — |
 | `scripts/data/build_corpus.py` | Fetch, select, PII-scan and normalize a real PT-PT corpus (DA1). | 4 | 6/7 | — |
-| `scripts/data/build_questions.py` | Constructed temporal QA from real stored versions (DA3). | 3 | 5/6 | — |
+| `scripts/data/build_questions.py` | Constructed temporal QA from real stored versions (DA3). | 9 | 14/15 | — |
 | `scripts/data/client.py` | Polite, resumable HTTP client for data fetchers (DA1). | 3 | 7/10 | — |
 | `scripts/data/eval_external_nli.py` | External NLI proxy evaluation (DA4) — EXTERNAL VALIDATION, NOT B8. | 9 | 12/13 | — |
 | `scripts/data/fetchers/__init__.py` | Fetchers implementing a common interface (DA1). | 0 | 1/1 | — |
