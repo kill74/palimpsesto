@@ -117,8 +117,23 @@ def backup(source_url: str, dump_path: Path) -> dict[str, Any]:
     }
 
 
-def _verify_rls(app_url_builder: Any, tenant: str) -> dict[str, Any]:
+def pick_tenant(requested: str, available: list[str]) -> str:
+    """Tenant used for the RLS check: requested if it has rows, else the largest.
+
+    Args:
+        requested: Tenant passed on the command line.
+        available: Tenant ids present in the restored DB, largest first.
+
+    Returns:
+        A tenant that can actually prove isolation (or `requested` if none).
+    """
+    return requested if requested in available else (available[0] if available else requested)
+
+
+def _verify_rls(app_url_builder: Any, tenant: str, available: list[str]) -> dict[str, Any]:
     app_url = app_url_builder()
+    effective = pick_tenant(tenant, available)
+    quoted = effective.replace("'", "''")
 
     def last_int(output: str) -> int:
         lines = [line for line in output.splitlines() if line.strip()]
@@ -126,10 +141,15 @@ def _verify_rls(app_url_builder: Any, tenant: str) -> dict[str, Any]:
 
     # SET prints a command tag before the count -> take the last line.
     with_tenant = last_int(
-        _psql(app_url, f"SET app.tenant_id = '{tenant}'; SELECT count(*) FROM documents;")
+        _psql(app_url, f"SET app.tenant_id = '{quoted}'; SELECT count(*) FROM documents;")
     )
     without = last_int(_psql(app_url, "SELECT count(*) FROM documents;"))
-    return {"tenant": tenant, "rows_with_tenant": with_tenant, "rows_without_tenant": without}
+    return {
+        "tenant": effective,
+        "requested_tenant": tenant,
+        "rows_with_tenant": with_tenant,
+        "rows_without_tenant": without,
+    }
 
 
 def restore_drill(
@@ -210,7 +230,15 @@ def restore_drill(
             drill_url,
             "GRANT USAGE ON SCHEMA public TO app; GRANT SELECT ON ALL TABLES IN SCHEMA public TO app;",
         )
-        rls = _verify_rls(lambda: app_role_url.format(dbname=drill_db), tenant)
+        tenants = [
+            line
+            for line in _psql(
+                drill_url,
+                "SELECT tenant_id FROM documents GROUP BY tenant_id ORDER BY count(*) DESC;",
+            ).splitlines()
+            if line.strip()
+        ]
+        rls = _verify_rls(lambda: app_role_url.format(dbname=drill_db), tenant, tenants)
         verify_seconds = round(time.perf_counter() - verify_start, 2)
 
         checks = {

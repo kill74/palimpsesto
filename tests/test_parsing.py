@@ -98,6 +98,31 @@ Content of section 2.
         assert result.sections[0].title == "Title"
         assert result.sections[1].title == "Section 1"
 
+    def test_parse_markdown_nested_heading_levels(self, tmp_path: Path) -> None:
+        """Levels 1-3 each close the previous section with their own level."""
+        content = """# Title
+
+Intro.
+
+## Level 2
+
+Body 2.
+
+### Level 3
+
+Body 3.
+"""
+        doc_path = tmp_path / "nested.md"
+        doc_path.write_text(content)
+
+        result = parse_markdown(doc_path)
+
+        by_title = {s.title: s for s in result.sections}
+        assert by_title["Title"].level == 1
+        assert by_title["Level 2"].level == 2
+        assert by_title["Level 2"].content == "Body 2."
+        assert by_title["Level 3"].level == 3
+
     def test_parse_markdown_empty_file(self, tmp_path: Path) -> None:
         """Test parsing empty Markdown file."""
         doc_path = tmp_path / "test.md"

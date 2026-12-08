@@ -371,7 +371,7 @@ make typecheck         # mypy strict
 make lint              # ruff + mypy
 ```
 
-**741 unit + 25 integration tests passed; 2 integration tests skipped.** Hermetic DB; `FakeNLI`; mocks. Unit-only coverage **87.58%**, `fail_under=85`. **No 90% branch-coverage threshold.**
+**748 unit + 25 integration tests passed; 2 integration tests skipped.** Hermetic DB; `FakeNLI`; mocks. Unit-only coverage **88%**, `fail_under=85`. **No 90% branch-coverage threshold.**
 
 ## Development and deployment
 

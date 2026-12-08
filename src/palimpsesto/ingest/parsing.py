@@ -215,6 +215,7 @@ def parse_markdown(file_path: Path) -> ParsedDocument:
         metadata: dict[str, Any] = {}
         sections = []
         current_section = None
+        current_level = 1
         current_content: list[str] = []
 
         for line in content.split("\n"):
@@ -225,10 +226,11 @@ def parse_markdown(file_path: Path) -> ParsedDocument:
                         Section(
                             title=current_section,
                             content="\n".join(current_content),
-                            level=1,
+                            level=current_level,
                         )
                     )
                 current_section = line[2:].strip()
+                current_level = 1
                 current_content = []
                 full_text.append(current_section)
             elif line.startswith("## "):
@@ -238,10 +240,11 @@ def parse_markdown(file_path: Path) -> ParsedDocument:
                         Section(
                             title=current_section,
                             content="\n".join(current_content),
-                            level=2,
+                            level=current_level,
                         )
                     )
                 current_section = line[3:].strip()
+                current_level = 2
                 current_content = []
                 full_text.append(current_section)
             elif line.startswith("### "):
@@ -251,10 +254,11 @@ def parse_markdown(file_path: Path) -> ParsedDocument:
                         Section(
                             title=current_section,
                             content="\n".join(current_content),
-                            level=3,
+                            level=current_level,
                         )
                     )
                 current_section = line[4:].strip()
+                current_level = 3
                 current_content = []
                 full_text.append(current_section)
             else:
@@ -268,6 +272,7 @@ def parse_markdown(file_path: Path) -> ParsedDocument:
                 Section(
                     title=current_section,
                     content="\n".join(current_content),
+                    level=current_level,
                 )
             )
 
