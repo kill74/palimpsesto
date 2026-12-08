@@ -36,7 +36,7 @@
 | §5 | one-command verifiers + runbooks | DONE for the 10 gates (verifiers tested; real inputs still human/external) | run/08-readiness-verifiers | (see git) | #44 | tests/test_verify_gate.py (24 readiness+verifier tests) | human inputs |
 | E1 | constructed-question generator fixes | DONE | run/08-readiness-verifiers | (see git) | #44 | 60 clean items; 0 deterministic flags; LLM 60/60 saturated | human spot-check |
 | E2 | SharePoint wired into ingest | TODO | | | | | not started in this session |
-| E3 | OCR persistence + real accuracy | TODO | | | | | not started in this session |
+| E3 | OCR persistence + real accuracy | PARTIAL | run/08-readiness-verifiers | (see git) | #44 | migration 009 up/down/up; SYNTHETIC n=5 exact 5/5; OCR not yet invoked by ingestion | wire OCR + low_confidence to diff/NLI |
 | E4 | mutation testing + branch coverage | TODO | | | | | not started in this session |
 | E5 | kind deploy/rolling/rollback | TODO | | | | | not started in this session |
 

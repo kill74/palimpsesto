@@ -70,6 +70,9 @@ async def search(
             page=r.page,
             text=r.text,
             score=r.score,
+            text_source=r.text_source,
+            ocr_confidence=r.ocr_confidence,
+            low_confidence=r.low_confidence,
             metadata=r.metadata,
         )
         for r in results

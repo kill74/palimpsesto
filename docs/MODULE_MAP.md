@@ -49,7 +49,7 @@
 | `src/palimpsesto/log_config.py` | Logging configuration (text or structured JSON). | 3 | 4/4 | — |
 | `src/palimpsesto/observability.py` | OpenTelemetry tracing (API-only instrumentation; SDK optional). | 4 | 7/8 | — |
 | `src/palimpsesto/retrieval/__init__.py` | Retrieval package. | 0 | 1/1 | — |
-| `src/palimpsesto/retrieval/temporal.py` | Temporal retrieval engine with hybrid search (BM25 + vectors). | 4 | 13/13 | — |
+| `src/palimpsesto/retrieval/temporal.py` | Temporal retrieval engine with hybrid search (BM25 + vectors). | 5 | 14/14 | — |
 | `src/palimpsesto/temporal/__init__.py` | Temporal package. | 0 | 1/1 | — |
 | `src/palimpsesto/temporal/align.py` | Section alignment between two document versions. | 10 | 18/18 | — |
 | `src/palimpsesto/temporal/analyzer.py` | Temporal operations including diff and supersedes detection. | 7 | 19/19 | — |
@@ -69,7 +69,7 @@
 | `tests/test_branch_edges.py` | Targeted branch tests to close partial-branch gaps. | 12 | 1/18 | — |
 | `tests/test_candidates.py` | Unit tests for candidate generation/scoring (no real DB). | 4 | 1/16 | — |
 | `tests/test_check_secrets.py` | Tests for the pattern-based secret scanner (synthetic fixtures). | 2 | 1/3 | — |
-| `tests/test_chunking.py` | Tests for text chunking. | 20 | 21/21 | — |
+| `tests/test_chunking.py` | Tests for text chunking. | 22 | 23/23 | — |
 | `tests/test_classify.py` | Fase 2 tests: change classification. | 26 | 3/28 | — |
 | `tests/test_cli.py` | Tests for CLI commands. | 18 | 20/23 | — |
 | `tests/test_cli_commands.py` | Tests for CLI command bodies and display paths (fake DB/endpoints). | 10 | 1/34 | — |
@@ -97,7 +97,7 @@
 | `tests/test_nli_ollama_unit.py` | Unit tests for the Ollama NLI backend and JSON parsing (no network). | 4 | 1/8 | — |
 | `tests/test_nli_transformers.py` | Tests for the transformers NLI backend without downloading models. | 4 | 5/23 | — |
 | `tests/test_observability.py` | Tests for tracing configuration and the observability assets. | 7 | 8/9 | — |
-| `tests/test_ocr.py` | OCR module tests with a fake engine (real OCR needs external binaries). | 7 | 2/14 | — |
+| `tests/test_ocr.py` | OCR module tests with a fake engine (real OCR needs external binaries). | 8 | 3/16 | — |
 | `tests/test_parsing.py` | Tests for document parsing. | 21 | 22/22 | — |
 | `tests/test_parsing_formats.py` | Coverage tests for PDF/DOCX parsing (real file formats, no network). | 6 | 4/8 | — |
 | `tests/test_phase3_contradictions.py` | Phase 3 contradiction tests (no real Ollama; synthetic pairs marked synthetic). | 32 | 3/36 | — |
@@ -106,7 +106,7 @@
 | `tests/test_rate_limit.py` | WP2.2 in-memory rate limiting: sliding window, 429 + Retry-After, two tiers. | 12 | 4/22 | — |
 | `tests/test_rbac.py` | WP1: RBAC registry coverage + endpoint role enforcement (fail-closed). | 20 | 7/27 | — |
 | `tests/test_readiness.py` | Tests for the readiness gate runner (package 7). | 5 | 2/7 | — |
-| `tests/test_retrieval.py` | Tests for retrieval engine. | 22 | 23/24 | — |
+| `tests/test_retrieval.py` | Tests for retrieval engine. | 23 | 24/25 | — |
 | `tests/test_rls.py` | Row-level security wiring — unit tests (no Postgres required). | 9 | 6/14 | — |
 | `tests/test_rls_integration.py` | Row-level security against real Postgres — tenant isolation layer 3 (fail-closed). | 11 | 14/16 | — |
 | `tests/test_routes_unit.py` | Unit tests for documents/diff/contradictions route branches (fake DB). | 18 | 1/41 | — |
@@ -129,6 +129,7 @@
 | `alembic/versions/006_known_time.py` | Bitemporal knowledge time: known_from/known_to + current-belief exclusion. | 2 | 3/3 | — |
 | `alembic/versions/007_audit_log.py` | Data-lifecycle audit log: append-only, RLS-scoped, no content/secrets. | 2 | 3/3 | — |
 | `alembic/versions/008_sharepoint_sync_state.py` | SharePoint sync state (delta token + idempotency keys), RLS-scoped. | 2 | 3/3 | — |
+| `alembic/versions/009_chunk_provenance.py` | Chunk text provenance (native vs OCR) + OCR confidence/engine. | 2 | 3/3 | — |
 | `scripts/__init__.py` | Repository scripts (fetchers, validators, generators). | 0 | 1/1 | — |
 | `scripts/bench.py` | Reproducible micro-benchmarks (median + IQR, fixed seed, real environment). | 3 | 5/6 | — |
 | `scripts/check_docs_only.py` | Verify a diff changes no executable code — documentation-only proof. | 1 | 8/14 | — |

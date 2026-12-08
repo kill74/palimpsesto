@@ -24,6 +24,9 @@ class Section:
     content: str
     page: int | None = None
     level: int = 1
+    text_source: str = "native"
+    ocr_confidence: float | None = None
+    ocr_engine: str | None = None
 
 
 class ParseError(Exception):

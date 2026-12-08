@@ -463,3 +463,24 @@ def test_retriever_honours_explicit_zero_knobs() -> None:
     assert r.hybrid_alpha == 0.0
     assert r.top_k == 1
     del date
+
+
+def test_search_result_low_confidence_flag() -> None:
+    """OCR confidence below the threshold marks the result for review."""
+    base = {
+        "chunk_id": 1,
+        "document_id": 1,
+        "document_title": "Doc",
+        "version_id": 1,
+        "version_no": 1,
+        "valid_from": date(2024, 9, 1),
+        "valid_to": None,
+        "section": None,
+        "position": 0,
+        "page": None,
+        "text": "x",
+        "score": 0.5,
+    }
+    assert SearchResult(**base).low_confidence is False
+    assert SearchResult(**base, ocr_confidence=0.9).low_confidence is False
+    assert SearchResult(**base, ocr_confidence=0.5).low_confidence is True

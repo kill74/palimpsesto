@@ -798,10 +798,26 @@
             "title": "Document Title",
             "type": "string"
           },
+          "low_confidence": {
+            "default": false,
+            "title": "Low Confidence",
+            "type": "boolean"
+          },
           "metadata": {
             "additionalProperties": true,
             "title": "Metadata",
             "type": "object"
+          },
+          "ocr_confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ocr Confidence"
           },
           "page": {
             "anyOf": [
@@ -835,6 +851,11 @@
           },
           "text": {
             "title": "Text",
+            "type": "string"
+          },
+          "text_source": {
+            "default": "native",
+            "title": "Text Source",
             "type": "string"
           },
           "valid_from": {

@@ -27,7 +27,9 @@ VECTOR_SQL = """
         c.position,
         c.page,
         c.text,
-        1 - (c.embedding <=> CAST(:query_embedding AS vector)) AS similarity
+        1 - (c.embedding <=> CAST(:query_embedding AS vector)) AS similarity,
+        c.text_source,
+        c.ocr_confidence
     FROM chunks c
     WHERE c.version_id = ANY(:version_ids)
       AND c.embedding IS NOT NULL
@@ -45,7 +47,9 @@ HYBRID_SQL = """
         c.page,
         c.text,
         (1 - (c.embedding <=> CAST(:query_embedding AS vector))) * :alpha +
-        ts_rank(c.tsv, to_tsquery('portuguese', :tsquery)) * (1 - :alpha) AS score
+        ts_rank(c.tsv, to_tsquery('portuguese', :tsquery)) * (1 - :alpha) AS score,
+        c.text_source,
+        c.ocr_confidence
     FROM chunks c
     WHERE c.version_id = ANY(:version_ids)
       AND (c.tsv @@ to_tsquery('portuguese', :tsquery) OR c.embedding IS NOT NULL)
@@ -73,7 +77,14 @@ class SearchResult:
     page: int | None
     text: str
     score: float
+    text_source: str = "native"
+    ocr_confidence: float | None = None
     metadata: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def low_confidence(self) -> bool:
+        """True when OCR confidence is below the review threshold."""
+        return self.ocr_confidence is not None and self.ocr_confidence < 0.6
 
 
 class RetrievalError(Exception):
@@ -236,7 +247,9 @@ class TemporalRetriever:
                 c.position,
                 c.page,
                 c.text,
-                ts_rank(c.tsv, to_tsquery('portuguese', :tsquery)) AS rank
+                ts_rank(c.tsv, to_tsquery('portuguese', :tsquery)) AS rank,
+                c.text_source,
+                c.ocr_confidence
             FROM chunks c
             WHERE c.version_id = ANY(:version_ids)
               AND c.tsv @@ to_tsquery('portuguese', :tsquery)
@@ -268,6 +281,8 @@ class TemporalRetriever:
                         "page": row[4],
                         "text": row[5],
                         "score": float(score),
+                        "text_source": row[7],
+                        "ocr_confidence": row[8],
                         "type": "bm25",
                     }
                 )
@@ -316,6 +331,8 @@ class TemporalRetriever:
                         "page": row[4],
                         "text": row[5],
                         "score": score,
+                        "text_source": row[7],
+                        "ocr_confidence": row[8],
                         "type": "vector",
                     }
                 )
@@ -374,6 +391,8 @@ class TemporalRetriever:
                         "page": row[4],
                         "text": row[5],
                         "score": score,
+                        "text_source": row[7],
+                        "ocr_confidence": row[8],
                         "type": "hybrid",
                     }
                 )
@@ -482,6 +501,8 @@ class TemporalRetriever:
                         page=result["page"],
                         text=result["text"],
                         score=result["score"],
+                        text_source=result.get("text_source", "native"),
+                        ocr_confidence=result.get("ocr_confidence"),
                         metadata={"search_type": result["type"]},
                     )
                 )

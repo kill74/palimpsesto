@@ -252,3 +252,28 @@ class TestChunkDataclass:
         assert chunk.section is None
         assert chunk.position == 0
         assert chunk.page is None
+
+
+def test_section_chunks_keep_text_provenance() -> None:
+    """OCR provenance from a Section reaches every derived chunk."""
+    section = Section(
+        title="T",
+        content="conteúdo " * 100,
+        page=1,
+        text_source="ocr",
+        ocr_confidence=0.42,
+        ocr_engine="tesseract",
+    )
+    chunks = chunk_by_section(ParsedDocument(text="", sections=[section]), chunk_size=120)
+    assert chunks
+    assert all(
+        c.text_source == "ocr" and c.ocr_confidence == 0.42 and c.ocr_engine == "tesseract"
+        for c in chunks
+    )
+
+
+def test_fixed_size_chunks_default_to_native() -> None:
+    """The fixed-size path has no OCR provenance and stays native."""
+    chunks = chunk_by_fixed_size(ParsedDocument(text="palavra " * 60), chunk_size=50)
+    assert chunks
+    assert all(c.text_source == "native" and c.ocr_confidence is None for c in chunks)

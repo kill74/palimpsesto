@@ -105,6 +105,9 @@ class SearchResultResponse(BaseModel):
     page: int | None
     text: str
     score: float
+    text_source: str = "native"
+    ocr_confidence: float | None = None
+    low_confidence: bool = False
     metadata: dict[str, Any]
 
 

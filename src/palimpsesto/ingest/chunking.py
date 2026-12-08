@@ -16,6 +16,9 @@ class Chunk:
     section: str | None = None
     position: int = 0
     page: int | None = None
+    text_source: str = "native"
+    ocr_confidence: float | None = None
+    ocr_engine: str | None = None
     metadata: dict[str, Any] | None = None
 
     def __post_init__(self) -> None:
@@ -95,6 +98,9 @@ def chunk_by_section(
                     section=section.title,
                     position=position,
                     page=section.page,
+                    text_source=section.text_source,
+                    ocr_confidence=section.ocr_confidence,
+                    ocr_engine=section.ocr_engine,
                 )
             )
             position += 1
@@ -108,6 +114,10 @@ def chunk_by_section(
                 page=section.page,
                 start_position=position,
             )
+            for sub_chunk in sub_chunks:
+                sub_chunk.text_source = section.text_source
+                sub_chunk.ocr_confidence = section.ocr_confidence
+                sub_chunk.ocr_engine = section.ocr_engine
             chunks.extend(sub_chunks)
             position += len(sub_chunks)
 
