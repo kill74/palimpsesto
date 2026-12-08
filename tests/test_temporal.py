@@ -427,6 +427,58 @@ class TestTemporalAnalyzer:
         assert result[1].version_no == 2
 
 
+class TestCompareSections:
+    """Tests for section-level comparison (added/removed/modified/reformulated)."""
+
+    def test_added_and_removed_sections(self) -> None:
+        analyzer = TemporalAnalyzer(session=AsyncMock())
+        changes = analyzer._compare_sections(
+            [Chunk(text="um dois", section="Metodo", position=0)],
+            [Chunk(text="tres quatro", section="Resultados", position=0)],
+        )
+        assert {c.change_type for c in changes} == {"added", "removed"}
+        added = next(c for c in changes if c.change_type == "added")
+        assert added.section_b == "Resultados"
+        assert added.text_b == "tres quatro"
+        removed = next(c for c in changes if c.change_type == "removed")
+        assert removed.section_a == "Metodo"
+        assert removed.text_a == "um dois"
+
+    def test_unsectioned_chunks_use_position_key(self) -> None:
+        analyzer = TemporalAnalyzer(session=AsyncMock())
+        changes = analyzer._compare_sections(
+            [Chunk(text="antigo", section=None, position=3)],
+            [Chunk(text="novo", section=None, position=3)],
+        )
+        assert [c.change_type for c in changes] == ["modified_meaning"]
+        assert changes[0].section_a == changes[0].section_b == "section_3"
+
+    def test_identical_section_yields_no_change(self) -> None:
+        analyzer = TemporalAnalyzer(session=AsyncMock())
+        chunks = [Chunk(text="igual", section="S")]
+        assert analyzer._compare_sections(chunks, chunks) == []
+
+    def test_reformulated_vs_modified_meaning(self) -> None:
+        analyzer = TemporalAnalyzer(session=AsyncMock())
+        # Same words, reordered -> high Jaccard -> reformulated.
+        reformulated = analyzer._compare_sections(
+            [Chunk(text="prazo de trinta dias", section="S")],
+            [Chunk(text="prazo trinta dias de", section="S")],
+        )
+        assert [c.change_type for c in reformulated] == ["reformulated"]
+        # Mostly new words -> low Jaccard -> meaning changed.
+        modified = analyzer._compare_sections(
+            [Chunk(text="prazo de trinta dias", section="S")],
+            [Chunk(text="multa pecuniaria elevada", section="S")],
+        )
+        assert [c.change_type for c in modified] == ["modified_meaning"]
+
+    def test_meaning_changed_empty_side(self) -> None:
+        analyzer = TemporalAnalyzer(session=AsyncMock())
+        assert analyzer._meaning_changed("", "texto") is True
+        assert analyzer._meaning_changed("texto", "") is True
+
+
 class TestChange:
     """Tests for Change dataclass."""
 

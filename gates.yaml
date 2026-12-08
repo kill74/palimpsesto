@@ -36,9 +36,9 @@ gates:
     description: "B8 gate must still refuse below 40 human_verified pairs"
   - id: restore_drill
     kind: automated_env
-    command: null
-    needed_input: "running Postgres + a seeded source DB; run `make restore-drill`"
-    description: "Local drill passed 2026-12-06 (migrations/rows/hash/RLS); re-run needs a DB"
+    command: make restore-drill
+    needed_input: "running Postgres + a seeded source DB"
+    description: "Local drill (migrations/rows/hash/RLS); not production RPO/RTO"
   - id: b8_annotations
     kind: human
     command: null

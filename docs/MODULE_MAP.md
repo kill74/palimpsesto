@@ -65,7 +65,7 @@
 | `tests/test_ask_route.py` | Unit tests for the /ask route with fake retriever/LLM/DB (no network). | 8 | 2/30 | — |
 | `tests/test_auth_oidc.py` | WP1: OIDC/JWT authentication + principal model unit tests. | 33 | 12/35 | — |
 | `tests/test_authz_matrix.py` | WP1-C6: auth matrix parametrized over the OpenAPI route list. | 16 | 5/20 | — |
-| `tests/test_backup_restore.py` | Unit tests for backup/restore helpers (no database). | 3 | 1/4 | — |
+| `tests/test_backup_restore.py` | Unit tests for backup/restore helpers (no database). | 4 | 1/5 | — |
 | `tests/test_branch_edges.py` | Targeted branch tests to close partial-branch gaps. | 12 | 1/18 | — |
 | `tests/test_candidates.py` | Unit tests for candidate generation/scoring (no real DB). | 4 | 1/16 | — |
 | `tests/test_check_secrets.py` | Tests for the pattern-based secret scanner (synthetic fixtures). | 2 | 1/3 | — |
@@ -98,7 +98,7 @@
 | `tests/test_nli_transformers.py` | Tests for the transformers NLI backend without downloading models. | 4 | 5/23 | — |
 | `tests/test_observability.py` | Tests for tracing configuration and the observability assets. | 7 | 8/9 | — |
 | `tests/test_ocr.py` | OCR module tests with a fake engine (real OCR needs external binaries). | 7 | 2/14 | — |
-| `tests/test_parsing.py` | Tests for document parsing. | 20 | 21/21 | — |
+| `tests/test_parsing.py` | Tests for document parsing. | 21 | 22/22 | — |
 | `tests/test_parsing_formats.py` | Coverage tests for PDF/DOCX parsing (real file formats, no network). | 6 | 4/8 | — |
 | `tests/test_phase3_contradictions.py` | Phase 3 contradiction tests (no real Ollama; synthetic pairs marked synthetic). | 32 | 3/36 | — |
 | `tests/test_pipeline.py` | Tests for ingestion pipeline. | 21 | 22/22 | — |
@@ -116,7 +116,7 @@
 | `tests/test_silver.py` | Tests for the LLM-silver annotation layer. No real LLM in default CI. | 26 | 4/29 | — |
 | `tests/test_snapshot.py` | Tests for snapshot management. | 14 | 15/15 | — |
 | `tests/test_summarize.py` | Fase 2 tests: semantic summary + grounding verification. | 15 | 1/17 | — |
-| `tests/test_temporal.py` | Tests for temporal analyzer. | 23 | 24/24 | — |
+| `tests/test_temporal.py` | Tests for temporal analyzer. | 29 | 25/30 | — |
 | `tests/test_tenant_scoping.py` | WP1: tenant scoping in the session layer (data layer, not routes). | 13 | 6/15 | — |
 | `tests/test_wikipedia_fetch.py` | Tests for the Wikipedia dump fetcher (DA1). Synthetic XML only; no network. | 6 | 7/9 | — |
 | `alembic/env.py` | Alembic environment configuration. | 3 | 4/4 | — |
@@ -166,7 +166,7 @@
 | `scripts/gen_openapi.py` | Generate `docs/openapi.json` from the app factory (production-safe config). | 1 | 2/2 | — |
 | `scripts/gen_readiness_matrix.py` | Generate READINESS_MATRIX.md from READINESS_MATRIX.yaml (single source). | 1 | 2/2 | — |
 | `scripts/ops/__init__.py` | Operational scripts (backup/restore drill, readiness). | 0 | 1/1 | — |
-| `scripts/ops/backup_restore.py` | Backup + automated local restore drill (package 2). | 5 | 6/11 | — |
+| `scripts/ops/backup_restore.py` | Backup + automated local restore drill (package 2). | 6 | 7/12 | — |
 | `scripts/readiness.py` | Gate-by-gate readiness runner (package 7). | 6 | 7/7 | — |
 | `benchmark/__init__.py` | Benchmark harnesses (evaluation + annotation drafting; no production code). | 0 | 1/1 | — |
 | `benchmark/eval_contradictions.py` | Contradiction evaluation + calibration (Phase 3, B8). | 9 | 11/14 | — |
