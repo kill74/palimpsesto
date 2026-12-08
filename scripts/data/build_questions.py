@@ -38,6 +38,9 @@ _NUM = re.compile(r"\b\d+(?:[.,]\d+)?%?\b")
 _ANSWER_MASK = "____"
 # Documented heuristic, not a linguistic authority: common BR-PT markers.
 _BR_MARKERS = ("você", "vocês", "a gente", "celular", "ônibus", "planejamento", "time ")
+# Wiki markup / URLs make a quoted span unnatural for a question.
+_MARKUP = re.compile(r"[{}\[\]<>|]|https?://|==")
+_MAX_SPAN = 240
 
 _TEMPLATES = {
     "value_at": (
@@ -195,7 +198,11 @@ def _value_candidates(
 ) -> list[tuple[str, str, str]]:
     """(masked sentence, unique number, original sentence) triples."""
     found: list[tuple[str, str, str]] = []
-    candidates = [s for s in sentences(version_text) if _NUM.search(s)]
+    candidates = [
+        s
+        for s in sentences(version_text)
+        if len(_NUM.findall(s)) == 1 and len(s) <= _MAX_SPAN and not _MARKUP.search(s)
+    ]
     rng.shuffle(candidates)
     for sentence in candidates:
         number = _NUM.findall(sentence)[0]
@@ -330,7 +337,13 @@ def build(root: Path, target: int = TARGET, seed: int = SEED) -> dict[str, objec
         # no_evidence: a fact from the last version absent at the first as_of.
         if last_text:
             absent = next(
-                (s for s in sentences(last_text) if count_occurrences(first_text, s) == 0),
+                (
+                    s
+                    for s in sentences(last_text)
+                    if len(s) <= _MAX_SPAN
+                    and not _MARKUP.search(s)
+                    and count_occurrences(first_text, s) == 0
+                ),
                 None,
             )
             if absent:
