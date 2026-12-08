@@ -4,6 +4,7 @@ from fastapi import APIRouter
 
 from palimpsesto.api.routes import (
     admin_data,
+    admin_sharepoint,
     ask,
     contradictions,
     diff,
@@ -23,5 +24,6 @@ api_router.include_router(diff.router)
 api_router.include_router(contradictions.router)
 api_router.include_router(supersedes.router)
 api_router.include_router(admin_data.router)
+api_router.include_router(admin_sharepoint.router)
 
 __all__ = ["api_router"]

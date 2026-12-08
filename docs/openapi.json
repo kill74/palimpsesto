@@ -902,6 +902,41 @@
         "title": "SearchResultResponse",
         "type": "object"
       },
+      "SharePointSyncRequest": {
+        "description": "One SharePoint drive to sync into a tenant.",
+        "properties": {
+          "drive_id": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Drive Id",
+            "type": "string"
+          },
+          "dry_run": {
+            "default": true,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "site_id": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Site Id",
+            "type": "string"
+          },
+          "tenant": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Tenant",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tenant",
+          "site_id",
+          "drive_id"
+        ],
+        "title": "SharePointSyncRequest",
+        "type": "object"
+      },
       "SourceResponse": {
         "description": "Schema for source in ask response.",
         "properties": {
@@ -1488,6 +1523,84 @@
         "summary": "Apply Retention Policy",
         "tags": [
           "admin-data"
+        ]
+      }
+    },
+    "/admin/sharepoint/sync": {
+      "post": {
+        "description": "Run one delta-sync page for a SharePoint drive and return real counts.\n\nIdempotent: the sync state and per-item keys make repeated calls safe.\nWithout Graph credentials nothing runs, an audit entry is written and the\nresponse is 503 (never a fake success).",
+        "operationId": "trigger_sync_admin_sharepoint_sync_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SharePointSyncRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Trigger Sync Admin Sharepoint Sync Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Trigger Sync",
+        "tags": [
+          "admin-sharepoint"
         ]
       }
     },

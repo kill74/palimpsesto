@@ -13,6 +13,7 @@
 | `src/palimpsesto/api/rbac.py` | RBAC: central endpoint -> minimum role registry + enforcement (WP1 authZ). | 2 | 3/3 | — |
 | `src/palimpsesto/api/routes/__init__.py` | API routes. | 0 | 1/1 | — |
 | `src/palimpsesto/api/routes/admin_data.py` | Admin-only data-lifecycle routes (export/erase/retention), audited. | 6 | 8/8 | — |
+| `src/palimpsesto/api/routes/admin_sharepoint.py` | Admin-only SharePoint/Graph sync trigger (idempotent, audited). | 2 | 4/4 | — |
 | `src/palimpsesto/api/routes/ask.py` | Ask routes - question answering with sources. | 1 | 3/3 | — |
 | `src/palimpsesto/api/routes/contradictions.py` | Contradiction routes. | 4 | 5/5 | — |
 | `src/palimpsesto/api/routes/diff.py` | Diff routes. | 2 | 3/3 | — |
@@ -59,6 +60,7 @@
 | `tests/__init__.py` | Tests package. | 0 | 1/1 | — |
 | `tests/conftest.py` | Test configuration and fixtures. | 7 | 9/9 | — |
 | `tests/test_admin_data.py` | Admin data-lifecycle API routes and CLI (lifecycle logic is integration-tested). | 7 | 1/19 | — |
+| `tests/test_admin_sharepoint.py` | Admin SharePoint sync route (thin wrapper; sync logic tested separately). | 2 | 5/7 | — |
 | `tests/test_adversarial_phase2x.py` | Fase 2.x adversarial cases (no Ollama; deterministic + conservative). | 6 | 7/9 | — |
 | `tests/test_align.py` | Fase 2 tests: section alignment. | 33 | 2/41 | — |
 | `tests/test_annotate.py` | Tests for the human annotation CLI (DA5). State machine only; no human data. | 9 | 10/10 | — |
