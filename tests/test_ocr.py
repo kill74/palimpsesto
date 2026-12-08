@@ -145,3 +145,59 @@ def test_tesseract_accuracy_on_synthetic_renders() -> None:
     )
     # Honest floor on clean rendered text (not a real-world accuracy claim).
     assert mean_similarity >= 0.8
+
+
+class _ProvenanceImage:
+    def save(self, buffer: object, format: str = "PNG") -> None:  # noqa: A002 - mirrors PIL save()
+        del format
+        buffer.write(b"\x89PNG fake")  # type: ignore[attr-defined]
+
+
+class _ProvenancePage:
+    def __init__(self, text: str, images: list[int]) -> None:
+        self._text = text
+        self.images = images
+
+    def extract_text(self) -> str:
+        return self._text
+
+    def to_image(self, resolution: int = 300) -> object:
+        del resolution
+        return type("Rendered", (), {"original": _ProvenanceImage()})
+
+
+class _ProvenanceEngine:
+    name = "fake-ocr"
+    version = "0"
+
+    def image_to_text(self, image: bytes) -> tuple[str, float]:
+        assert image.startswith(b"\x89PNG")
+        return "texto reconhecido", 0.42
+
+
+def test_page_text_native_when_text_exists(monkeypatch: pytest.MonkeyPatch) -> None:
+    from palimpsesto.config import settings
+    from palimpsesto.ingest.parsing import page_text_with_provenance
+
+    monkeypatch.setattr(settings, "ocr_enabled", True)
+    page = _ProvenancePage("texto nativo", images=[1])
+    assert page_text_with_provenance(page, _ProvenanceEngine()) == ("texto nativo", "native", None, None)
+
+
+def test_page_text_ocr_disabled_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    from palimpsesto.config import settings
+    from palimpsesto.ingest.parsing import page_text_with_provenance
+
+    monkeypatch.setattr(settings, "ocr_enabled", False)
+    page = _ProvenancePage("", images=[1])
+    assert page_text_with_provenance(page, _ProvenanceEngine())[1] == "native"
+
+
+def test_page_text_ocr_provenance(monkeypatch: pytest.MonkeyPatch) -> None:
+    from palimpsesto.config import settings
+    from palimpsesto.ingest.parsing import page_text_with_provenance
+
+    monkeypatch.setattr(settings, "ocr_enabled", True)
+    page = _ProvenancePage("", images=[1])
+    text, source, confidence, engine = page_text_with_provenance(page, _ProvenanceEngine())
+    assert (text, source, confidence, engine) == ("texto reconhecido", "ocr", 0.42, "fake-ocr")

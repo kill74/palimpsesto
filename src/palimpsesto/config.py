@@ -83,6 +83,11 @@ class Settings(BaseSettings):
     )
 
     # Embedding dimensions
+    ocr_enabled: bool = Field(default=False, description="Opt-in OCR for scanned PDF pages")
+    ocr_lang: str = Field(default="por", description="Tesseract language(s) for OCR")
+    ocr_low_confidence: float = Field(
+        default=0.6, ge=0, le=1, description="OCR confidence below this is flagged low_confidence"
+    )
     embedding_dim: int = Field(
         default=1024,
         description="Embedding vector dimension (bge-m3: 1024)",

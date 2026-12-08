@@ -27,6 +27,9 @@
 | `PALIMPSESTO_METRICS_ENABLED` | `bool` | `False` | Expose Prometheus /metrics (internal network only; default off) |
 | `PALIMPSESTO_NLI_BACKEND` | `str` | `'transformers'` | NLI backend: transformers \| ollama \| fake |
 | `PALIMPSESTO_NLI_MODEL` | `str` | `'MoritzLaurer/mDeBERTa-v3-base-mnli-xnli'` | NLI model name for contradiction detection |
+| `PALIMPSESTO_OCR_ENABLED` | `bool` | `False` | Opt-in OCR for scanned PDF pages |
+| `PALIMPSESTO_OCR_LANG` | `str` | `'por'` | Tesseract language(s) for OCR |
+| `PALIMPSESTO_OCR_LOW_CONFIDENCE` | `float` | `0.6` | OCR confidence below this is flagged low_confidence |
 | `PALIMPSESTO_OIDC_ALGORITHMS` | `list` | (fábrica) | JWT algorithm allow-list; `none` is never accepted |
 | `PALIMPSESTO_OIDC_AUDIENCE` | `str | None` | `None` | OIDC expected `aud` claim |
 | `PALIMPSESTO_OIDC_ISSUER` | `str | None` | `None` | OIDC expected `iss` claim |

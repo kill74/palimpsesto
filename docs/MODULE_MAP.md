@@ -39,7 +39,7 @@
 | `src/palimpsesto/ingest/chunking.py` | Text chunking strategies for document indexing. | 5 | 8/8 | — |
 | `src/palimpsesto/ingest/hash.py` | Content hashing for document versioning. | 3 | 4/4 | — |
 | `src/palimpsesto/ingest/ocr.py` | Opt-in OCR for scanned pages (requires the `[ocr]` extra). | 9 | 11/11 | — |
-| `src/palimpsesto/ingest/parsing.py` | Document parsing for supported formats (PDF, DOCX, Markdown, TXT). | 8 | 10/10 | — |
+| `src/palimpsesto/ingest/parsing.py` | Document parsing for supported formats (PDF, DOCX, Markdown, TXT). | 9 | 11/11 | — |
 | `src/palimpsesto/ingest/pipeline.py` | Main ingestion pipeline for document versioning. | 5 | 13/13 | — |
 | `src/palimpsesto/ingest/snapshot.py` | File snapshot management for document versioning. | 6 | 8/8 | — |
 | `src/palimpsesto/llm/__init__.py` | LLM package. | 0 | 1/1 | — |
@@ -98,7 +98,7 @@
 | `tests/test_nli_ollama_unit.py` | Unit tests for the Ollama NLI backend and JSON parsing (no network). | 4 | 1/8 | — |
 | `tests/test_nli_transformers.py` | Tests for the transformers NLI backend without downloading models. | 4 | 5/23 | — |
 | `tests/test_observability.py` | Tests for tracing configuration and the observability assets. | 7 | 8/9 | — |
-| `tests/test_ocr.py` | OCR module tests with a fake engine (real OCR needs external binaries). | 8 | 3/16 | — |
+| `tests/test_ocr.py` | OCR module tests with a fake engine (real OCR needs external binaries). | 11 | 3/27 | — |
 | `tests/test_parsing.py` | Tests for document parsing. | 21 | 22/22 | — |
 | `tests/test_parsing_formats.py` | Coverage tests for PDF/DOCX parsing (real file formats, no network). | 6 | 4/8 | — |
 | `tests/test_phase3_contradictions.py` | Phase 3 contradiction tests (no real Ollama; synthetic pairs marked synthetic). | 32 | 3/36 | — |
