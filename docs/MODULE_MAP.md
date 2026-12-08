@@ -70,7 +70,7 @@
 | `tests/test_candidates.py` | Unit tests for candidate generation/scoring (no real DB). | 4 | 1/16 | — |
 | `tests/test_check_secrets.py` | Tests for the pattern-based secret scanner (synthetic fixtures). | 2 | 1/3 | — |
 | `tests/test_chunking.py` | Tests for text chunking. | 22 | 23/23 | — |
-| `tests/test_classify.py` | Fase 2 tests: change classification. | 26 | 3/28 | — |
+| `tests/test_classify.py` | Fase 2 tests: change classification. | 42 | 4/44 | — |
 | `tests/test_cli.py` | Tests for CLI commands. | 18 | 20/23 | — |
 | `tests/test_cli_commands.py` | Tests for CLI command bodies and display paths (fake DB/endpoints). | 10 | 1/34 | — |
 | `tests/test_concurrency.py` | Concurrency regression: parallel ingests of one document stay consistent. | 2 | 2/5 | — |
@@ -93,6 +93,7 @@
 | `tests/test_metrics.py` | Tests for the minimal Prometheus-text metrics registry. | 5 | 2/8 | — |
 | `tests/test_miner.py` | Tests for the independent change miner (DA2). Synthetic fixtures only. | 6 | 7/8 | — |
 | `tests/test_models.py` | Tests for database models. | 23 | 24/24 | — |
+| `tests/test_mutation_score.py` | Tests for the mutation-score ratchet (real counts, never estimated). | 2 | 1/4 | — |
 | `tests/test_nli.py` | Fase 2 tests: NLI classifier (no Ollama needed). | 23 | 1/24 | — |
 | `tests/test_nli_ollama_unit.py` | Unit tests for the Ollama NLI backend and JSON parsing (no network). | 4 | 1/8 | — |
 | `tests/test_nli_transformers.py` | Tests for the transformers NLI backend without downloading models. | 4 | 5/23 | — |
@@ -168,6 +169,7 @@
 | `scripts/gen_module_map.py` | Generate `docs/MODULE_MAP.md`: inventory of every module + docstring coverage. | 1 | 5/6 | — |
 | `scripts/gen_openapi.py` | Generate `docs/openapi.json` from the app factory (production-safe config). | 1 | 2/2 | — |
 | `scripts/gen_readiness_matrix.py` | Generate READINESS_MATRIX.md from READINESS_MATRIX.yaml (single source). | 1 | 2/2 | — |
+| `scripts/mutation_score.py` | Mutation-score ratchet for a cosmic-ray session. | 2 | 3/3 | — |
 | `scripts/ops/__init__.py` | Operational scripts (backup/restore drill, readiness). | 0 | 1/1 | — |
 | `scripts/ops/backup_restore.py` | Backup + automated local restore drill (package 2). | 6 | 7/12 | — |
 | `scripts/readiness.py` | Gate-by-gate readiness runner (package 7). | 14 | 16/17 | — |

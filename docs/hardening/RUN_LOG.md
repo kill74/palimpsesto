@@ -37,7 +37,7 @@
 | E1 | constructed-question generator fixes | DONE | run/08-readiness-verifiers | (see git) | #44 | 60 clean items; 0 deterministic flags; LLM 60/60 saturated | human spot-check |
 | E2 | SharePoint wired into ingest | TODO | | | | | not started in this session |
 | E3 | OCR persistence + real accuracy | PARTIAL | run/08-readiness-verifiers | (see git) | #44 | migration 009 up/down/up; SYNTHETIC n=5 exact 5/5; OCR not yet invoked by ingestion | wire OCR + low_confidence to diff/NLI |
-| E4 | mutation testing + branch coverage | PARKED (mutation) | (no branch) | | | mutmut 3.10 + pytest 9: stats run exits 4; exact repro in DECISIONS. Coverage stays 86% | needs a different mutation runner/venv |
+| E4 | mutation testing + branch coverage | PARTIAL | run/08-readiness-verifiers | (see git) | #44 | cosmic-ray on classify.py: 65.68% killed (271 mutants; baseline 57.56%); ratchet floor 65; branch coverage not raised (86%) | raise to 80% / 90% |
 | E5 | kind deploy/rolling/rollback | DONE | run/08-readiness-verifiers | (see git) | #44 | kind drill: migration 001->009, rolling update + rollback, non-root/read-only, PDB, NetworkPolicy | none |
 
 > **Honest state:** E0, §5, E1, E3 (partial), E5 are done/recorded; E2 remains and E3 is partial; mutation (E4) is parked. §8 is NOT satisfied,

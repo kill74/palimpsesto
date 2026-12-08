@@ -7,6 +7,7 @@ import pytest
 from palimpsesto.llm.nli import FakeNLI, NLIResult
 from palimpsesto.temporal.classify import (
     ChangeType,
+    _entity_tokens,
     classify_change,
     extract_negations,
     extract_numbers_and_dates,
@@ -188,3 +189,68 @@ class TestChangeKind:
 
         assert change_kind(None, "novo") == "added"
         assert change_kind("antigo", None) == "removed"
+
+
+class TestClassifyBoundaries:
+    """Boundary cases for the NLI branch (mutation-hardening)."""
+
+    async def test_both_none_is_inalterada(self) -> None:
+        result = await classify_change(None, None, FakeNLI())
+        assert result.change_type is ChangeType.INALTERADA
+
+    async def test_one_direction_not_entailment_is_alterada(self) -> None:
+        old, new = "O prazo é longo.", "O prazo é extenso."
+        nli = FakeNLI(
+            results={
+                (old, new): NLIResult(label="entailment", score=0.9),
+                (new, old): NLIResult(label="neutral", score=0.4),
+            }
+        )
+        result = await classify_change(old, new, nli)
+        assert result.change_type is ChangeType.ALTERADA_NO_SIGNIFICADO
+
+    async def test_unavailable_nli_is_explicit(self) -> None:
+        old, new = "O prazo é longo.", "O prazo é extenso."
+        nli = FakeNLI(
+            results={
+                (old, new): NLIResult(label="neutral", score=0.0, nli_status="unavailable"),
+                (new, old): NLIResult(label="entailment", score=0.9),
+            }
+        )
+        result = await classify_change(old, new, nli)
+        assert result.nli_available is False
+        assert result.nli_status == "unavailable"
+        assert result.nli_ab is None and result.nli_ba is None
+
+
+class TestSignatureBoundaries:
+    def test_negation_count_difference(self) -> None:
+        assert signatures_differ("não pode faltar", "pode faltar") is True
+
+    def test_same_count_different_negation(self) -> None:
+        assert signatures_differ("nunca pode faltar", "jamais pode faltar") is True
+
+    def test_distinguishing_pair_uteis_corridos(self) -> None:
+        assert signatures_differ("30 dias úteis", "30 dias corridos") is True
+
+    def test_same_signature_is_false(self) -> None:
+        assert signatures_differ("30 dias úteis", "30 dias úteis") is False
+
+
+class TestEntityTokenBoundaries:
+    def test_sentence_initial_capital_is_skipped(self) -> None:
+        assert _entity_tokens("Conselho decide.") == set()
+
+    def test_stopword_dropped_mid_sentence_entity_kept(self) -> None:
+        assert _entity_tokens("O Conselho decide") == {"Conselho"}
+
+    def test_empty_text(self) -> None:
+        assert _entity_tokens("") == set()
+
+
+class TestNumberExtractionBoundaries:
+    def test_empty_text(self) -> None:
+        assert extract_numbers_and_dates("") == []
+
+    def test_duplicates_removed(self) -> None:
+        assert extract_numbers_and_dates("22 dias e 22 dias") == ["22"]

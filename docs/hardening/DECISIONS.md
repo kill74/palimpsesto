@@ -39,3 +39,9 @@ _(first entry added with P1)_
 - **Context:** `mutmut` 3.10 is installed (Python 3.15.2, pytest 9.2.0). A scoped config (`source_paths=["src/palimpsesto/temporal/classify.py"]`, `pytest_add_cli_args_test_selection=["tests/test_classify.py"]`, `max_children=4`) generated mutants, but stats collection aborts with `BadTestExecutionCommandsException` (pytest exit 4) although the exact pytest command passes when run by hand in `mutants/`; mutmut runs pytest in-process twice, which pytest 9 does not tolerate.
 - **Options:** pin an older pytest in a separate venv for mutmut; try cosmic-ray; park.
 - **Choice:** park with the exact repro; no mutation score is claimed. **Reverse:** install mutmut + pytest<9 in a dedicated venv and rerun.
+
+## Mutation testing unparked with cosmic-ray (2026-12-08, E4)
+- **Context:** mutmut 3.10 aborts its stats run (pytest exit 4) with pytest 9 and also with pytest 8.4.2 in a dedicated venv; the exact pytest command passes by hand. The brief's fallback is cosmic-ray.
+- **Choice:** cosmic-ray 8.9, scoped to `temporal/classify.py` with `tests/test_classify.py` (`mutation.toml`). Real baseline: 271 mutants, 156 killed = **57.56%**. After 12 targeted boundary tests: 178 killed = **65.68%**. `make mutation` runs it and enforces a floor of 65 (`scripts/mutation_score.py`).
+- **Why:** a measured score with a ratchet, not an estimate. **Not** 80% yet: ~44 survivors are equivalent mutants (`|` in postponed annotations), the rest need more tests.
+- **Reverse:** delete `mutation.toml`, `scripts/mutation_score.py`, the Make target and the extra tests.
