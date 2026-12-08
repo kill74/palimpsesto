@@ -87,20 +87,20 @@ Docker + compose + `Dockerfile` + `.dockerignore`. **`docs` off prod.** local-fi
 
 > Gerado por `scripts/readiness.py --write`. Não editar à mão.
 
-Contagens: PASS 9 · FAIL 0 · NOT_VERIFIED 11.
+Contagens: PASS 10 · FAIL 0 · NOT_VERIFIED 10.
 
 | gate | status | kind | detail |
 |---|---|---|---|
 | lint | **PASS** | automated | All checks passed! |
 | typecheck | **PASS** | automated | Success: no issues found in 51 source files |
-| unit_tests | **PASS** | automated | ================ 724 passed, 27 deselected, 4 warnings in 5.11s ================ |
-| integration_tests | **PASS** | automated_env | ================ 25 passed, 2 skipped, 724 deselected in 2.95s ================= |
+| unit_tests | **PASS** | automated | ================ 748 passed, 27 deselected, 4 warnings in 4.57s ================ |
+| integration_tests | **PASS** | automated_env | ================ 25 passed, 2 skipped, 748 deselected in 2.76s ================= |
 | bandit | **PASS** | automated |  |
 | pip_audit | **PASS** | automated | palimpsesto distribution marked as editable |
 | secret_scan | **PASS** | automated | secret scan: clean |
-| docs | **PASS** | automated | wrote /home/guilhermesales/Projects/palimpsesto/docs/MODULE_MAP.md (170 python modules) |
+| docs | **PASS** | automated | wrote /home/guilhermesales/Projects/palimpsesto/docs/MODULE_MAP.md (171 python modules) |
 | b8_refusal | **PASS** | automated | } |
-| restore_drill | **NOT_VERIFIED** | automated_env | running Postgres + a seeded source DB; run `make restore-drill` |
+| restore_drill | **PASS** | automated_env | } |
 | b8_annotations | **NOT_VERIFIED** | human | 40 human annotations: make annotate-sample && make annotate-contradictions ANNOTATOR=<id> |
 | second_reviewer | **NOT_VERIFIED** | human | a second human reviewer (PROFILE=reviewer2) for kappa |
 | question_review | **NOT_VERIFIED** | human | rewrite/verify the 150 constructed questions (149 LLM-flagged) |
