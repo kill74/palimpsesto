@@ -75,6 +75,17 @@ nav:
       - Deployment: ops/deployment.md
       - Hardening de segurança: ops/security-hardening.md
       - Runbooks: ops/runbook-pointers.md
+      - OIDC: ops/oidc.md
+      - Roles de BD: ops/db-roles.md
+      - TLS: ops/tls.md
+      - Restauro: ops/restore-drill.md
+      - RPO/RTO: ops/rpo-rto.md
+      - SharePoint/Graph: ops/sharepoint-graph.md
+  - Humano/externo:
+      - O que falta: HUMAN_TODO.md
+      - Prontidão: PRODUCTION_READINESS.md
+      - Revisão de perguntas: eval/QUESTIONS_REVIEW.md
+      - GDPR/DPIA: legal/GDPR.md
   - ADRs: adr/index.md
   - Glossário: GLOSSARY.md
   - Mapa de módulos: MODULE_MAP.md
