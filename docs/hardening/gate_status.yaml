@@ -1,6 +1,6 @@
 version: 1
-tree_hash: c931b1cd6303c3482225d5e76b0210c75ace46eb
-generated_at: '2026-12-08T20:14:21+00:00'
+tree_hash: 9f4cce17aeaab8eadf2b9ab73ee365a2eafa2f7b
+generated_at: '2026-12-09T19:05:40+00:00'
 counts:
   PASS: 10
   FAIL: 0
@@ -13,15 +13,15 @@ gates:
 - id: typecheck
   status: PASS
   owner: agent
-  detail: 'Success: no issues found in 51 source files'
+  detail: 'Success: no issues found in 53 source files'
 - id: unit_tests
   status: PASS
   owner: agent
-  detail: ========== 774 passed, 1 skipped, 27 deselected, 4 warnings in 5.85s ===========
+  detail: ========== 921 passed, 4 skipped, 27 deselected, 5 warnings in 5.40s ===========
 - id: integration_tests
   status: PASS
   owner: agent
-  detail: ================ 25 passed, 2 skipped, 775 deselected in 5.91s =================
+  detail: =========== 25 passed, 2 skipped, 925 deselected, 1 warning in 3.08s ===========
 - id: bandit
   status: PASS
   owner: agent
@@ -37,7 +37,7 @@ gates:
 - id: docs
   status: PASS
   owner: agent
-  detail: wrote /home/guilhermesales/Projects/palimpsesto/docs/HUMAN_TODO.md not_verified=10
+  detail: 'make[1]: Leaving directory ''/home/guilhermesales/Projects/palimpsesto'''
 - id: b8_refusal
   status: PASS
   owner: agent

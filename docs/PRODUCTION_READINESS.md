@@ -11,13 +11,13 @@ Contagens: PASS 10 · FAIL 0 · NOT_VERIFIED 10.
 | gate | status | owner | needed input / detail |
 |---|---|---|---|
 | lint | **PASS** | agent | All checks passed! |
-| typecheck | **PASS** | agent | Success: no issues found in 51 source files |
-| unit_tests | **PASS** | agent | ========== 774 passed, 1 skipped, 27 deselected, 4 warnings in 5.85s =========== |
-| integration_tests | **PASS** | agent | ================ 25 passed, 2 skipped, 775 deselected in 5.91s ================= |
+| typecheck | **PASS** | agent | Success: no issues found in 53 source files |
+| unit_tests | **PASS** | agent | ========== 921 passed, 4 skipped, 27 deselected, 5 warnings in 5.40s =========== |
+| integration_tests | **PASS** | agent | =========== 25 passed, 2 skipped, 925 deselected, 1 warning in 3.08s =========== |
 | bandit | **PASS** | agent |  |
 | pip_audit | **PASS** | agent | palimpsesto distribution marked as editable |
 | secret_scan | **PASS** | agent | secret scan: clean |
-| docs | **PASS** | agent | wrote /home/guilhermesales/Projects/palimpsesto/docs/HUMAN_TODO.md not_verified=10 |
+| docs | **PASS** | agent | make[1]: Leaving directory '/home/guilhermesales/Projects/palimpsesto' |
 | b8_refusal | **PASS** | agent | } |
 | restore_drill | **PASS** | agent | running Postgres + a seeded source DB |
 | b8_annotations | **NOT_VERIFIED** | human | 40 human annotations: make annotate-sample && make annotate-contradictions ANNOTATOR=<id> |
