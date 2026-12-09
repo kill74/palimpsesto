@@ -1,7 +1,7 @@
 site_name: Palimpsesto
 site_description: Base de conhecimento com memória temporal para documentos versionados
-site_url: https://example.org/palimpsesto
-repo_url: https://example.org/palimpsesto
+site_url: https://kill74.github.io/palimpsesto/
+repo_url: https://github.com/kill74/palimpsesto
 docs_dir: docs
 site_dir: site
 strict: true
