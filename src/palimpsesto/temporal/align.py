@@ -71,6 +71,8 @@ class Section:
     page: int | None = None
     is_metadata: bool = False
     section_id: str = ""
+    text_source: str = "native"
+    ocr_confidence: float | None = None
 
     @property
     def key(self) -> str:
@@ -130,6 +132,11 @@ def extract_sections(
         is_metadata = treat_title_version_as_metadata and _is_metadata_section(
             title, text, metadata_patterns
         )
+        confidences = [
+            float(value)
+            for value in (getattr(c, "ocr_confidence", None) for c in group)
+            if value is not None
+        ]
         sections.append(
             Section(
                 title=title,
@@ -140,6 +147,12 @@ def extract_sections(
                 page=page,
                 is_metadata=is_metadata,
                 section_id=key,
+                text_source=(
+                    "ocr"
+                    if any(getattr(c, "text_source", "native") == "ocr" for c in group)
+                    else "native"
+                ),
+                ocr_confidence=min(confidences) if confidences else None,
             )
         )
     return sections

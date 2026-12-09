@@ -74,11 +74,59 @@ audit: ## pip-audit --skip-editable
 bench: ## Reproducible micro-benchmarks -> docs/perf/bench.md
 	python scripts/bench.py
 
+mutation: ## Mutation testing on critical modules (needs `pip install cosmic-ray`; floor FLOOR=77)
+	@command -v cosmic-ray >/dev/null || (echo "cosmic-ray not installed: pip install cosmic-ray" >&2; exit 1)
+	rm -f .mutation.sqlite
+	cosmic-ray init mutation.toml .mutation.sqlite
+	cosmic-ray exec mutation.toml .mutation.sqlite
+	python scripts/mutation_score.py .mutation.sqlite --floor $(or $(FLOOR),77)
+
 restore-drill: ## Local backup+restore drill (needs Postgres; local timings, NOT prod RPO/RTO)
 	python -m scripts.ops.backup_restore --source-url $(or $(SOURCE_URL),postgresql://palimpsesto:palimpsesto_dev@localhost:5432/palimpsesto) --admin-url $(or $(ADMIN_URL),postgresql://palimpsesto:palimpsesto_dev@localhost:5432/postgres) --tenant $(or $(TENANT),benchmark)
 
 secrets-check: ## Scan tracked files for common secret shapes
 	python scripts/check_secrets.py
+
+# ---------------------------------------------------------------------------
+# Readiness + human gates (gates.yaml is the single source of truth)
+# ---------------------------------------------------------------------------
+readiness: ## Run all gates, record status, regenerate readiness pages
+	python scripts/readiness.py --record --write
+	python scripts/gen_readiness_matrix.py
+	python scripts/gen_human_todo.py
+
+human-todo: ## Regenerate docs/HUMAN_TODO.md from the last recorded gate status
+	python scripts/gen_human_todo.py
+
+human-progress: ## H1: how many human-verified contradiction pairs (n/40)
+	python scripts/verify_gate.py b8_annotations
+
+kappa: ## H2: Cohen's kappa from two human annotators (refuses LLM ids)
+	python scripts/verify_gate.py second_reviewer
+
+build-questions-yaml: ## H3: build questions.yaml only from human-reviewed items
+	python scripts/verify_gate.py question_review
+
+licence-check: ## H4: enforce documented licence decisions per source
+	python scripts/verify_gate.py licences
+
+verify-oidc: ## H5: verify a real OIDC IdP (discovery, JWKS, token claims)
+	python scripts/verify_gate.py oidc_idp
+
+verify-db-role: ## H6: verify the production DB role + RLS are effective
+	python scripts/verify_gate.py prod_db_role
+
+verify-tls: ## H7: verify TLS chain, expiry, redirect and headers (HOST=...)
+	python scripts/verify_gate.py tls_domain --host $(HOST)
+
+restore-drill-remote: ## H8: restore drill against a remote/staging database
+	python scripts/verify_gate.py prod_restore
+
+verify-graph: ## H9: live SharePoint/Graph contract test (needs credentials)
+	python scripts/verify_gate.py sharepoint
+
+gdpr-inventory: ## H10: generate the GDPR data inventory from the schema
+	python scripts/verify_gate.py gdpr
 
 lint: ## Run linters
 	@echo "$(YELLOW)Running linters...$(NC)"
@@ -248,4 +296,7 @@ docs-check: ## all documentation gates
 	python scripts/gen_config_docs.py && git diff --exit-code docs/reference/configuration.md
 	python scripts/gen_openapi.py && git diff --exit-code docs/openapi.json
 	python scripts/gen_module_map.py && git diff --exit-code docs/MODULE_MAP.md
+	python scripts/gen_readiness_matrix.py && git diff --exit-code docs/hardening/READINESS_MATRIX.md
+	python scripts/readiness.py --write && git diff --exit-code PRODUCTION_READINESS.md docs/PRODUCTION_READINESS.md
+	python scripts/gen_human_todo.py && git diff --exit-code docs/HUMAN_TODO.md
 

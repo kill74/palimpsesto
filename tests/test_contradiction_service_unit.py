@@ -111,3 +111,49 @@ async def test_no_candidates_returns_early(monkeypatch: pytest.MonkeyPatch) -> N
     svc = ContradictionService(session=object(), nli=None)  # type: ignore[arg-type]
     result = await svc.scan(as_of=date(2025, 1, 1), persist=False)
     assert result.results == [] and result.n_contradictions == 0
+
+
+class _PersistSession:
+    """Minimal session: records added rows and assigns ids."""
+
+    def __init__(self, *, fails: bool = False) -> None:
+        self.added: list[object] = []
+        self.fails = fails
+
+    def add(self, obj: object) -> None:
+        self.added.append(obj)
+
+    async def flush(self) -> None:
+        if self.fails:
+            raise RuntimeError("flush failed")
+        for obj in self.added:
+            if getattr(obj, "id", None) is None:
+                obj.id = 11
+
+
+@pytest.mark.asyncio
+async def test_persist_records_ids(monkeypatch: pytest.MonkeyPatch) -> None:
+    _patch_candidates(monkeypatch, [_pair("O prazo é 30 dias.", "O prazo é 60 dias.")])
+    session = _PersistSession()
+    svc = ContradictionService(session=session, nli=None)  # type: ignore[arg-type]
+    result = await svc.scan(as_of=date(2025, 1, 1), mode="rules_only", persist=True)
+    assert result.persisted_ids == [11]
+    assert len(session.added) == 1
+
+
+@pytest.mark.asyncio
+async def test_persist_failure_is_not_fatal(monkeypatch: pytest.MonkeyPatch) -> None:
+    _patch_candidates(monkeypatch, [_pair("O prazo é 30 dias.", "O prazo é 60 dias.")])
+    svc = ContradictionService(session=_PersistSession(fails=True), nli=None)  # type: ignore[arg-type]
+    result = await svc.scan(as_of=date(2025, 1, 1), mode="rules_only", persist=True)
+    assert result.persisted_ids == [] and result.n_contradictions == 1
+
+
+@pytest.mark.asyncio
+async def test_cache_evicts_oldest_entry(monkeypatch: pytest.MonkeyPatch) -> None:
+    _patch_candidates(monkeypatch, [_pair("O gato dorme.", "O cão corre."), _pair("A casa cai.", "O muro sobe.")])
+    nli = _FakeNLI([NLIResult(label="neutral", score=0.1)])
+    svc = ContradictionService(session=object(), nli=nli)  # type: ignore[arg-type]
+    svc._cache_maxsize = 1
+    await svc.scan(as_of=date(2025, 1, 1), mode="nli_only", persist=False)
+    assert len(svc._nli_cache) == 1

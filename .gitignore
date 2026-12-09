@@ -65,3 +65,9 @@ Thumbs.db
 .env.local
 .env.*.local
 site/
+
+# mutmut scratch copy (contains a full project copy)
+mutants/
+
+# cosmic-ray mutation session
+.mutation.sqlite

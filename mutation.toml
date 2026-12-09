@@ -1,0 +1,11 @@
+# Mutation testing on a critical pure module (cosmic-ray).
+# Run: make mutation  (needs `pip install cosmic-ray`)
+# The score is real: it comes from the executed session, never estimated.
+[cosmic-ray]
+module-path = "src/palimpsesto/temporal/classify.py"
+timeout = 20.0
+excluded-modules = []
+test-command = "python -m pytest -q -x tests/test_classify.py"
+
+[cosmic-ray.distributor]
+name = "local"

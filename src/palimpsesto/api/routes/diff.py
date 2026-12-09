@@ -84,6 +84,8 @@ async def diff(
                 alignment_method=c.alignment_method,
                 alignment_confidence=c.alignment_confidence,
                 change_kind=c.change_kind,
+                text_source=c.text_source,
+                low_confidence=c.low_confidence,
                 is_metadata=c.is_metadata,
             )
             for c in diff_result.changes

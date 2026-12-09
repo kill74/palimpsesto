@@ -162,11 +162,20 @@ class SharePointDeltaSource:
             f"/drives/{self.drive_id}"
         )
 
-    async def delta(self, state: SyncState) -> DeltaPage:
-        """Fetch one delta batch (resumable) and persist the new token.
+    async def delta(self, state: SyncState, *, commit: bool = True) -> DeltaPage:
+        """Fetch one delta batch (resumable), optionally persisting progress.
 
         Duplicate deliveries (same idempotency key) are dropped, which makes
-        re-running a sync safe.
+        re-running a sync safe. With `commit=False` nothing is persisted: the
+        caller processes the items and calls `commit` only after success, so a
+        partial failure resumes from the previous token.
+
+        Args:
+            state: Sync-state store.
+            commit: Persist the delta token and item keys before returning.
+
+        Returns:
+            One delta page.
         """
         token = await state.get_token(self.tenant_id, self.drive_id)
         url = token or f"{self.base_url}/root/delta"
@@ -182,6 +191,17 @@ class SharePointDeltaSource:
                     continue  # idempotent: already processed
                 page.items.append(item)
             page.delta_token = chunk.get("@odata.deltaLink") or page.delta_token
+        if commit:
+            await self.commit(state, page)
+        return page
+
+    async def commit(self, state: SyncState, page: DeltaPage) -> None:
+        """Persist a processed delta page (token + idempotency keys).
+
+        Args:
+            state: Sync-state store.
+            page: Page whose items were successfully processed.
+        """
         if page.delta_token:
             await state.set_token(self.tenant_id, self.drive_id, page.delta_token)
         for item in page.items:
@@ -191,7 +211,6 @@ class SharePointDeltaSource:
                 await state.set_item_key(
                     self.tenant_id, self.drive_id, item.item_id, item.idempotency_key
                 )
-        return page
 
     async def versions(self, item_id: str) -> list[SharePointVersion]:
         """Fetch version history for an item (newest first as Graph returns)."""

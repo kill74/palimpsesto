@@ -110,3 +110,25 @@ class TestSummarizeChange:
         await summarize_change("a", "b", client=client)
         system = client.generate.call_args.kwargs.get("system", "")
         assert "DADOS" in system.upper() or "dados" in system.lower()
+
+
+class TestSummaryFallbacks:
+    @pytest.mark.asyncio
+    async def test_generic_client_error_falls_back(self) -> None:
+        client = AsyncMock()
+        client.generate.side_effect = RuntimeError("transport exploded")
+        res = await summarize_change("a 22", "b 25", client=client)
+        assert res.summary is None and res.grounded is False
+        assert res.before == "a 22" and res.after == "b 25"
+
+    def test_parse_non_dict_json_returns_empty(self) -> None:
+        from palimpsesto.temporal.summarize import _parse_summary_json
+
+        assert _parse_summary_json("[1, 2]") == {}
+        assert _parse_summary_json("not json") == {}
+        assert _parse_summary_json('{"summary": "x", "n": 3}') == {"summary": "x"}
+
+    def test_number_grounded_by_literal_haystack(self) -> None:
+        # summary token "25" is not a token the extractor returns for "25%",
+        # but it does appear literally in the excerpt -> still grounded.
+        assert verify_summary_grounded("Aumento para 25.", "taxa 25%", "x")

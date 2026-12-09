@@ -240,3 +240,48 @@ async def test_deleted_item_is_pruned_from_state() -> None:
     await state.set_item_key("t", "d", "i1", "k")
     await state.remove_item_key("t", "d", "i1")
     assert await state.get_item_key("t", "d", "i1") is None
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_delta_without_commit_is_resumable() -> None:
+    """commit=False persists nothing; commit() persists token and keys."""
+    page = {"value": [ITEM], "@odata.deltaLink": f"{BASE}/root/delta?token=T"}
+    respx.get(f"{BASE}/root/delta").mock(return_value=httpx.Response(200, json=page))
+    state = InMemorySyncState()
+    async with _client() as client:
+        source = _source(client)
+        batch = await source.delta(state, commit=False)
+    assert batch.items
+    assert await state.get_token("tenant-a", "d1") is None
+    assert await state.get_item_key("tenant-a", "d1", "i1") is None
+    await source.commit(state, batch)
+    assert await state.get_token("tenant-a", "d1") == batch.delta_token
+    assert await state.get_item_key("tenant-a", "d1", "i1") == "etag-1"
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_get_bytes_and_size_limit() -> None:
+    respx.get(f"{BASE}/content").mock(return_value=httpx.Response(200, content=b"abc"))
+    async with _client() as client:
+        assert await client.get_bytes(f"{BASE}/content") == b"abc"
+        with pytest.raises(GraphError):
+            await client.get_bytes(f"{BASE}/content", max_bytes=2)
+
+
+@pytest.mark.live
+@pytest.mark.asyncio
+async def test_live_graph_contract() -> None:
+    """Live Graph smoke test; skipped without a token/site/drive (human gate H9)."""
+    import os
+
+    token = os.environ.get("PALIMPSESTO_GRAPH_TOKEN")
+    site = os.environ.get("PALIMPSESTO_GRAPH_SITE_ID")
+    drive = os.environ.get("PALIMPSESTO_GRAPH_DRIVE_ID")
+    if not (token and site and drive):
+        pytest.skip("live Graph credentials not set")
+    async with GraphClient(token) as client:
+        source = SharePointDeltaSource(client, site_id=site, drive_id=drive, tenant_id="live")
+        page = await source.delta(InMemorySyncState(), commit=False)
+        assert isinstance(page.items, list)

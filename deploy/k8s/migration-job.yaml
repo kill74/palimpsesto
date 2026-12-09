@@ -12,6 +12,7 @@ spec:
   ttlSecondsAfterFinished: 600
   template:
     spec:
+      automountServiceAccountToken: false
       restartPolicy: Never
       securityContext:
         runAsNonRoot: true
@@ -20,6 +21,7 @@ spec:
       containers:
         - name: migrate
           image: palimpsesto:latest
+          imagePullPolicy: IfNotPresent
           command: ["alembic", "upgrade", "head"]
           securityContext:
             allowPrivilegeEscalation: false

@@ -33,3 +33,10 @@
 - Um LLM **nunca** é anotador humano. Nunca escrever `human_verified` sem revisor e data reais.
 - Não alterar `contradiction_gold.yaml` / `questions.yaml` por meios automáticos.
 - B8 só muda com revisão humana real; o silver **não** conta para B8.
+
+## Verificação (um comando)
+```bash
+make human-progress   # n/40, balance de classes e próximo comando
+make kappa            # Cohen's κ (dois perfis humanos; recusa ids llm:*)
+```
+`human-progress` só dá `PASS` com ≥40 pares `human_verified` no gold.

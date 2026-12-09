@@ -9,6 +9,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from palimpsesto.config import settings
 from palimpsesto.db.models import Chunk, DocumentVersion
 
 logger = logging.getLogger(__name__)
@@ -52,6 +53,8 @@ class Change:
     alignment_confidence: float | None = None
     change_kind: str | None = None  # identical | cosmetic | modified | semantic_risk | added | removed
     is_metadata: bool = False
+    text_source: str = "native"
+    low_confidence: bool = False
 
 
 class TemporalError(Exception):
@@ -71,7 +74,6 @@ class TemporalAnalyzer:
     def nli(self) -> object:
         """Lazily build a shared NLIClassifier."""
         if self._nli is None:
-            from palimpsesto.config import settings
             from palimpsesto.llm.nli import build_nli_classifier
 
             self._nli = build_nli_classifier(backend=settings.nli_backend, model=settings.nli_model)
@@ -243,6 +245,14 @@ class TemporalAnalyzer:
             new_text = match.section_b.text if match.section_b else None
             section_a = match.section_a.title if match.section_a else None
             section_b = match.section_b.title if match.section_b else None
+            matched_sections = [x for x in (match.section_a, match.section_b) if x is not None]
+            confidences = [
+                x.ocr_confidence for x in matched_sections if x.ocr_confidence is not None
+            ]
+            text_source = (
+                "ocr" if any(x.text_source == "ocr" for x in matched_sections) else "native"
+            )
+            low_confidence = bool(confidences) and min(confidences) < settings.ocr_low_confidence
 
             classification = await classify_change(old_text, new_text, nli=nli)  # type: ignore[arg-type]
 
@@ -266,6 +276,8 @@ class TemporalAnalyzer:
                 alignment_method=alignment.method,
                 alignment_confidence=alignment.confidence,
                 change_kind=classification.change_kind,
+                text_source=text_source,
+                low_confidence=low_confidence,
                 description=_describe(classification.change_type, section_a, section_b),
             )
 

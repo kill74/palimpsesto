@@ -177,6 +177,11 @@ class Chunk(Base):
     position: Mapped[int] = mapped_column(Integer, nullable=False)
     page: Mapped[int | None] = mapped_column(Integer)
     text: Mapped[str] = mapped_column(Text, nullable=False)
+    text_source: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="native", server_default="native"
+    )
+    ocr_confidence: Mapped[float | None] = mapped_column(Float)
+    ocr_engine: Mapped[str | None] = mapped_column(String(64))
     embedding: Mapped[list[float] | None] = mapped_column(Vector(1024))
 
     # Relationships

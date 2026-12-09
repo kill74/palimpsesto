@@ -1,26 +1,25 @@
-# Production readiness
+# Production Readiness & Engineering Hardening
 
-## Gate status (generated)
-
-> Estado de prontidão calculado a partir de gates reais; a fonte de verdade é `docs/hardening/READINESS_MATRIX.yaml`.
-> **NOT PRODUCTION READY** enquanto os gates humanos/externos não tiverem evidência.
+**Verdict (generated): `NOT PRODUCTION READY`.**
 
 > Gerado por `scripts/readiness.py --write`. Não editar à mão.
+> A fonte de verdade é `gates.yaml` + `docs/hardening/READINESS_MATRIX.yaml` + `docs/limitations.yaml`.
+> Gates agent-owned: **10/10 PASS** (o backlog restante está na matriz). B8 / Fase 4 continua HUMAN-BLOCKED (0/40 human_verified).
 
 Contagens: PASS 10 · FAIL 0 · NOT_VERIFIED 10.
 
-| gate | status | kind | detail |
+| gate | status | owner | needed input / detail |
 |---|---|---|---|
-| lint | **PASS** | automated | All checks passed! |
-| typecheck | **PASS** | automated | Success: no issues found in 51 source files |
-| unit_tests | **PASS** | automated | ================ 748 passed, 27 deselected, 4 warnings in 4.57s ================ |
-| integration_tests | **PASS** | automated_env | ================ 25 passed, 2 skipped, 748 deselected in 2.76s ================= |
-| bandit | **PASS** | automated |  |
-| pip_audit | **PASS** | automated | palimpsesto distribution marked as editable |
-| secret_scan | **PASS** | automated | secret scan: clean |
-| docs | **PASS** | automated | wrote /home/guilhermesales/Projects/palimpsesto/docs/MODULE_MAP.md (171 python modules) |
-| b8_refusal | **PASS** | automated | } |
-| restore_drill | **PASS** | automated_env | } |
+| lint | **PASS** | agent | All checks passed! |
+| typecheck | **PASS** | agent | Success: no issues found in 53 source files |
+| unit_tests | **PASS** | agent | ========== 921 passed, 4 skipped, 27 deselected, 5 warnings in 5.40s =========== |
+| integration_tests | **PASS** | agent | =========== 25 passed, 2 skipped, 925 deselected, 1 warning in 3.08s =========== |
+| bandit | **PASS** | agent |  |
+| pip_audit | **PASS** | agent | palimpsesto distribution marked as editable |
+| secret_scan | **PASS** | agent | secret scan: clean |
+| docs | **PASS** | agent | make[1]: Leaving directory '/home/guilhermesales/Projects/palimpsesto' |
+| b8_refusal | **PASS** | agent | } |
+| restore_drill | **PASS** | agent | running Postgres + a seeded source DB |
 | b8_annotations | **NOT_VERIFIED** | human | 40 human annotations: make annotate-sample && make annotate-contradictions ANNOTATOR=<id> |
 | second_reviewer | **NOT_VERIFIED** | human | a second human reviewer (PROFILE=reviewer2) for kappa |
 | question_review | **NOT_VERIFIED** | human | rewrite/verify the 150 constructed questions (149 LLM-flagged) |
@@ -31,3 +30,7 @@ Contagens: PASS 10 · FAIL 0 · NOT_VERIFIED 10.
 | prod_restore | **NOT_VERIFIED** | external | production/staging restore drill + RPO/RTO definitions |
 | sharepoint | **NOT_VERIFIED** | external | SharePoint/Graph credentials + confirm the delta-sync assumption |
 | gdpr | **NOT_VERIFIED** | human | GDPR/DPIA retention and legal decisions |
+
+## Human / external work
+
+See [`docs/HUMAN_TODO.md`](HUMAN_TODO.md) (generated from `gates.yaml`).

@@ -1,0 +1,15 @@
+# Copiar para RETENTION_DECISIONS.yaml e preencher (decisão HUMANA).
+# Não é aconselhamento jurídico.
+version: 1
+tables:
+  documents:
+    purpose: ""
+    legal_basis: ""        # ex.: contrato, obrigação legal, interesse legítimo
+    retention: ""          # ex.: 5 anos após fim do contrato
+    owner: ""
+  document_versions: {purpose: "", legal_basis: "", retention: "", owner: ""}
+  chunks: {purpose: "", legal_basis: "", retention: "", owner: ""}
+  contradictions: {purpose: "", legal_basis: "", retention: "", owner: ""}
+  eval_runs: {purpose: "", legal_basis: "", retention: "", owner: ""}
+  audit_log: {purpose: "", legal_basis: "", retention: "", owner: ""}
+  sharepoint_sync_state: {purpose: "", legal_basis: "", retention: "", owner: ""}

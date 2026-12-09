@@ -43,6 +43,7 @@ ENDPOINT_ROLES: dict[tuple[str, str], Role] = {
     ("POST", "/admin/data/export"): Role.ADMIN,
     ("POST", "/admin/data/erase"): Role.ADMIN,
     ("POST", "/admin/data/retention"): Role.ADMIN,
+    ("POST", "/admin/sharepoint/sync"): Role.ADMIN,
 }
 
 

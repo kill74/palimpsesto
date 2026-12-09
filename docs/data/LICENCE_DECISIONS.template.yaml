@@ -1,0 +1,9 @@
+# Copiar para docs/data/LICENCE_DECISIONS.yaml e decidir cada fonte (HUMANO).
+# Default: NÃO usar enquanto não houver aprovação com evidência.
+version: 1
+sources:
+  DRE: {decision: pending, evidence_url: "", date: ""}          # Q13
+  ASSIN: {decision: pending, evidence_url: "", date: ""}         # Q14
+  PORTULAN: {decision: pending, evidence_url: "", date: ""}      # Q15
+  SECTION_12_SPEC: {decision: pending, evidence_url: "", date: ""}  # Q16
+  EUR_LEX: {decision: pending, evidence_url: "", date: ""}       # Q17

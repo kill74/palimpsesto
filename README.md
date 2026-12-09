@@ -371,7 +371,7 @@ make typecheck         # mypy strict
 make lint              # ruff + mypy
 ```
 
-**748 unit + 25 integration tests passed; 2 integration tests skipped.** Hermetic DB; `FakeNLI`; mocks. Unit-only coverage **88%**, `fail_under=85`. **No 90% branch-coverage threshold.**
+**921 unit + 25 integration tests passed; 2 integration tests skipped.** Hermetic DB; `FakeNLI`; mocks. Unit-only **branch** coverage **94%**, `fail_under=90` (ratchet; critical modules >=95%). Mutation testing on `temporal/classify.py`: 77.12% raw killed, **92.07% adjusted** after 44 mechanically proven annotation-only exclusions (`scripts/annotation_mutants.py`).
 
 ## Development and deployment
 

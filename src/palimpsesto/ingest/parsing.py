@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from io import BytesIO
 from pathlib import Path
 from typing import Any
+
+from palimpsesto.config import settings
 
 
 @dataclass
@@ -24,10 +27,48 @@ class Section:
     content: str
     page: int | None = None
     level: int = 1
+    text_source: str = "native"
+    ocr_confidence: float | None = None
+    ocr_engine: str | None = None
 
 
 class ParseError(Exception):
     """Error during document parsing."""
+
+
+def page_text_with_provenance(
+    page: Any, engine: Any | None = None
+) -> tuple[str, str, float | None, str | None]:
+    """Extract page text and its provenance (native text, or OCR when enabled).
+
+    OCR only runs for a page with images and no extractable native text, and
+    only when `PALIMPSESTO_OCR_ENABLED=true` (default off).
+
+    Args:
+        page: pdfplumber page.
+        engine: Optional OCR engine (tests); a Tesseract engine is built lazily.
+
+    Returns:
+        `(text, text_source, ocr_confidence, ocr_engine)` where `text_source`
+        is `native` or `ocr`.
+
+    Raises:
+        ParseError: If OCR is attempted and fails (never silently empty text).
+    """
+    text = page.extract_text() or ""
+    if text.strip() or not page.images or not settings.ocr_enabled:
+        return text, "native", None, None
+    from palimpsesto.ingest.ocr import OcrError, TesseractEngine
+
+    try:
+        engine = engine or TesseractEngine(lang=settings.ocr_lang)
+        image = page.to_image(resolution=300).original
+        buffer = BytesIO()
+        image.save(buffer, format="PNG")
+        ocr_text, confidence = engine.image_to_text(buffer.getvalue())
+    except OcrError as exc:
+        raise ParseError(f"ocr_failed: {exc}") from exc
+    return ocr_text, "ocr", confidence, engine.name
 
 
 def parse_document(file_path: Path) -> ParsedDocument:
@@ -84,8 +125,10 @@ def parse_pdf(file_path: Path) -> ParsedDocument:
             current_section = None
             current_content: list[str] = []
 
+            provenance: dict[int, tuple[str, float | None, str | None]] = {}
             for page_num, page in enumerate(pdf.pages, 1):
-                text = page.extract_text()
+                text, source, confidence, engine_name = page_text_with_provenance(page)
+                provenance[page_num] = (source, confidence, engine_name)
                 if text:
                     full_text.append(text)
 
@@ -103,6 +146,9 @@ def parse_pdf(file_path: Path) -> ParsedDocument:
                                         title=current_section,
                                         content="\n".join(current_content),
                                         page=page_num,
+                                        text_source=provenance[page_num][0],
+                                        ocr_confidence=provenance[page_num][1],
+                                        ocr_engine=provenance[page_num][2],
                                     )
                                 )
                             current_section = line
@@ -117,6 +163,9 @@ def parse_pdf(file_path: Path) -> ParsedDocument:
                         title=current_section,
                         content="\n".join(current_content),
                         page=page_num,
+                        text_source=provenance[page_num][0],
+                        ocr_confidence=provenance[page_num][1],
+                        ocr_engine=provenance[page_num][2],
                     )
                 )
 

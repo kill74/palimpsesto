@@ -110,6 +110,45 @@ class GraphClient:
                 await asyncio.sleep(delay)
         raise GraphError(f"Graph request failed after retries: {last}")
 
+    async def get_bytes(self, url: str, *, max_bytes: int = 50 * 1024 * 1024) -> bytes:
+        """GET a Graph URL as bytes with bounded retries and a size limit.
+
+        Args:
+            url: Absolute Graph URL (validated against the allow-list).
+            max_bytes: Maximum accepted payload size.
+
+        Returns:
+            Response body.
+
+        Raises:
+            GraphError: On non-retryable status, exhausted retries, or oversized body.
+        """
+        validate_graph_url(url)
+        headers = {"Authorization": f"Bearer {self._token}"}
+        last = ""
+        for attempt in range(self._max_retries + 1):
+            delay = self._backoff * (2**attempt)
+            if delay:
+                delay += random.uniform(0, delay * 0.1)
+            try:
+                response = await self._client.get(url, headers=headers, timeout=self._timeout)
+            except httpx.HTTPError as exc:
+                last = f"transport error: {exc}"
+            else:
+                if response.status_code < 400:
+                    if len(response.content) > max_bytes:
+                        raise GraphError(f"Graph content exceeds {max_bytes} bytes")
+                    return response.content
+                last = f"HTTP {response.status_code}"
+                if response.status_code not in _RETRYABLE:
+                    raise GraphError(f"Graph request failed: {last}")
+                retry_after = response.headers.get("Retry-After", "")
+                if isinstance(retry_after, str) and retry_after.strip().isdigit():
+                    delay = float(min(int(retry_after), 60))
+            if attempt < self._max_retries:
+                await asyncio.sleep(delay)
+        raise GraphError(f"Graph request failed after retries: {last}")
+
     async def iter_pages(self, url: str) -> AsyncIterator[dict[str, Any]]:
         """Yield each page object, following `@odata.nextLink` (validated).
 

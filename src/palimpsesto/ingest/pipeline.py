@@ -126,6 +126,9 @@ class IngestionPipeline:
                     position=chunk_data.position,
                     page=chunk_data.page,
                     text=chunk_data.text,
+                    text_source=chunk_data.text_source,
+                    ocr_confidence=chunk_data.ocr_confidence,
+                    ocr_engine=chunk_data.ocr_engine,
                     embedding=embedding,
                 )
                 self.session.add(chunk)

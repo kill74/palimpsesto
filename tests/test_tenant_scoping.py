@@ -14,8 +14,9 @@ import re
 from datetime import date
 from pathlib import Path
 
+import pytest
 import pytest_asyncio
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
@@ -175,3 +176,103 @@ class TestRetrieverRawSqlScoping:
         # Only the tenant-a version is vigente at today's date.
         assert len(rows) == 1
         assert rows[0][1] == ids["tenant-a"]
+
+
+class TestSessionLayerEdges:
+    """Defensive branches of the scoping hooks and the Database wrapper."""
+
+    async def test_text_statement_is_not_rewritten(self, scoped_factory) -> None:
+        from sqlalchemy import text
+
+        async with scoped_factory() as session:
+            session.info["tenant_id"] = "tenant-a"
+            assert (await session.execute(text("SELECT 1"))).scalar() == 1
+
+    async def test_global_table_select_gets_no_criteria(self, scoped_factory) -> None:
+        from palimpsesto.db.models import EvalRun
+
+        async with scoped_factory() as session:
+            session.info["tenant_id"] = "tenant-a"
+            rows = (await session.execute(select(EvalRun))).scalars().all()
+
+        assert rows == []
+
+    async def test_unscoped_insert_leaves_tenant_null(self, scoped_factory) -> None:
+        async with scoped_factory() as session:
+            doc = Document(title="Sem tenant")
+            session.add(doc)
+            await session.flush()
+
+            assert doc.tenant_id == "default"  # column default, not filled by the hook
+
+    async def test_insert_does_not_overwrite_explicit_tenant(self, scoped_factory) -> None:
+        async with scoped_factory() as session:
+            session.info["tenant_id"] = "tenant-a"
+            doc = Document(title="Explícito", tenant_id="tenant-b")
+            session.add(doc)
+            await session.flush()
+
+            assert doc.tenant_id == "tenant-b"
+
+    async def test_session_rolls_back_and_reraises(self, tmp_path) -> None:
+        from palimpsesto.db.session import Database
+
+        database = Database(f"sqlite+aiosqlite:///{tmp_path / 'edge.db'}")
+        try:
+            with pytest.raises(RuntimeError, match="boom"):
+                async with database.session() as session:
+                    await session.execute(text("SELECT 1"))
+                    raise RuntimeError("boom")
+        finally:
+            await database.close()
+
+    async def test_create_all_and_drop_all(self, tmp_path) -> None:
+        from sqlalchemy import text
+
+        from palimpsesto.db.session import Database
+
+        database = Database(f"sqlite+aiosqlite:///{tmp_path / 'schema.db'}")
+        try:
+            await database.create_all()
+            async with database.engine.begin() as conn:
+                tables = (
+                    await conn.execute(text("SELECT count(*) FROM sqlite_master WHERE type='table'"))
+                ).scalar()
+            assert tables and tables > 0
+            await database.drop_all()
+            async with database.engine.begin() as conn:
+                tables = (
+                    await conn.execute(text("SELECT count(*) FROM sqlite_master WHERE type='table'"))
+                ).scalar()
+            assert tables == 0
+        finally:
+            await database.close()
+
+    async def test_get_db_yields_principal_tenant(self, monkeypatch, scoped_factory) -> None:
+        from types import SimpleNamespace
+
+        from palimpsesto.db import session as session_mod
+
+        seen: list[str] = []
+
+        class _CM:
+            async def __aenter__(self):
+                seen.append("enter")
+                return object()
+
+            async def __aexit__(self, *_exc):
+                return False
+
+        def _session(tenant_id=None):
+            seen.append(str(tenant_id))
+            return _CM()
+
+        monkeypatch.setattr(session_mod.db, "session", _session)
+        request = SimpleNamespace(
+            state=SimpleNamespace(principal=SimpleNamespace(tenant_id="tenant-a"))
+        )
+        generator = session_mod.get_db(request)
+        await generator.__anext__()
+        await generator.aclose()
+
+        assert seen == ["tenant-a", "enter"]

@@ -1,82 +1,137 @@
 # Readiness gates (package 7). `command` is run for real; a gate without a
 # runnable command is NOT_VERIFIED and must state the exact input needed.
 # `expect: nonzero` asserts a deliberate refusal (e.g. the B8 gate).
+#
+# For every gate: `owner` is agent | human | external | environment.
+# A gate that is not PASS must have `inputs_needed`, `verify_command`
+# (the one command that proves it once the input exists), `runbook`
+# (PT-PT instructions) and `expected_evidence` (the artifact it produces).
 version: 1
 gates:
   - id: lint
     kind: automated
+    owner: agent
     command: ruff check src/ tests/ benchmark/ scripts/
   - id: typecheck
     kind: automated
+    owner: agent
     command: mypy --strict src/
   - id: unit_tests
     kind: automated
+    owner: agent
     command: python3 -m pytest -q -m "not integration"
   - id: integration_tests
     kind: automated_env
+    owner: agent
     command: python3 -m pytest -q -m integration
     env:
       PALIMPSESTO_DATABASE_URL: postgresql+asyncpg://app:app_dev@localhost:5432/palimpsesto
   - id: bandit
     kind: automated
+    owner: agent
     command: bandit -r src/ -ll -q
   - id: pip_audit
     kind: automated
+    owner: agent
     command: pip-audit --skip-editable
   - id: secret_scan
     kind: automated
+    owner: agent
     command: python3 scripts/check_secrets.py
   - id: docs
     kind: automated
+    owner: agent
     command: mise exec python@3.12.16 -- make docs-check
   - id: b8_refusal
     kind: automated
+    owner: agent
     command: python3 benchmark/eval_contradictions.py benchmark/data/contradiction_gold.yaml
     expect: nonzero
     description: "B8 gate must still refuse below 40 human_verified pairs"
   - id: restore_drill
     kind: automated_env
+    owner: agent
     command: make restore-drill
-    needed_input: "running Postgres + a seeded source DB"
+    inputs_needed: "running Postgres + a seeded source DB"
     description: "Local drill (migrations/rows/hash/RLS); not production RPO/RTO"
   - id: b8_annotations
     kind: human
+    owner: human
     command: null
-    needed_input: "40 human annotations: make annotate-sample && make annotate-contradictions ANNOTATOR=<id>"
+    inputs_needed: "40 human annotations: make annotate-sample && make annotate-contradictions ANNOTATOR=<id>"
+    verify_command: make human-progress
+    runbook: docs/eval/HUMAN_VALIDATION.md
+    expected_evidence: ">=40 human_verified pairs in benchmark/data/contradiction_gold.yaml"
     description: "0/40 human_verified"
   - id: second_reviewer
     kind: human
+    owner: human
     command: null
-    needed_input: "a second human reviewer (PROFILE=reviewer2) for kappa"
+    inputs_needed: "a second human reviewer (PROFILE=reviewer2) for kappa"
+    verify_command: make kappa
+    runbook: docs/eval/HUMAN_VALIDATION.md
+    expected_evidence: "Cohen's kappa reported from two human annotators"
   - id: question_review
     kind: human
+    owner: human
     command: null
-    needed_input: "rewrite/verify the 150 constructed questions (149 LLM-flagged)"
+    inputs_needed: "rewrite/verify the 150 constructed questions (149 LLM-flagged)"
+    verify_command: make build-questions-yaml
+    runbook: docs/eval/QUESTIONS_REVIEW.md
+    expected_evidence: "data/benchmark/questions.yaml built only from human-reviewed items"
   - id: licences
     kind: human
+    owner: human
     command: null
-    needed_input: "confirm docs/QUESTIONS.md Q13-Q17 (DRE, ASSIN, PORTULAN, section 12 spec, EUR-Lex)"
+    inputs_needed: "confirm docs/QUESTIONS.md Q13-Q17 (DRE, ASSIN, PORTULAN, section 12 spec, EUR-Lex)"
+    verify_command: make licence-check
+    runbook: docs/QUESTIONS.md
+    expected_evidence: "docs/data/LICENCE_DECISIONS.yaml with approve/deny + evidence URL per source"
   - id: oidc_idp
     kind: external
+    owner: external
     command: null
-    needed_input: "real IdP issuer/audience/JWKS + client credentials"
+    inputs_needed: "real IdP issuer/audience/JWKS + client credentials"
+    verify_command: make verify-oidc
+    runbook: docs/ops/oidc.md
+    expected_evidence: "verify-oidc PASS against the real IdP (discovery + JWKS + token claims)"
   - id: prod_db_role
     kind: external
+    owner: external
     command: null
-    needed_input: "production PostgreSQL non-superuser role + PALIMPSESTO_REQUIRE_RLS=true"
+    inputs_needed: "production PostgreSQL non-superuser role + PALIMPSESTO_REQUIRE_RLS=true"
+    verify_command: make verify-db-role
+    runbook: docs/ops/db-roles.md
+    expected_evidence: "verify-db-role PASS (NOSUPERUSER, NOBYPASSRLS, FORCE RLS, cross-tenant probe empty)"
   - id: tls_domain
     kind: external
+    owner: external
     command: null
-    needed_input: "TLS certificates + domain + reverse proxy/ingress"
+    inputs_needed: "TLS certificates + domain + reverse proxy/ingress"
+    verify_command: make verify-tls HOST=<host>
+    runbook: docs/ops/tls.md
+    expected_evidence: "verify-tls PASS (chain, expiry, HTTPS redirect, security headers)"
   - id: prod_restore
     kind: external
+    owner: external
     command: null
-    needed_input: "production/staging restore drill + RPO/RTO definitions"
+    inputs_needed: "production/staging restore drill + RPO/RTO definitions"
+    verify_command: make restore-drill-remote
+    runbook: docs/ops/restore-drill.md
+    expected_evidence: "restore drill evidence with timings + RPO/RTO filled in docs/ops/rpo-rto.md"
   - id: sharepoint
     kind: external
+    owner: external
     command: null
-    needed_input: "SharePoint/Graph credentials + confirm the delta-sync assumption"
+    inputs_needed: "SharePoint/Graph credentials + confirm the delta-sync assumption"
+    verify_command: make verify-graph
+    runbook: docs/ops/sharepoint-graph.md
+    expected_evidence: "live Graph contract test PASS (skipped without credentials)"
   - id: gdpr
     kind: human
+    owner: human
     command: null
-    needed_input: "GDPR/DPIA retention and legal decisions"
+    inputs_needed: "GDPR/DPIA retention and legal decisions"
+    verify_command: make gdpr-inventory
+    runbook: docs/legal/GDPR.md
+    expected_evidence: "signed retention/DPIA decisions in docs/legal/"

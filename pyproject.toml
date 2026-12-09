@@ -207,17 +207,19 @@ addopts = "-v --tb=short"
 markers = [
     "slow: marks tests as slow",
     "llm: real LLM/Ollama calls (manual; not run in default CI)",
+    "live: real external service calls (manual; skipped without credentials)",
     "integration: marks tests as integration",
 ]
 filterwarnings = ["ignore::DeprecationWarning"]
 
 [tool.coverage.run]
 source = ["src/palimpsesto"]
+branch = true
 omit = ["*/tests/*"]
 
 [tool.coverage.report]
 show_missing = true
-fail_under = 85
+fail_under = 90
 
 
 [tool.interrogate]

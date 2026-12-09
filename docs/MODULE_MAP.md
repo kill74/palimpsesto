@@ -13,6 +13,7 @@
 | `src/palimpsesto/api/rbac.py` | RBAC: central endpoint -> minimum role registry + enforcement (WP1 authZ). | 2 | 3/3 | — |
 | `src/palimpsesto/api/routes/__init__.py` | API routes. | 0 | 1/1 | — |
 | `src/palimpsesto/api/routes/admin_data.py` | Admin-only data-lifecycle routes (export/erase/retention), audited. | 6 | 8/8 | — |
+| `src/palimpsesto/api/routes/admin_sharepoint.py` | Admin-only SharePoint/Graph sync trigger (idempotent, audited). | 2 | 4/4 | — |
 | `src/palimpsesto/api/routes/ask.py` | Ask routes - question answering with sources. | 1 | 3/3 | — |
 | `src/palimpsesto/api/routes/contradictions.py` | Contradiction routes. | 4 | 5/5 | — |
 | `src/palimpsesto/api/routes/diff.py` | Diff routes. | 2 | 3/3 | — |
@@ -21,11 +22,11 @@
 | `src/palimpsesto/api/routes/supersedes.py` | Supersedes routes. | 1 | 2/2 | — |
 | `src/palimpsesto/api/schemas.py` | Pydantic schemas for API request/response models. | 20 | 26/26 | — |
 | `src/palimpsesto/cli/__init__.py` | CLI package. | 0 | 1/1 | — |
-| `src/palimpsesto/cli/main.py` | Main CLI entry point for Palimpsesto. | 13 | 26/26 | — |
+| `src/palimpsesto/cli/main.py` | Main CLI entry point for Palimpsesto. | 14 | 29/29 | — |
 | `src/palimpsesto/config.py` | Application configuration using pydantic-settings. | 4 | 8/8 | — |
 | `src/palimpsesto/connectors/__init__.py` | Document source connectors (local folder; SharePoint via Microsoft Graph). | 0 | 1/1 | — |
-| `src/palimpsesto/connectors/graph.py` | Microsoft Graph client with SSRF allow-list and polite retries. | 5 | 9/9 | — |
-| `src/palimpsesto/connectors/sharepoint.py` | SharePoint document source via Microsoft Graph delta sync. | 30 | 37/37 | — |
+| `src/palimpsesto/connectors/graph.py` | Microsoft Graph client with SSRF allow-list and polite retries. | 6 | 10/10 | — |
+| `src/palimpsesto/connectors/sharepoint.py` | SharePoint document source via Microsoft Graph delta sync. | 31 | 38/38 | — |
 | `src/palimpsesto/contradictions/__init__.py` | Contradictions package (Phase 3). | 0 | 1/1 | — |
 | `src/palimpsesto/contradictions/candidates.py` | Contradiction candidate generation (PALIMPSESTO.md §6 F6, phase 3). | 4 | 6/6 | — |
 | `src/palimpsesto/contradictions/detection.py` | Contradiction detection with three configurable modes (RQ2 ablation). | 3 | 5/5 | — |
@@ -39,8 +40,9 @@
 | `src/palimpsesto/ingest/chunking.py` | Text chunking strategies for document indexing. | 5 | 8/8 | — |
 | `src/palimpsesto/ingest/hash.py` | Content hashing for document versioning. | 3 | 4/4 | — |
 | `src/palimpsesto/ingest/ocr.py` | Opt-in OCR for scanned pages (requires the `[ocr]` extra). | 9 | 11/11 | — |
-| `src/palimpsesto/ingest/parsing.py` | Document parsing for supported formats (PDF, DOCX, Markdown, TXT). | 8 | 10/10 | — |
+| `src/palimpsesto/ingest/parsing.py` | Document parsing for supported formats (PDF, DOCX, Markdown, TXT). | 9 | 11/11 | — |
 | `src/palimpsesto/ingest/pipeline.py` | Main ingestion pipeline for document versioning. | 5 | 13/13 | — |
+| `src/palimpsesto/ingest/sharepoint_sync.py` | SharePoint/Graph delta sync into the normal ingestion path. | 4 | 5/5 | — |
 | `src/palimpsesto/ingest/snapshot.py` | File snapshot management for document versioning. | 6 | 8/8 | — |
 | `src/palimpsesto/llm/__init__.py` | LLM package. | 0 | 1/1 | — |
 | `src/palimpsesto/llm/client.py` | LLM client for Ollama integration. | 9 | 16/16 | — |
@@ -49,7 +51,7 @@
 | `src/palimpsesto/log_config.py` | Logging configuration (text or structured JSON). | 3 | 4/4 | — |
 | `src/palimpsesto/observability.py` | OpenTelemetry tracing (API-only instrumentation; SDK optional). | 4 | 7/8 | — |
 | `src/palimpsesto/retrieval/__init__.py` | Retrieval package. | 0 | 1/1 | — |
-| `src/palimpsesto/retrieval/temporal.py` | Temporal retrieval engine with hybrid search (BM25 + vectors). | 4 | 13/13 | — |
+| `src/palimpsesto/retrieval/temporal.py` | Temporal retrieval engine with hybrid search (BM25 + vectors). | 5 | 14/14 | — |
 | `src/palimpsesto/temporal/__init__.py` | Temporal package. | 0 | 1/1 | — |
 | `src/palimpsesto/temporal/align.py` | Section alignment between two document versions. | 10 | 18/18 | — |
 | `src/palimpsesto/temporal/analyzer.py` | Temporal operations including diff and supersedes detection. | 7 | 19/19 | — |
@@ -58,28 +60,30 @@
 | `tests/__init__.py` | Tests package. | 0 | 1/1 | — |
 | `tests/conftest.py` | Test configuration and fixtures. | 7 | 9/9 | — |
 | `tests/test_admin_data.py` | Admin data-lifecycle API routes and CLI (lifecycle logic is integration-tested). | 7 | 1/19 | — |
+| `tests/test_admin_sharepoint.py` | Admin SharePoint sync route (thin wrapper; sync logic tested separately). | 3 | 6/21 | — |
 | `tests/test_adversarial_phase2x.py` | Fase 2.x adversarial cases (no Ollama; deterministic + conservative). | 6 | 7/9 | — |
-| `tests/test_align.py` | Fase 2 tests: section alignment. | 33 | 2/41 | — |
+| `tests/test_align.py` | Fase 2 tests: section alignment. | 41 | 3/49 | — |
 | `tests/test_annotate.py` | Tests for the human annotation CLI (DA5). State machine only; no human data. | 9 | 10/10 | — |
 | `tests/test_api.py` | Tests for API endpoints. | 39 | 31/58 | — |
 | `tests/test_ask_route.py` | Unit tests for the /ask route with fake retriever/LLM/DB (no network). | 8 | 2/30 | — |
-| `tests/test_auth_oidc.py` | WP1: OIDC/JWT authentication + principal model unit tests. | 33 | 12/35 | — |
+| `tests/test_auth_oidc.py` | WP1: OIDC/JWT authentication + principal model unit tests. | 47 | 14/54 | — |
 | `tests/test_authz_matrix.py` | WP1-C6: auth matrix parametrized over the OpenAPI route list. | 16 | 5/20 | — |
 | `tests/test_backup_restore.py` | Unit tests for backup/restore helpers (no database). | 4 | 1/5 | — |
 | `tests/test_branch_edges.py` | Targeted branch tests to close partial-branch gaps. | 12 | 1/18 | — |
 | `tests/test_candidates.py` | Unit tests for candidate generation/scoring (no real DB). | 4 | 1/16 | — |
 | `tests/test_check_secrets.py` | Tests for the pattern-based secret scanner (synthetic fixtures). | 2 | 1/3 | — |
-| `tests/test_chunking.py` | Tests for text chunking. | 20 | 21/21 | — |
-| `tests/test_classify.py` | Fase 2 tests: change classification. | 26 | 3/28 | — |
-| `tests/test_cli.py` | Tests for CLI commands. | 18 | 20/23 | — |
-| `tests/test_cli_commands.py` | Tests for CLI command bodies and display paths (fake DB/endpoints). | 10 | 1/34 | — |
+| `tests/test_chunking.py` | Tests for text chunking. | 22 | 23/23 | — |
+| `tests/test_classify.py` | Fase 2 tests: change classification. | 69 | 7/71 | — |
+| `tests/test_cli.py` | Tests for CLI commands. | 19 | 21/24 | — |
+| `tests/test_cli_commands.py` | Tests for CLI command bodies and display paths (fake DB/endpoints). | 30 | 1/81 | — |
 | `tests/test_concurrency.py` | Concurrency regression: parallel ingests of one document stay consistent. | 2 | 2/5 | — |
 | `tests/test_config.py` | Tests for configuration. | 23 | 20/27 | — |
-| `tests/test_constructed_questions.py` | Tests for the constructed QA pipeline (DA3). Synthetic fixtures only. | 2 | 3/3 | — |
-| `tests/test_contradiction_service_unit.py` | Unit tests for ContradictionService.scan (no DB, no NLI model). | 7 | 2/14 | — |
+| `tests/test_constructed_questions.py` | Tests for the constructed QA pipeline (DA3). Synthetic fixtures only. | 5 | 4/7 | — |
+| `tests/test_contradiction_service_unit.py` | Unit tests for ContradictionService.scan (no DB, no NLI model). | 10 | 3/21 | — |
 | `tests/test_cors.py` | WP2.1 CORS allowlist: production forbids `*` origins; default retrocompatível. | 4 | 1/5 | — |
 | `tests/test_data_fetch.py` | Tests for the data-acquisition layer (DA0/DA1). No live network in CI. | 14 | 15/17 | — |
 | `tests/test_data_lifecycle.py` | Data lifecycle (export/erase/retention/audit) tests. | 8 | 4/10 | — |
+| `tests/test_data_lifecycle_unit.py` | Unit tests for data lifecycle control flow with a fake session. | 9 | 1/23 | — |
 | `tests/test_diff_integration.py` | Fase 2 integration test (marked; skipped if no DB/Ollama). | 2 | 3/3 | — |
 | `tests/test_e2e_api_integration.py` | End-to-end integration: ingest férias v1->v3, GET /diff via API (real DB + Ollama). | 1 | 1/4 | — |
 | `tests/test_edge_branches.py` | Targeted branch/edge tests for modules with partial branches. | 15 | 1/17 | — |
@@ -93,31 +97,35 @@
 | `tests/test_metrics.py` | Tests for the minimal Prometheus-text metrics registry. | 5 | 2/8 | — |
 | `tests/test_miner.py` | Tests for the independent change miner (DA2). Synthetic fixtures only. | 6 | 7/8 | — |
 | `tests/test_models.py` | Tests for database models. | 23 | 24/24 | — |
+| `tests/test_mutation_score.py` | Tests for the mutation-score ratchet (real counts, never estimated). | 4 | 1/6 | — |
 | `tests/test_nli.py` | Fase 2 tests: NLI classifier (no Ollama needed). | 23 | 1/24 | — |
 | `tests/test_nli_ollama_unit.py` | Unit tests for the Ollama NLI backend and JSON parsing (no network). | 4 | 1/8 | — |
 | `tests/test_nli_transformers.py` | Tests for the transformers NLI backend without downloading models. | 4 | 5/23 | — |
 | `tests/test_observability.py` | Tests for tracing configuration and the observability assets. | 7 | 8/9 | — |
-| `tests/test_ocr.py` | OCR module tests with a fake engine (real OCR needs external binaries). | 7 | 2/14 | — |
+| `tests/test_ocr.py` | OCR module tests with a fake engine (real OCR needs external binaries). | 11 | 3/27 | — |
 | `tests/test_parsing.py` | Tests for document parsing. | 21 | 22/22 | — |
 | `tests/test_parsing_formats.py` | Coverage tests for PDF/DOCX parsing (real file formats, no network). | 6 | 4/8 | — |
-| `tests/test_phase3_contradictions.py` | Phase 3 contradiction tests (no real Ollama; synthetic pairs marked synthetic). | 32 | 3/36 | — |
+| `tests/test_phase3_contradictions.py` | Phase 3 contradiction tests (no real Ollama; synthetic pairs marked synthetic). | 35 | 3/39 | — |
 | `tests/test_pipeline.py` | Tests for ingestion pipeline. | 21 | 22/22 | — |
 | `tests/test_properties.py` | Property-based tests (hypothesis) for parsers, sanitizers and helpers. | 8 | 4/11 | — |
 | `tests/test_rate_limit.py` | WP2.2 in-memory rate limiting: sliding window, 429 + Retry-After, two tiers. | 12 | 4/22 | — |
 | `tests/test_rbac.py` | WP1: RBAC registry coverage + endpoint role enforcement (fail-closed). | 20 | 7/27 | — |
-| `tests/test_readiness.py` | Tests for the readiness gate runner (package 7). | 4 | 2/6 | — |
-| `tests/test_retrieval.py` | Tests for retrieval engine. | 22 | 23/24 | — |
+| `tests/test_readiness.py` | Tests for the readiness gate runner (package 7). | 5 | 2/7 | — |
+| `tests/test_retrieval.py` | Tests for retrieval engine. | 31 | 25/35 | — |
 | `tests/test_rls.py` | Row-level security wiring — unit tests (no Postgres required). | 9 | 6/14 | — |
 | `tests/test_rls_integration.py` | Row-level security against real Postgres — tenant isolation layer 3 (fail-closed). | 11 | 14/16 | — |
-| `tests/test_routes_unit.py` | Unit tests for documents/diff/contradictions route branches (fake DB). | 18 | 1/41 | — |
+| `tests/test_routes_unit.py` | Unit tests for documents/diff/contradictions route branches (fake DB). | 28 | 1/52 | — |
 | `tests/test_search_integration.py` | BM25 search against real Postgres — regression for the `:version_ids` bind. | 1 | 3/4 | — |
 | `tests/test_security_audit.py` | Audit regressions: tsquery injection + path traversal. | 8 | 1/9 | — |
-| `tests/test_sharepoint_graph.py` | SharePoint/Graph connector tests with mocked Graph (no live tenant). | 12 | 3/16 | — |
+| `tests/test_sharepoint_graph.py` | SharePoint/Graph connector tests with mocked Graph (no live tenant). | 15 | 5/19 | — |
+| `tests/test_sharepoint_sync.py` | Tests for the SharePoint -> ingest orchestration (no live tenant). | 11 | 3/16 | — |
 | `tests/test_silver.py` | Tests for the LLM-silver annotation layer. No real LLM in default CI. | 26 | 4/29 | — |
 | `tests/test_snapshot.py` | Tests for snapshot management. | 14 | 15/15 | — |
-| `tests/test_summarize.py` | Fase 2 tests: semantic summary + grounding verification. | 15 | 1/17 | — |
-| `tests/test_temporal.py` | Tests for temporal analyzer. | 29 | 25/30 | — |
-| `tests/test_tenant_scoping.py` | WP1: tenant scoping in the session layer (data layer, not routes). | 13 | 6/15 | — |
+| `tests/test_summarize.py` | Fase 2 tests: semantic summary + grounding verification. | 19 | 1/21 | — |
+| `tests/test_supersedes_route.py` | Supersedes route behaviour (DB-free, analyzer mocked). | 5 | 3/23 | — |
+| `tests/test_temporal.py` | Tests for temporal analyzer. | 37 | 26/38 | — |
+| `tests/test_tenant_scoping.py` | WP1: tenant scoping in the session layer (data layer, not routes). | 21 | 7/27 | — |
+| `tests/test_verify_gate.py` | Tests for the human-gate verifiers (scripts/verify_gate.py). | 11 | 1/16 | — |
 | `tests/test_wikipedia_fetch.py` | Tests for the Wikipedia dump fetcher (DA1). Synthetic XML only; no network. | 6 | 7/9 | — |
 | `alembic/env.py` | Alembic environment configuration. | 3 | 4/4 | — |
 | `alembic/versions/001_initial_schema.py` | Initial schema. | 2 | 3/3 | — |
@@ -128,7 +136,9 @@
 | `alembic/versions/006_known_time.py` | Bitemporal knowledge time: known_from/known_to + current-belief exclusion. | 2 | 3/3 | — |
 | `alembic/versions/007_audit_log.py` | Data-lifecycle audit log: append-only, RLS-scoped, no content/secrets. | 2 | 3/3 | — |
 | `alembic/versions/008_sharepoint_sync_state.py` | SharePoint sync state (delta token + idempotency keys), RLS-scoped. | 2 | 3/3 | — |
+| `alembic/versions/009_chunk_provenance.py` | Chunk text provenance (native vs OCR) + OCR confidence/engine. | 2 | 3/3 | — |
 | `scripts/__init__.py` | Repository scripts (fetchers, validators, generators). | 0 | 1/1 | — |
+| `scripts/annotation_mutants.py` | Prove which surviving mutants fall only inside type-annotation AST nodes. | 6 | 9/9 | — |
 | `scripts/bench.py` | Reproducible micro-benchmarks (median + IQR, fixed seed, real environment). | 3 | 5/6 | — |
 | `scripts/check_docs_only.py` | Verify a diff changes no executable code — documentation-only proof. | 1 | 8/14 | — |
 | `scripts/check_secrets.py` | Pattern-based secret scan of tracked files (CI + local). | 4 | 5/5 | — |
@@ -136,7 +146,7 @@
 | `scripts/data/annotate.py` | Human annotation CLI for contradiction candidates (DA5). | 13 | 14/15 | — |
 | `scripts/data/build_candidates.py` | Build DA2 contradiction candidates from the real corpus (independent miner). | 2 | 3/3 | — |
 | `scripts/data/build_corpus.py` | Fetch, select, PII-scan and normalize a real PT-PT corpus (DA1). | 4 | 6/7 | — |
-| `scripts/data/build_questions.py` | Constructed temporal QA from real stored versions (DA3). | 3 | 5/6 | — |
+| `scripts/data/build_questions.py` | Constructed temporal QA from real stored versions (DA3). | 9 | 14/15 | — |
 | `scripts/data/client.py` | Polite, resumable HTTP client for data fetchers (DA1). | 3 | 7/10 | — |
 | `scripts/data/eval_external_nli.py` | External NLI proxy evaluation (DA4) — EXTERNAL VALIDATION, NOT B8. | 9 | 12/13 | — |
 | `scripts/data/fetchers/__init__.py` | Fetchers implementing a common interface (DA1). | 0 | 1/1 | — |
@@ -162,12 +172,15 @@
 | `scripts/eval/silver/run_silver.py` | Silver run driver (LS1–LS3). Real local Ollama annotation; cached; resumable. | 2 | 7/7 | — |
 | `scripts/eval/silver/schema.py` | Provenance-tier schema validator (LS8 honesty). | 3 | 4/5 | — |
 | `scripts/gen_config_docs.py` | Generate `docs/reference/configuration.md` from the settings model. | 1 | 3/3 | — |
+| `scripts/gen_human_todo.py` | Generate docs/HUMAN_TODO.md from gates.yaml + the recorded gate statuses. | 1 | 2/3 | — |
 | `scripts/gen_module_map.py` | Generate `docs/MODULE_MAP.md`: inventory of every module + docstring coverage. | 1 | 5/6 | — |
 | `scripts/gen_openapi.py` | Generate `docs/openapi.json` from the app factory (production-safe config). | 1 | 2/2 | — |
 | `scripts/gen_readiness_matrix.py` | Generate READINESS_MATRIX.md from READINESS_MATRIX.yaml (single source). | 1 | 2/2 | — |
+| `scripts/mutation_score.py` | Mutation-score ratchet for a cosmic-ray session. | 2 | 3/3 | — |
 | `scripts/ops/__init__.py` | Operational scripts (backup/restore drill, readiness). | 0 | 1/1 | — |
 | `scripts/ops/backup_restore.py` | Backup + automated local restore drill (package 2). | 6 | 7/12 | — |
-| `scripts/readiness.py` | Gate-by-gate readiness runner (package 7). | 6 | 7/7 | — |
+| `scripts/readiness.py` | Gate-by-gate readiness runner (package 7). | 14 | 16/17 | — |
+| `scripts/verify_gate.py` | One-command verifiers for the human/external readiness gates. | 15 | 16/21 | — |
 | `benchmark/__init__.py` | Benchmark harnesses (evaluation + annotation drafting; no production code). | 0 | 1/1 | — |
 | `benchmark/eval_contradictions.py` | Contradiction evaluation + calibration (Phase 3, B8). | 9 | 11/14 | — |
 | `benchmark/eval_diff.py` | Diff semantic evaluation (Fase 2 §13 + task). | 9 | 13/16 | — |

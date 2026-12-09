@@ -197,3 +197,11 @@ class TestCLI:
         )
 
         assert result.exit_code == 0
+
+
+def test_sync_sharepoint_without_token_exits_2(runner: CliRunner, monkeypatch) -> None:
+    """No Graph token: the command does nothing and says so (exit 2)."""
+    monkeypatch.delenv("PALIMPSESTO_GRAPH_TOKEN", raising=False)
+    result = runner.invoke(app, ["sync", "sharepoint", "--site-id", "s", "--drive-id", "d"])
+    assert result.exit_code == 2
+    assert "PALIMPSESTO_GRAPH_TOKEN" in result.output

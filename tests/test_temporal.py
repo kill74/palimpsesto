@@ -572,3 +572,104 @@ class TestTemporalError:
 
         assert str(error) == "Test error"
         assert isinstance(error, Exception)
+
+
+class TestAnalyzerEdges:
+    """Branches not exercised by the happy-path tests."""
+
+    async def test_find_supersedes_descending_and_already_superseded(self) -> None:
+        mock_session = AsyncMock()
+        v1 = DocumentVersion(
+            id=1,
+            document_id=1,
+            version_no=1,
+            content_hash="h1",
+            valid_from=date(2023, 1, 1),
+            status=VersionStatus.SUBSTITUIDA,
+        )
+        v2 = DocumentVersion(
+            id=2,
+            document_id=1,
+            version_no=2,
+            content_hash="h2",
+            valid_from=date(2024, 1, 1),
+            status=VersionStatus.VIGENTE,
+            supersedes_id=1,
+        )
+        result = MagicMock()
+        result.scalars.return_value.all.return_value = [v2, v1]  # descending valid_from
+        mock_session.execute.return_value = result
+
+        candidates = await TemporalAnalyzer(session=mock_session).find_supersedes_candidates(
+            document_id=1
+        )
+
+        assert candidates == []  # already superseded -> skipped
+
+    async def test_find_supersedes_error_is_temporal_error(self) -> None:
+        mock_session = AsyncMock()
+        mock_session.execute.side_effect = RuntimeError("db gone")
+        with pytest.raises(TemporalError, match="Supersedes detection failed"):
+            await TemporalAnalyzer(session=mock_session).find_supersedes_candidates(document_id=1)
+
+    async def test_diff_sections_rejects_nli_without_predict(self) -> None:
+        analyzer = TemporalAnalyzer(session=AsyncMock(), nli=object())
+        chunks = [Chunk(id=1, version_id=1, section="S", position=0, text="texto")]
+        with pytest.raises(TemporalError, match="nli must be NLIClassifier"):
+            await analyzer._diff_sections(chunks, chunks)
+
+    async def test_diff_sections_added_section_skips_summary(self) -> None:
+        from palimpsesto.llm.nli import FakeNLI
+
+        analyzer = TemporalAnalyzer(session=AsyncMock(), nli=FakeNLI())
+        chunks_a = [Chunk(id=1, version_id=1, section="A", position=0, text="texto base")]
+        chunks_b = [
+            Chunk(id=1, version_id=1, section="A", position=0, text="texto base"),
+            Chunk(id=2, version_id=1, section="B", position=1, text="secção nova"),
+        ]
+        changes = await analyzer._diff_sections(chunks_a, chunks_b)
+        added = [c for c in changes if c.change_type == "adicionada"]
+        assert added and added[0].summary is None
+
+    def test_compare_sections_duplicate_keys(self) -> None:
+        analyzer = TemporalAnalyzer(session=AsyncMock())
+        chunks_a = [
+            Chunk(id=1, version_id=1, section="S", position=0, text="igual"),
+            Chunk(id=2, version_id=1, section="S", position=1, text="igual"),
+        ]
+        chunks_b = [
+            Chunk(id=1, version_id=1, section="S", position=0, text="igual"),
+            Chunk(id=2, version_id=1, section="S", position=1, text="igual"),
+        ]
+        assert analyzer._compare_sections(chunks_a, chunks_b) == []
+
+    def test_calculate_similarity_no_words(self) -> None:
+        analyzer = TemporalAnalyzer(session=AsyncMock())
+        empty = [Chunk(id=1, version_id=1, section="S", position=0, text="")]
+        other = [Chunk(id=2, version_id=1, section="S", position=0, text="palavras")]
+        assert analyzer._calculate_similarity(empty, other) == 0.0
+
+    def test_generate_summary_counts_each_change_type(self) -> None:
+        from palimpsesto.temporal.analyzer import Change
+
+        analyzer = TemporalAnalyzer(session=AsyncMock())
+        version_a = DocumentVersion(
+            id=1, document_id=1, version_no=1, content_hash="a", valid_from=date(2023, 1, 1)
+        )
+        version_b = DocumentVersion(
+            id=2, document_id=1, version_no=2, content_hash="b", valid_from=date(2024, 1, 1)
+        )
+        no_modified = analyzer._generate_summary(
+            [
+                Change("adicionada"),
+                Change("removida"),
+                Change("reformulada_mesmo_significado"),
+            ],
+            version_a,
+            version_b,
+        )
+        with_modified = analyzer._generate_summary(
+            [Change("alterada_no_significado")], version_a, version_b
+        )
+        assert "added" in no_modified and "reformulated" in no_modified
+        assert "changed in meaning" in with_modified

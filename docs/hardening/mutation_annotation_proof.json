@@ -1,0 +1,1216 @@
+{
+  "adjusted_score": 92.07,
+  "excluded": 44,
+  "excluded_mutants": [
+    {
+      "annotation_proof": {
+        "node": "BinOp",
+        "root": "arg",
+        "span": [
+          266,
+          21,
+          266,
+          31
+        ]
+      },
+      "definition": "change_kind",
+      "job_id": "c8b26c1dbb8743d5bfd879546f198e87",
+      "operator": "core/ReplaceBinaryOperator_BitOr_Add",
+      "operator_args": "\"{}\"",
+      "span": [
+        266,
+        25,
+        266,
+        26
+      ]
+    },
+    {
+      "annotation_proof": {
+        "node": "BinOp",
+        "root": "arg",
+        "span": [
+          266,
+          21,
+          266,
+          31
+        ]
+      },
+      "definition": "change_kind",
+      "job_id": "32ffae349e5641f289fa54e8ae5a5182",
+      "operator": "core/ReplaceBinaryOperator_BitOr_BitAnd",
+      "operator_args": "\"{}\"",
+      "span": [
+        266,
+        25,
+        266,
+        26
+      ]
+    },
+    {
+      "annotation_proof": {
+        "node": "BinOp",
+        "root": "arg",
+        "span": [
+          266,
+          21,
+          266,
+          31
+        ]
+      },
+      "definition": "change_kind",
+      "job_id": "cc822de5a8a24467a5cde5b6cad759dc",
+      "operator": "core/ReplaceBinaryOperator_BitOr_BitXor",
+      "operator_args": "\"{}\"",
+      "span": [
+        266,
+        25,
+        266,
+        26
+      ]
+    },
+    {
+      "annotation_proof": {
+        "node": "BinOp",
+        "root": "arg",
+        "span": [
+          266,
+          21,
+          266,
+          31
+        ]
+      },
+      "definition": "change_kind",
+      "job_id": "0d696322eb684f66816724a2cd9d18ee",
+      "operator": "core/ReplaceBinaryOperator_BitOr_Div",
+      "operator_args": "\"{}\"",
+      "span": [
+        266,
+        25,
+        266,
+        26
+      ]
+    },
+    {
+      "annotation_proof": {
+        "node": "BinOp",
+        "root": "arg",
+        "span": [
+          266,
+          21,
+          266,
+          31
+        ]
+      },
+      "definition": "change_kind",
+      "job_id": "acc1a47c249d488ab10ead93ef3ca678",
+      "operator": "core/ReplaceBinaryOperator_BitOr_FloorDiv",
+      "operator_args": "\"{}\"",
+      "span": [
+        266,
+        25,
+        266,
+        26
+      ]
+    },
+    {
+      "annotation_proof": {
+        "node": "BinOp",
+        "root": "arg",
+        "span": [
+          266,
+          21,
+          266,
+          31
+        ]
+      },
+      "definition": "change_kind",
+      "job_id": "9fe54d207a3a4b4bb8b5204a2209d9cf",
+      "operator": "core/ReplaceBinaryOperator_BitOr_LShift",
+      "operator_args": "\"{}\"",
+      "span": [
+        266,
+        25,
+        266,
+        26
+      ]
+    },
+    {
+      "annotation_proof": {
+        "node": "BinOp",
+        "root": "arg",
+        "span": [
+          266,
+          21,
+          266,
+          31
+        ]
+      },
+      "definition": "change_kind",
+      "job_id": "9f1598c6c0034f4db3ebe4c46e7cd6da",
+      "operator": "core/ReplaceBinaryOperator_BitOr_Mod",
+      "operator_args": "\"{}\"",
+      "span": [
+        266,
+        25,
+        266,
+        26
+      ]
+    },
+    {
+      "annotation_proof": {
+        "node": "BinOp",
+        "root": "arg",
+        "span": [
+          266,
+          21,
+          266,
+          31
+        ]
+      },
+      "definition": "change_kind",
+      "job_id": "9b3c7ded43f0492fad98afd292b4cfd0",
+      "operator": "core/ReplaceBinaryOperator_BitOr_Mul",
+      "operator_args": "\"{}\"",
+      "span": [
+        266,
+        25,
+        266,
+        26
+      ]
+    },
+    {
+      "annotation_proof": {
+        "node": "BinOp",
+        "root": "arg",
+        "span": [
+          266,
+          21,
+          266,
+          31
+        ]
+      },
+      "definition": "change_kind",
+      "job_id": "0d8b585219474c3699657728b289f4e0",
+      "operator": "core/ReplaceBinaryOperator_BitOr_Pow",
+      "operator_args": "\"{}\"",
+      "span": [
+        266,
+        25,
+        266,
+        26
+      ]
+    },
+    {
+      "annotation_proof": {
+        "node": "BinOp",
+        "root": "arg",
+        "span": [
+          266,
+          21,
+          266,
+          31
+        ]
+      },
+      "definition": "change_kind",
+      "job_id": "9467dbea60e248fa8dce57a77ee79e55",
+      "operator": "core/ReplaceBinaryOperator_BitOr_RShift",
+      "operator_args": "\"{}\"",
+      "span": [
+        266,
+        25,
+        266,
+        26
+      ]
+    },
+    {
+      "annotation_proof": {
+        "node": "BinOp",
+        "root": "arg",
+        "span": [
+          266,
+          21,
+          266,
+          31
+        ]
+      },
+      "definition": "change_kind",
+      "job_id": "89bf658dcbfc4840a566713e9683d62d",
+      "operator": "core/ReplaceBinaryOperator_BitOr_Sub",
+      "operator_args": "\"{}\"",
+      "span": [
+        266,
+        25,
+        266,
+        26
+      ]
+    },
+    {
+      "annotation_proof": {
+        "node": "BinOp",
+        "root": "arg",
+        "span": [
+          266,
+          38,
+          266,
+          48
+        ]
+      },
+      "definition": "change_kind",
+      "job_id": "5701a40cebfa49c990db28311fcd1ecb",
+      "operator": "core/ReplaceBinaryOperator_BitOr_Add",
+      "operator_args": "\"{}\"",
+      "span": [
+        266,
+        42,
+        266,
+        43
+      ]
+    },
+    {
+      "annotation_proof": {
+        "node": "BinOp",
+        "root": "arg",
+        "span": [
+          266,
+          38,
+          266,
+          48
+        ]
+      },
+      "definition": "change_kind",
+      "job_id": "cddfac95e3534511991ad695d3ac3300",
+      "operator": "core/ReplaceBinaryOperator_BitOr_BitAnd",
+      "operator_args": "\"{}\"",
+      "span": [
+        266,
+        42,
+        266,
+        43
+      ]
+    },
+    {
+      "annotation_proof": {
+        "node": "BinOp",
+        "root": "arg",
+        "span": [
+          266,
+          38,
+          266,
+          48
+        ]
+      },
+      "definition": "change_kind",
+      "job_id": "5b435550b46e4adc9910e8c5cdc2fe33",
+      "operator": "core/ReplaceBinaryOperator_BitOr_BitXor",
+      "operator_args": "\"{}\"",
+      "span": [
+        266,
+        42,
+        266,
+        43
+      ]
+    },
+    {
+      "annotation_proof": {
+        "node": "BinOp",
+        "root": "arg",
+        "span": [
+          266,
+          38,
+          266,
+          48
+        ]
+      },
+      "definition": "change_kind",
+      "job_id": "c32cfbf9d55a4f32b1d071b49ac2f9ef",
+      "operator": "core/ReplaceBinaryOperator_BitOr_Div",
+      "operator_args": "\"{}\"",
+      "span": [
+        266,
+        42,
+        266,
+        43
+      ]
+    },
+    {
+      "annotation_proof": {
+        "node": "BinOp",
+        "root": "arg",
+        "span": [
+          266,
+          38,
+          266,
+          48
+        ]
+      },
+      "definition": "change_kind",
+      "job_id": "f56da0d7375f410ba901484ce0bbbcae",
+      "operator": "core/ReplaceBinaryOperator_BitOr_FloorDiv",
+      "operator_args": "\"{}\"",
+      "span": [
+        266,
+        42,
+        266,
+        43
+      ]
+    },
+    {
+      "annotation_proof": {
+        "node": "BinOp",
+        "root": "arg",
+        "span": [
+          266,
+          38,
+          266,
+          48
+        ]
+      },
+      "definition": "change_kind",
+      "job_id": "6d0a59a3699346dd900a118756af3bea",
+      "operator": "core/ReplaceBinaryOperator_BitOr_LShift",
+      "operator_args": "\"{}\"",
+      "span": [
+        266,
+        42,
+        266,
+        43
+      ]
+    },
+    {
+      "annotation_proof": {
+        "node": "BinOp",
+        "root": "arg",
+        "span": [
+          266,
+          38,
+          266,
+          48
+        ]
+      },
+      "definition": "change_kind",
+      "job_id": "b5bcf4127949473daccc1e68b2523d33",
+      "operator": "core/ReplaceBinaryOperator_BitOr_Mod",
+      "operator_args": "\"{}\"",
+      "span": [
+        266,
+        42,
+        266,
+        43
+      ]
+    },
+    {
+      "annotation_proof": {
+        "node": "BinOp",
+        "root": "arg",
+        "span": [
+          266,
+          38,
+          266,
+          48
+        ]
+      },
+      "definition": "change_kind",
+      "job_id": "c65e863021814b239575533056643420",
+      "operator": "core/ReplaceBinaryOperator_BitOr_Mul",
+      "operator_args": "\"{}\"",
+      "span": [
+        266,
+        42,
+        266,
+        43
+      ]
+    },
+    {
+      "annotation_proof": {
+        "node": "BinOp",
+        "root": "arg",
+        "span": [
+          266,
+          38,
+          266,
+          48
+        ]
+      },
+      "definition": "change_kind",
+      "job_id": "005afdd23f594147b1edf220952c3e8d",
+      "operator": "core/ReplaceBinaryOperator_BitOr_Pow",
+      "operator_args": "\"{}\"",
+      "span": [
+        266,
+        42,
+        266,
+        43
+      ]
+    },
+    {
+      "annotation_proof": {
+        "node": "BinOp",
+        "root": "arg",
+        "span": [
+          266,
+          38,
+          266,
+          48
+        ]
+      },
+      "definition": "change_kind",
+      "job_id": "d021eda3ddcb4b538337fe2b837a2428",
+      "operator": "core/ReplaceBinaryOperator_BitOr_RShift",
+      "operator_args": "\"{}\"",
+      "span": [
+        266,
+        42,
+        266,
+        43
+      ]
+    },
+    {
+      "annotation_proof": {
+        "node": "BinOp",
+        "root": "arg",
+        "span": [
+          266,
+          38,
+          266,
+          48
+        ]
+      },
+      "definition": "change_kind",
+      "job_id": "6bcfca0bfb77408b91de26ca46f61a6c",
+      "operator": "core/ReplaceBinaryOperator_BitOr_Sub",
+      "operator_args": "\"{}\"",
+      "span": [
+        266,
+        42,
+        266,
+        43
+      ]
+    },
+    {
+      "annotation_proof": {
+        "node": "BinOp",
+        "root": "arg",
+        "span": [
+          290,
+          14,
+          290,
+          24
+        ]
+      },
+      "definition": "classify_change",
+      "job_id": "d63747b08d2c4ae69a7cb6aec5cc6699",
+      "operator": "core/ReplaceBinaryOperator_BitOr_Add",
+      "operator_args": "\"{}\"",
+      "span": [
+        290,
+        18,
+        290,
+        19
+      ]
+    },
+    {
+      "annotation_proof": {
+        "node": "BinOp",
+        "root": "arg",
+        "span": [
+          290,
+          14,
+          290,
+          24
+        ]
+      },
+      "definition": "classify_change",
+      "job_id": "bc5f4a2aea3e4a6bbb91bbc96c428a4b",
+      "operator": "core/ReplaceBinaryOperator_BitOr_BitAnd",
+      "operator_args": "\"{}\"",
+      "span": [
+        290,
+        18,
+        290,
+        19
+      ]
+    },
+    {
+      "annotation_proof": {
+        "node": "BinOp",
+        "root": "arg",
+        "span": [
+          290,
+          14,
+          290,
+          24
+        ]
+      },
+      "definition": "classify_change",
+      "job_id": "420334b734204cd0bef98773d48e39be",
+      "operator": "core/ReplaceBinaryOperator_BitOr_BitXor",
+      "operator_args": "\"{}\"",
+      "span": [
+        290,
+        18,
+        290,
+        19
+      ]
+    },
+    {
+      "annotation_proof": {
+        "node": "BinOp",
+        "root": "arg",
+        "span": [
+          290,
+          14,
+          290,
+          24
+        ]
+      },
+      "definition": "classify_change",
+      "job_id": "b0acca758df346788f536ed8e295cf36",
+      "operator": "core/ReplaceBinaryOperator_BitOr_Div",
+      "operator_args": "\"{}\"",
+      "span": [
+        290,
+        18,
+        290,
+        19
+      ]
+    },
+    {
+      "annotation_proof": {
+        "node": "BinOp",
+        "root": "arg",
+        "span": [
+          290,
+          14,
+          290,
+          24
+        ]
+      },
+      "definition": "classify_change",
+      "job_id": "446b842b213744148f64b02f90118b5d",
+      "operator": "core/ReplaceBinaryOperator_BitOr_FloorDiv",
+      "operator_args": "\"{}\"",
+      "span": [
+        290,
+        18,
+        290,
+        19
+      ]
+    },
+    {
+      "annotation_proof": {
+        "node": "BinOp",
+        "root": "arg",
+        "span": [
+          290,
+          14,
+          290,
+          24
+        ]
+      },
+      "definition": "classify_change",
+      "job_id": "120eda9183d94c04b0721556d4bf966e",
+      "operator": "core/ReplaceBinaryOperator_BitOr_LShift",
+      "operator_args": "\"{}\"",
+      "span": [
+        290,
+        18,
+        290,
+        19
+      ]
+    },
+    {
+      "annotation_proof": {
+        "node": "BinOp",
+        "root": "arg",
+        "span": [
+          290,
+          14,
+          290,
+          24
+        ]
+      },
+      "definition": "classify_change",
+      "job_id": "c9cdcdd992a24550b775fdb8095f6f21",
+      "operator": "core/ReplaceBinaryOperator_BitOr_Mod",
+      "operator_args": "\"{}\"",
+      "span": [
+        290,
+        18,
+        290,
+        19
+      ]
+    },
+    {
+      "annotation_proof": {
+        "node": "BinOp",
+        "root": "arg",
+        "span": [
+          290,
+          14,
+          290,
+          24
+        ]
+      },
+      "definition": "classify_change",
+      "job_id": "68b83c7b521b4b3d8118962b8ecec794",
+      "operator": "core/ReplaceBinaryOperator_BitOr_Mul",
+      "operator_args": "\"{}\"",
+      "span": [
+        290,
+        18,
+        290,
+        19
+      ]
+    },
+    {
+      "annotation_proof": {
+        "node": "BinOp",
+        "root": "arg",
+        "span": [
+          290,
+          14,
+          290,
+          24
+        ]
+      },
+      "definition": "classify_change",
+      "job_id": "b1b2bbbbf46a4104b5af99d0d56b6a1c",
+      "operator": "core/ReplaceBinaryOperator_BitOr_Pow",
+      "operator_args": "\"{}\"",
+      "span": [
+        290,
+        18,
+        290,
+        19
+      ]
+    },
+    {
+      "annotation_proof": {
+        "node": "BinOp",
+        "root": "arg",
+        "span": [
+          290,
+          14,
+          290,
+          24
+        ]
+      },
+      "definition": "classify_change",
+      "job_id": "bcf468e753e14db68e0aedb56424a37f",
+      "operator": "core/ReplaceBinaryOperator_BitOr_RShift",
+      "operator_args": "\"{}\"",
+      "span": [
+        290,
+        18,
+        290,
+        19
+      ]
+    },
+    {
+      "annotation_proof": {
+        "node": "BinOp",
+        "root": "arg",
+        "span": [
+          290,
+          14,
+          290,
+          24
+        ]
+      },
+      "definition": "classify_change",
+      "job_id": "acfa5533e0bc48eeb30702f5a10cbc79",
+      "operator": "core/ReplaceBinaryOperator_BitOr_Sub",
+      "operator_args": "\"{}\"",
+      "span": [
+        290,
+        18,
+        290,
+        19
+      ]
+    },
+    {
+      "annotation_proof": {
+        "node": "BinOp",
+        "root": "arg",
+        "span": [
+          291,
+          14,
+          291,
+          24
+        ]
+      },
+      "definition": "classify_change",
+      "job_id": "650343aaecd941a3b8e0499149c99865",
+      "operator": "core/ReplaceBinaryOperator_BitOr_Add",
+      "operator_args": "\"{}\"",
+      "span": [
+        291,
+        18,
+        291,
+        19
+      ]
+    },
+    {
+      "annotation_proof": {
+        "node": "BinOp",
+        "root": "arg",
+        "span": [
+          291,
+          14,
+          291,
+          24
+        ]
+      },
+      "definition": "classify_change",
+      "job_id": "e282ecdd2c3044aea09cb3fb2be0a868",
+      "operator": "core/ReplaceBinaryOperator_BitOr_BitAnd",
+      "operator_args": "\"{}\"",
+      "span": [
+        291,
+        18,
+        291,
+        19
+      ]
+    },
+    {
+      "annotation_proof": {
+        "node": "BinOp",
+        "root": "arg",
+        "span": [
+          291,
+          14,
+          291,
+          24
+        ]
+      },
+      "definition": "classify_change",
+      "job_id": "8a9699d549db443fa26de11149199e5c",
+      "operator": "core/ReplaceBinaryOperator_BitOr_BitXor",
+      "operator_args": "\"{}\"",
+      "span": [
+        291,
+        18,
+        291,
+        19
+      ]
+    },
+    {
+      "annotation_proof": {
+        "node": "BinOp",
+        "root": "arg",
+        "span": [
+          291,
+          14,
+          291,
+          24
+        ]
+      },
+      "definition": "classify_change",
+      "job_id": "83a7c01d30834cd3a84b65f878818a9d",
+      "operator": "core/ReplaceBinaryOperator_BitOr_Div",
+      "operator_args": "\"{}\"",
+      "span": [
+        291,
+        18,
+        291,
+        19
+      ]
+    },
+    {
+      "annotation_proof": {
+        "node": "BinOp",
+        "root": "arg",
+        "span": [
+          291,
+          14,
+          291,
+          24
+        ]
+      },
+      "definition": "classify_change",
+      "job_id": "0fdeb90ac9dd457dbbe4b14ef3fc7ced",
+      "operator": "core/ReplaceBinaryOperator_BitOr_FloorDiv",
+      "operator_args": "\"{}\"",
+      "span": [
+        291,
+        18,
+        291,
+        19
+      ]
+    },
+    {
+      "annotation_proof": {
+        "node": "BinOp",
+        "root": "arg",
+        "span": [
+          291,
+          14,
+          291,
+          24
+        ]
+      },
+      "definition": "classify_change",
+      "job_id": "e2f84299611140e6a274f46ba59e8fab",
+      "operator": "core/ReplaceBinaryOperator_BitOr_LShift",
+      "operator_args": "\"{}\"",
+      "span": [
+        291,
+        18,
+        291,
+        19
+      ]
+    },
+    {
+      "annotation_proof": {
+        "node": "BinOp",
+        "root": "arg",
+        "span": [
+          291,
+          14,
+          291,
+          24
+        ]
+      },
+      "definition": "classify_change",
+      "job_id": "f0336b4512e04ccfac8f5a383f8876c2",
+      "operator": "core/ReplaceBinaryOperator_BitOr_Mod",
+      "operator_args": "\"{}\"",
+      "span": [
+        291,
+        18,
+        291,
+        19
+      ]
+    },
+    {
+      "annotation_proof": {
+        "node": "BinOp",
+        "root": "arg",
+        "span": [
+          291,
+          14,
+          291,
+          24
+        ]
+      },
+      "definition": "classify_change",
+      "job_id": "8a8c2e560476493bb51635856dc098c2",
+      "operator": "core/ReplaceBinaryOperator_BitOr_Mul",
+      "operator_args": "\"{}\"",
+      "span": [
+        291,
+        18,
+        291,
+        19
+      ]
+    },
+    {
+      "annotation_proof": {
+        "node": "BinOp",
+        "root": "arg",
+        "span": [
+          291,
+          14,
+          291,
+          24
+        ]
+      },
+      "definition": "classify_change",
+      "job_id": "dd7b6800d2ab49b284c540237ac5afd5",
+      "operator": "core/ReplaceBinaryOperator_BitOr_Pow",
+      "operator_args": "\"{}\"",
+      "span": [
+        291,
+        18,
+        291,
+        19
+      ]
+    },
+    {
+      "annotation_proof": {
+        "node": "BinOp",
+        "root": "arg",
+        "span": [
+          291,
+          14,
+          291,
+          24
+        ]
+      },
+      "definition": "classify_change",
+      "job_id": "4219cb2b5e3d4e4ca469b98964388f66",
+      "operator": "core/ReplaceBinaryOperator_BitOr_RShift",
+      "operator_args": "\"{}\"",
+      "span": [
+        291,
+        18,
+        291,
+        19
+      ]
+    },
+    {
+      "annotation_proof": {
+        "node": "BinOp",
+        "root": "arg",
+        "span": [
+          291,
+          14,
+          291,
+          24
+        ]
+      },
+      "definition": "classify_change",
+      "job_id": "18231f63595244f7a74328e2079ad3a4",
+      "operator": "core/ReplaceBinaryOperator_BitOr_Sub",
+      "operator_args": "\"{}\"",
+      "span": [
+        291,
+        18,
+        291,
+        19
+      ]
+    }
+  ],
+  "kept": 18,
+  "kept_mutants": [
+    {
+      "annotation_proof": null,
+      "definition": null,
+      "job_id": "a3eff7d0ffd14f2cb4037f2217e47817",
+      "operator": "core/ReplaceTrueWithFalse",
+      "operator_args": "\"{}\"",
+      "span": [
+        95,
+        61,
+        95,
+        65
+      ]
+    },
+    {
+      "annotation_proof": null,
+      "definition": "extract_numbers_and_dates",
+      "job_id": "a79e19bff46140459d2b401ad5c8d969",
+      "operator": "core/NumberReplacer",
+      "operator_args": "\"{}\"",
+      "span": [
+        160,
+        44,
+        160,
+        45
+      ]
+    },
+    {
+      "annotation_proof": null,
+      "definition": "extract_negations",
+      "job_id": "d6d808eac3fb4250a9a1134d37ecb749",
+      "operator": "core/NumberReplacer",
+      "operator_args": "\"{}\"",
+      "span": [
+        175,
+        20,
+        175,
+        21
+      ]
+    },
+    {
+      "annotation_proof": null,
+      "definition": "signatures_differ",
+      "job_id": "843d53f462b545b699bdd02a1cb62b9b",
+      "operator": "core/ReplaceComparisonOperator_NotEq_Gt",
+      "operator_args": "\"{}\"",
+      "span": [
+        197,
+        20,
+        197,
+        22
+      ]
+    },
+    {
+      "annotation_proof": null,
+      "definition": "signatures_differ",
+      "job_id": "9d79710a2f0c480aa15956fdceb336b0",
+      "operator": "core/ReplaceComparisonOperator_NotEq_IsNot",
+      "operator_args": "\"{}\"",
+      "span": [
+        197,
+        20,
+        197,
+        22
+      ]
+    },
+    {
+      "annotation_proof": null,
+      "definition": "signatures_differ",
+      "job_id": "b013ae5e3777423588cc59b670277705",
+      "operator": "core/ReplaceComparisonOperator_NotEq_Lt",
+      "operator_args": "\"{}\"",
+      "span": [
+        197,
+        20,
+        197,
+        22
+      ]
+    },
+    {
+      "annotation_proof": null,
+      "definition": "extract_modalities",
+      "job_id": "f7bd9a4983504f37a06c78dd1e9b6009",
+      "operator": "core/NumberReplacer",
+      "operator_args": "\"{}\"",
+      "span": [
+        232,
+        27,
+        232,
+        28
+      ]
+    },
+    {
+      "annotation_proof": null,
+      "definition": "_entity_tokens",
+      "job_id": "441d2b11d0ba45048ff2b0362de87c61",
+      "operator": "core/NumberReplacer",
+      "operator_args": "\"{}\"",
+      "span": [
+        247,
+        19,
+        247,
+        20
+      ]
+    },
+    {
+      "annotation_proof": null,
+      "definition": "change_kind",
+      "job_id": "afe54894b1c648dea3302b7e31a80aac",
+      "operator": "core/AddNot",
+      "operator_args": "\"{}\"",
+      "span": [
+        277,
+        7,
+        277,
+        34
+      ]
+    },
+    {
+      "annotation_proof": null,
+      "definition": "change_kind",
+      "job_id": "659b48c18dd941fa94799ca32c789cb5",
+      "operator": "core/ReplaceComparisonOperator_Is_IsNot",
+      "operator_args": "\"{}\"",
+      "span": [
+        277,
+        11,
+        277,
+        13
+      ]
+    },
+    {
+      "annotation_proof": null,
+      "definition": "change_kind",
+      "job_id": "d4e66269e3504469b387b1753dedee9b",
+      "operator": "core/ReplaceAndWithOr",
+      "operator_args": "\"{}\"",
+      "span": [
+        277,
+        19,
+        277,
+        22
+      ]
+    },
+    {
+      "annotation_proof": null,
+      "definition": "change_kind",
+      "job_id": "58ea283ce343498ba3ad13de92774538",
+      "operator": "core/ReplaceComparisonOperator_Is_IsNot",
+      "operator_args": "\"{}\"",
+      "span": [
+        277,
+        27,
+        277,
+        29
+      ]
+    },
+    {
+      "annotation_proof": null,
+      "definition": "classify_change",
+      "job_id": "3ed7e21d87114969a1cb552b4b8c917f",
+      "operator": "core/AddNot",
+      "operator_args": "\"{}\"",
+      "span": [
+        300,
+        7,
+        300,
+        44
+      ]
+    },
+    {
+      "annotation_proof": null,
+      "definition": "classify_change",
+      "job_id": "6628d65c858d4accb05d12a915bc47dc",
+      "operator": "core/ReplaceComparisonOperator_Is_IsNot",
+      "operator_args": "\"{}\"",
+      "span": [
+        300,
+        16,
+        300,
+        18
+      ]
+    },
+    {
+      "annotation_proof": null,
+      "definition": "classify_change",
+      "job_id": "4f157aeac45b46708b186c8abb6ee89e",
+      "operator": "core/ReplaceAndWithOr",
+      "operator_args": "\"{}\"",
+      "span": [
+        300,
+        24,
+        300,
+        27
+      ]
+    },
+    {
+      "annotation_proof": null,
+      "definition": "classify_change",
+      "job_id": "0919fd86dd1040bdacb69cb1d76a4f1e",
+      "operator": "core/ReplaceComparisonOperator_Is_IsNot",
+      "operator_args": "\"{}\"",
+      "span": [
+        300,
+        37,
+        300,
+        39
+      ]
+    },
+    {
+      "annotation_proof": null,
+      "definition": "classify_change",
+      "job_id": "54244a41d4064472b92e2be3376984f6",
+      "operator": "core/ReplaceComparisonOperator_Eq_LtE",
+      "operator_args": "\"{}\"",
+      "span": [
+        319,
+        38,
+        319,
+        40
+      ]
+    },
+    {
+      "annotation_proof": null,
+      "definition": "classify_change",
+      "job_id": "0c427ff8fc5e471ba5e76409d266952d",
+      "operator": "core/ReplaceComparisonOperator_Eq_LtE",
+      "operator_args": "\"{}\"",
+      "span": [
+        319,
+        68,
+        319,
+        70
+      ]
+    }
+  ],
+  "killed": 209,
+  "module": "src/palimpsesto/temporal/classify.py",
+  "raw_score": 77.12,
+  "rule": "mutated span fully inside a type-annotation AST node",
+  "survived": 62
+}
