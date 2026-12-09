@@ -51,3 +51,9 @@ _(first entry added with P1)_
 - **Choice:** 13 more behaviour-level tests (NLI mirror/unavailable, change_kind boundaries, signature list equality/order, entity-token scanning, number words, modality flip) → 194 killed / 77 survived = **71.59%**. `make mutation` floor is now **71**.
 - **Why:** each test pins a real branch; the score is measured, never estimated. **Still short of 80%**; ~44 survivors are equivalent annotation-union mutants.
 - **Reverse:** lower the floor and drop the tests.
+
+## Mutation ratchet raised to 74 (2026-12-08, E4 round 2)
+- **Context:** 71.59% after round 1; survivors concentrated in value-vs-identity comparisons, list directions and entity scanning.
+- **Choice:** 8 more tests (unavailable status never reformulada, contradiction under `<=`, labels/scores kept, descending numbers, modality both directions, value equality, extractor order, multi-space entities) → **201 killed / 70 survived = 74.17%**. Floor now **74**.
+- **Why not 80%:** the remaining survivors are mostly equivalent mutants (annotation unions) or mutations of code whose outcome is identical (defensive branches). No test is written just to kill a mutant.
+- **Reverse:** lower the floor and drop the tests.

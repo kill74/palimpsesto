@@ -344,3 +344,62 @@ class TestMutationHardening:
         from palimpsesto.temporal.classify import _semantic_risk
 
         assert _semantic_risk("é permitido", "é proibido") is True
+
+
+class TestMutationHardeningRound2:
+    """Pin value comparisons and both list directions."""
+
+    async def test_unavailable_status_never_becomes_reformulada(self) -> None:
+        old, new = "O prazo é longo.", "O prazo é extenso."
+        nli = FakeNLI(
+            results={
+                (old, new): NLIResult(label="entailment", score=0.9, nli_status="ok"),
+                (new, old): NLIResult(label="entailment", score=0.9, nli_status="unavailable"),
+            }
+        )
+        result = await classify_change(old, new, nli)
+        assert result.change_type is ChangeType.ALTERADA_NO_SIGNIFICADO
+
+    async def test_contradiction_is_not_entailment_under_le(self) -> None:
+        old, new = "O prazo é longo.", "O prazo é extenso."
+        for ab, ba in (("contradiction", "entailment"), ("entailment", "contradiction")):
+            nli = FakeNLI(
+                results={
+                    (old, new): NLIResult(label=ab, score=0.9),  # type: ignore[arg-type]
+                    (new, old): NLIResult(label=ba, score=0.9),  # type: ignore[arg-type]
+                }
+            )
+            result = await classify_change(old, new, nli)
+            assert result.change_type is ChangeType.ALTERADA_NO_SIGNIFICADO
+
+    async def test_reformulated_keeps_labels_and_scores(self) -> None:
+        old, new = "O prazo é longo.", "O prazo é extenso."
+        result = await classify_change(old, new, _nli_bidirectional_entail())
+        assert result.nli_ab == "entailment" and result.nli_ba == "entailment"
+        assert result.nli_ab_score is not None and result.nli_ba_score is not None
+
+    def test_signature_descending_numbers(self) -> None:
+        assert signatures_differ("60 dias", "30 dias") is True
+
+    def test_semantic_risk_modality_both_directions(self) -> None:
+        from palimpsesto.temporal.classify import _semantic_risk
+
+        assert _semantic_risk("é permitido", "é proibido") is True
+        assert _semantic_risk("é proibido", "é permitido") is True
+
+    def test_change_kind_compares_values_not_identity(self) -> None:
+        from palimpsesto.temporal.classify import change_kind
+
+        assert change_kind("A-B".replace("-", " "), "A B") == "identical"
+
+    def test_extractors_keep_order_and_all_matches(self) -> None:
+        from palimpsesto.temporal.classify import extract_modalities
+
+        assert extract_modalities("proibido permitido") == ["permitido", "proibido"]
+        assert extract_negations("não nunca") == ["não", "nunca"]
+
+    def test_entity_tokens_multispace_and_punctuation(self) -> None:
+        from palimpsesto.temporal.classify import _entity_tokens
+
+        assert _entity_tokens("?   Conselho") == set()
+        assert _entity_tokens("Conselho   Nacional") == {"Nacional"}

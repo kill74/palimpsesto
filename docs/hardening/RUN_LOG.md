@@ -37,7 +37,7 @@
 | E1 | constructed-question generator fixes | DONE | run/08-readiness-verifiers | (see git) | #44 | 60 clean items; 0 deterministic flags; LLM 60/60 saturated | human spot-check |
 | E2 | SharePoint wired into ingest | DONE | run/08-readiness-verifiers | (see git) | #44 | service + CLI + admin API (audited) + download + resume tested; live run is H9 | live Graph (human) |
 | E3 | OCR persistence + real accuracy | DONE | run/08-readiness-verifiers | (see git) | #44 | migration 009; OCR invoked opt-in; low_confidence no diff; SYNTHETIC n=5 exact 5/5 (real-world accuracy NOT claimed) | none |
-| E4 | mutation testing + branch coverage | PARTIAL | run/08-readiness-verifiers | (see git) | #44 | cosmic-ray on classify.py: 71.59% killed (271 mutants; baseline 57.56%); ratchet floor 71; branch coverage not raised (86%) | raise to 80% / 90% |
+| E4 | mutation testing + branch coverage | PARTIAL | run/08-readiness-verifiers | (see git) | #44 | cosmic-ray on classify.py: 74.17% killed (271 mutants; baseline 57.56%); ratchet floor 74; branch coverage not raised (86%) | raise to 80% / 90% |
 | E5 | kind deploy/rolling/rollback | DONE | run/08-readiness-verifiers | (see git) | #44 | kind drill: migration 001->009, rolling update + rollback, non-root/read-only, PDB, NetworkPolicy | none |
 
 > **Honest state:** E0, §5, E1, E2, E3, E5 done; E4 partial (mutation 65.68%, coverage 86%). §8 is NOT satisfied,
