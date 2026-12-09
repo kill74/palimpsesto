@@ -40,8 +40,17 @@
 | E4 | mutation testing + branch coverage | DONE | run/08-readiness-verifiers | (see git) | #44 | cosmic-ray classify.py 271 mutants: raw 77.12% (209 killed), adjusted **92.07%** (209/227; 44 annotation-only survivors proven by AST, rule fixed before scoring); branch coverage **94.06%** (`--cov-branch`, 921 unit tests), fail_under 85→90; critical modules ≥95% | none |
 | E5 | kind deploy/rolling/rollback | DONE | run/08-readiness-verifiers | (see git) | #44 | kind drill: migration 001->009, rolling update + rollback, non-root/read-only, PDB, NetworkPolicy | none |
 
-> **Honest state:** E0, §5, E1, E2, E3, E5 done; E4 partial (mutation 65.68%, coverage 86%). §8 is NOT satisfied,
-> so this run does not claim "AI-side complete" or "COMPLETE".
+> **Run status: COMPLETE (2026-12-09).** E0–E5 and §5 are done. PR [#44](https://github.com/kill74/palimpsesto/pull/44)
+> was merged and `main` (`ff0681c`) re-verified: readiness re-run 10/10 agent gates PASS, 0 FAIL;
+> 10 human/external gates remain NOT_VERIFIED (outside the AI side). The verdict remains
+> NOT PRODUCTION READY until those inputs exist.
+
+## §8 completion evidence (verified one by one on main `ff0681c`)
+1. **Every agent-owned gate PASS** — `python scripts/readiness.py` on main: PASS 10 · FAIL 0 · NOT_VERIFIED 10; "agent-owned gates 10/10 PASS". Human/external remain NOT_VERIFIED by design.
+2. **Every agent-owned matrix row DONE** — `docs/hardening/READINESS_MATRIX.yaml`: no `status: PARTIAL` left for owner `agent` (remaining PARTIAL are WP9 external, READY-2 external, LS1-IND environment; human items are HUMAN_BLOCKED).
+3. **E4 mutation target** — cosmic-ray on `temporal/classify.py` re-run on main: 271 mutants, 209 killed / 62 survived = 77.12% raw; 44 survivors mechanically proven annotation-only (`scripts/annotation_mutants.py`, `docs/hardening/mutation_annotation_proof.json`) → **92.07% adjusted** (209/227), target ≥80% met; `make mutation` floor 77.
+4. **E4 branch coverage target** — `pytest -m "not integration" --cov=palimpsesto --cov-branch`: **94.06%** (921 unit tests); `fail_under` and CI ratchet raised 85→90; critical modules ≥95% (auth 97, rbac 100, db/session 97, data_lifecycle 100, temporal ≥98, contradictions ≥99, retrieval/temporal 99).
+5. **Merged + main verified** — PR #44 merged as `ff0681c`; `git pull --ff-only` clean; full gate re-run green on main (unit 921, integration 25+2 skipped, docs-check, bandit, pip-audit, secret scan, restore drill, mutation).
 
 ## Already done before this run (do not redo)
 circuit breaker, graceful shutdown, cancellation, backup/restore drill, readiness runner, N↔M alignment, rename, normalization, NLI fail-safe, ReDoS test, coverage 89%, silver/constructed pipeline, /ready + /metrics, JSON logging, OTel, Redis rate limiting, migration 005, secret scan, trivy + SBOM.
