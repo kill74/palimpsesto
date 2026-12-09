@@ -48,7 +48,7 @@ Status reflects `main` and the current CI state.
 | **Semantic diff** | Section alignment (cosine + `linear_sum_assignment`, positional fallback); `inalterada`, `adicionada`, `removida`, `alterada_no_significado`, `reformulada_mesmo_significado`; SHA-256; numeric/date/negation rules; symmetric NLI; grounded summaries. | Implemented |
 | **Substitution** | `supersedes` candidate detection (title, similarity, dates, `revoga`/`altera`/`substitui`/`em vez de`); scored suggestions, never applied automatically. | Implemented |
 | **Contradictions** | Time-valid, cross-document candidates; `nli_only`/`rules_only`/`hybrid`; symmetric NLI; numeric rules; hard negatives; batching; cache; review state machine; API + Q&A warnings. | **B1–B7 implemented; B8 awaits `human_verified` data (0/40)** |
-| **Connectors** | Local folders (v1). SharePoint / Microsoft Graph. | v1; SharePoint v2 |
+| **Connectors** | Local folders (v1). SharePoint / Microsoft Graph (delta sync, wired into ingest). | Local v1; SharePoint v2; live Graph tenant **NOT_VERIFIED** |
 | **Evaluation** | Reproducible baselines B0–B3, seeded runs, bootstrap 95%, `eval_runs`; diff / contradiction / NLI-backend tools; LLM-**silver** and **constructed** exploratory sets. | Pipeline implemented; silver + constructed available; real B8 evaluation requires human-verified gold |
 | **Data acquisition** | Manifest-validated fetch (licence/PII gates), seeded document selection, independent change miner, constructed temporal QA. | Implemented for sources with verifiable licences |
 
@@ -97,7 +97,7 @@ The application is layered, typed, asynchronous (FastAPI, asyncpg, SQLAlchemy 2 
 
 A version is valid on date `d` when `valid_from <= d AND (valid_to IS NULL OR d < valid_to)`. Revoked excluded. `as_of` exclusive upper bound.
 
-> `as_of` filtering is implemented. `ingested_at` is stored. **`known_at` / "what the system knew on a date" filtering is not implemented in v0.1.0.**
+> `as_of` filtering is implemented. `ingested_at` is stored. `known_at` ("what the system knew on a date") is implemented as the `known_as_of` filter on `/search` and `/ask` (ADR 0002); diff/contradiction endpoints do not expose it, and an explicit `valid_to` set at creation is reconstructed as open for times before a later supersede (documented approximation).
 
 ### State machines
 
@@ -326,13 +326,13 @@ erDiagram
 
 ### Known limitations
 
-- `as_of` implemented; **`known_at` not.** 
+- `as_of` and `known_as_of` (`/search`, `/ask`) implemented; `known_as_of` not exposed on diff/contradiction endpoints; historical reconstruction approximates explicit `valid_to` (ADR 0002). 
 - Alignment **1↔1**; split/merge **1→N / N→1 not tracked.** 
 - Numeric regex not total; numeric grounding necessary-not-sufficient. 
 - NLI not guaranteed available/correct; `nli_status=unavailable`. 
 - No embeddings → `positional`; similarity not type guarantee. 
 - Renamed section→add+remove; `section=None`; metadata noise. 
-- No OCR; SharePoint v2. 
+- OCR is opt-in (`[ocr]` extra / `Dockerfile.ocr`); real-world accuracy NOT verified (synthetic control only). SharePoint v2 is wired into ingest; live Graph tenant NOT verified. 
 - **B8 / Phase 4 remains HUMAN-BLOCKED: 0/40 `human_verified`. Not production.** Silver (LLM-annotated) and constructed results exist but are **NOT B8**. 
 - Hybrid thresholds uncalibrated without gold (calibration = proxy only); summary may fall back. 
 
@@ -406,8 +406,8 @@ BM25 GIN; pgvector `ivfflat`; `linear_sum_assignment`; candidate filter + `max_p
 
 See `PALIMPSESTO.md` §15 + `CHANGELOG.md`. 
 
-- **Completed:** F1; F2/2.5; F3 B1–B7; F4 pipeline; F5; lint; Docker; CI; Pages; v0.1.0. 
-- **In progress:** SharePoint; `known_at`; B8 harness. 
+- **Completed:** F1; F2/2.5; F3 B1–B7; F4 pipeline; F5; lint; Docker; CI; Pages; v0.1.0; SharePoint v2; `known_at`; OCR (opt-in). 
+- **In progress:** B8 harness (needs human-verified data); live SharePoint/Graph verification. 
 - **Available now (NOT B8):** real PT-PT corpus pipeline; LLM-silver standard (54 `llm_silver` / 106 `needs_human`, controls passed); constructed temporal QA (150 items, exploratory eval); blind 40-item human-validation sample.
 - **Requires human-verified data:** B8 `contradiction_gold.yaml` ≥40 (`human_verified`); `questions.yaml`; real `make eval`. 
 - **Further:** N:M split/merge; offline mDeBERTa; per-user; Rust `PyO3`. 
