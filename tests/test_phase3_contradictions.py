@@ -221,3 +221,22 @@ def test_cache_key_includes_every_result_affecting_input() -> None:
     assert c.key("a", "b", "m", "nli_only", 0.3, 0.9) != base  # threshold
     assert c.key("a", "b", "m", "hybrid", 0.7, 0.9) != base  # mode
     assert c.key("a", "b", "m", "nli_only", 0.7, 0.5) != base  # similarity
+
+
+class TestStateMachineEdges:
+    def test_same_status_is_idempotent(self) -> None:
+        from palimpsesto.contradictions.states import assert_transition, transition
+        from palimpsesto.db.models import ContradictionStatus
+
+        assert_transition(ContradictionStatus.PENDENTE, ContradictionStatus.PENDENTE)
+        assert transition(ContradictionStatus.PENDENTE, ContradictionStatus.PENDENTE) is (
+            ContradictionStatus.PENDENTE
+        )
+
+    def test_reopen_requires_confirmada(self) -> None:
+        from palimpsesto.contradictions.states import InvalidTransitionError, reopen
+        from palimpsesto.db.models import ContradictionStatus
+
+        assert reopen(ContradictionStatus.CONFIRMADA) is ContradictionStatus.PENDENTE
+        with pytest.raises(InvalidTransitionError, match="Only confirmada"):
+            reopen(ContradictionStatus.PENDENTE)

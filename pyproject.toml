@@ -214,11 +214,12 @@ filterwarnings = ["ignore::DeprecationWarning"]
 
 [tool.coverage.run]
 source = ["src/palimpsesto"]
+branch = true
 omit = ["*/tests/*"]
 
 [tool.coverage.report]
 show_missing = true
-fail_under = 85
+fail_under = 90
 
 
 [tool.interrogate]

@@ -273,3 +273,59 @@ def test_sections_carry_ocr_provenance() -> None:
     section = extract_sections(chunks)[0]
     assert section.text_source == "ocr"
     assert section.ocr_confidence == 0.4
+
+
+class TestHelperEdges:
+    def test_section_match_title_precedence(self) -> None:
+        from palimpsesto.temporal.align import SectionMatch
+
+        a = _sec("A", "texto", 0, None)
+        b = _sec("B", "texto", 0, None)
+        assert SectionMatch(a, b, 1.0, "aligned").title == "B"
+        assert SectionMatch(a, None, None, "removed").title == "A"
+        assert SectionMatch(None, None, None, "removed").title is None
+
+    def test_mean_embedding_mismatched_dims_is_none(self) -> None:
+        from palimpsesto.temporal.align import _mean_embedding
+
+        assert _mean_embedding([[1.0, 2.0], [3.0, 4.0]]) == [2.0, 3.0]
+        assert _mean_embedding([None, None]) is None
+
+    def test_lexical_similarity_empty_side(self) -> None:
+        from palimpsesto.temporal.align import _lexical_similarity
+
+        assert _lexical_similarity("", "texto") == 0.0
+
+    def test_metadata_section_with_body_uses_pattern(self) -> None:
+        from palimpsesto.temporal.align import DEFAULT_METADATA_PATTERNS, _is_metadata_section
+
+        assert _is_metadata_section("Versão 1 - 2023", "conteúdo real", None)
+        assert not _is_metadata_section("Artigo 1", "conteúdo real", DEFAULT_METADATA_PATTERNS)
+
+    def test_annotate_nm_skips_already_marked_and_empty_aligned(self) -> None:
+        from palimpsesto.temporal.align import SectionMatch, _annotate_nm
+
+        a = _sec("A", "parte", 0, None)
+        b = _sec("B", "parte", 0, None)
+        marked = SectionMatch(a, b, None, "aligned", match_kind="split")
+        added = SectionMatch(None, _sec("N", "texto novo longo", 1, None), None, "added")
+        out = _annotate_nm([marked, added])
+        assert out[0].match_kind == "split"
+        assert out[1].match_kind == "aligned"  # no aligned parent to attach to
+
+    def test_annotate_nm_split_and_merge_scan_aligned(self) -> None:
+        from palimpsesto.temporal.align import SectionMatch, _annotate_nm
+
+        parent_a = _sec("A", "primeira parte do texto completo. segunda parte do texto completo.", 0, None)
+        parent_b = _sec("A", "primeira parte do texto completo. segunda parte do texto completo.", 0, None)
+        other_a = _sec("Z", "texto independente", 1, None)
+        other_b = _sec("Z", "texto independente", 1, None)
+        added = SectionMatch(None, _sec("N", "segunda parte do texto completo.", 2, None), None, "added")
+        removed = SectionMatch(_sec("R", "primeira parte do texto completo.", 3, None), None, None, "removed")
+        aligned = [
+            SectionMatch(other_a, other_b, 0.9, "aligned"),
+            SectionMatch(parent_a, parent_b, 0.9, "aligned"),
+        ]
+        out = _annotate_nm([*aligned, added, removed])
+        kinds = {m.match_kind for m in out}
+        assert "split" in kinds and "merge" in kinds

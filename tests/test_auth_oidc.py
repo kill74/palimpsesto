@@ -390,6 +390,126 @@ class TestSecretFreeLogging:
         assert "s3cret-key" not in caplog.text
 
 
+class TestJwksFailureModes:
+    """JWKS refresh degrades safely: stale keys are served, empty cache fails."""
+
+    async def test_unknown_kid_refresh_is_rate_limited(
+        self, oidc_env, mock_jwks: respx.MockRouter
+    ) -> None:
+        private_key, jwks = oidc_env
+        route = mock_jwks.get(JWKS_URL).respond(200, json=jwks)
+        other_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+
+        await validate_oidc_token(mint(private_key, kid="k1"))  # warm cache
+        for _ in range(2):
+            with pytest.raises(AuthError, match="kid"):
+                await validate_oidc_token(mint(other_key, kid="k2"))
+        # one initial fetch + one forced refresh; the second attempt is rate limited
+        assert route.call_count == 2
+
+    async def test_refresh_auth_error_without_cache_propagates(
+        self, oidc_env, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        async def _down(_url: str) -> dict[str, Any]:
+            raise AuthError("jwks_unreachable")
+
+        monkeypatch.setattr(auth_mod, "_fetch_jwks", _down)
+        with pytest.raises(AuthError, match="jwks_unreachable"):
+            await auth_mod.JwksCache(JWKS_URL, 600).get_verification_key("k1")
+
+    async def test_refresh_parse_error_serves_cached_keys(
+        self, oidc_env, mock_jwks: respx.MockRouter, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        private_key, jwks = oidc_env
+        mock_jwks.get(JWKS_URL).respond(200, json=jwks)
+        await validate_oidc_token(mint(private_key))  # warm cache
+
+        async def _boom(_url: str) -> dict[str, Any]:
+            raise RuntimeError("bad payload")
+
+        monkeypatch.setattr(auth_mod, "_fetch_jwks", _boom)
+        monkeypatch.setattr(auth_mod.settings, "oidc_jwks_cache_ttl", 0)
+        assert (await validate_oidc_token(mint(private_key))).tenant_id == "acme"
+
+    async def test_refresh_parse_error_without_cache_is_auth_error(
+        self, oidc_env, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        async def _boom(_url: str) -> dict[str, Any]:
+            raise RuntimeError("bad payload")
+
+        monkeypatch.setattr(auth_mod, "_fetch_jwks", _boom)
+        with pytest.raises(AuthError, match="jwks_unreachable"):
+            await auth_mod.JwksCache(JWKS_URL, 600).get_verification_key("k1")
+
+    async def test_empty_jwks_without_cache_is_auth_error(
+        self, oidc_env, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        async def _no_kid(_url: str) -> dict[str, Any]:
+            return {"keys": [{"kty": "oct", "k": "c2VjcmV0"}]}  # no kid -> unusable
+
+        monkeypatch.setattr(auth_mod, "_fetch_jwks", _no_kid)
+        with pytest.raises(AuthError, match="no usable keys"):
+            await auth_mod.JwksCache(JWKS_URL, 600).get_verification_key("k1")
+
+    async def test_empty_jwks_serves_cached_keys(
+        self, oidc_env, mock_jwks: respx.MockRouter, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        private_key, jwks = oidc_env
+        mock_jwks.get(JWKS_URL).respond(200, json=jwks)
+        await validate_oidc_token(mint(private_key))
+
+        async def _no_kid(_url: str) -> dict[str, Any]:
+            return {"keys": [{"kty": "oct", "k": "c2VjcmV0"}]}  # no kid -> unusable
+
+        monkeypatch.setattr(auth_mod, "_fetch_jwks", _no_kid)
+        monkeypatch.setattr(auth_mod.settings, "oidc_jwks_cache_ttl", 0)
+        assert (await validate_oidc_token(mint(private_key))).subject == "user-1"
+
+    async def test_jwks_invalid_json_is_auth_error(self, oidc_env, mock_jwks) -> None:
+        mock_jwks.get(JWKS_URL).respond(200, text="not json")
+        with pytest.raises(AuthError, match="invalid JSON"):
+            await auth_mod._fetch_jwks(JWKS_URL)
+
+    async def test_jwks_invalid_shape_is_auth_error(self, oidc_env, mock_jwks) -> None:
+        mock_jwks.get(JWKS_URL).respond(200, json=["not", "a", "dict"])
+        with pytest.raises(AuthError, match="invalid shape"):
+            await auth_mod._fetch_jwks(JWKS_URL)
+
+
+class TestPrincipalClaims:
+    """Claim-shape normalisation in `_principal_from_claims`."""
+
+    def test_roles_and_scopes_accept_strings(self) -> None:
+        principal = auth_mod._principal_from_claims(
+            {"tenant_id": "t", "sub": "s", "roles": "editor", "scopes": "read write"}
+        )
+        assert principal.roles == frozenset({Role.EDITOR})
+        assert principal.scopes == ("read", "write")
+
+    def test_scopes_accept_list_and_reject_other_types(self) -> None:
+        listed = auth_mod._principal_from_claims(
+            {"tenant_id": "t", "sub": "s", "scopes": ["read", "write"]}
+        )
+        assert listed.scopes == ("read", "write")
+        missing = auth_mod._principal_from_claims({"tenant_id": "t", "sub": "s", "scopes": 3})
+        assert missing.scopes == ()
+
+    def test_missing_tenant_or_sub_fails_closed(self) -> None:
+        with pytest.raises(AuthError, match="tenant"):
+            auth_mod._principal_from_claims({"sub": "s"})
+        with pytest.raises(AuthError, match="sub"):
+            auth_mod._principal_from_claims({"tenant_id": "t"})
+
+
+def test_fail_fast_raises_on_insecure_production(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(auth_mod.settings, "environment", "production")
+    monkeypatch.setattr(auth_mod.settings, "auth_mode", "none")
+    monkeypatch.setattr(auth_mod.settings, "require_auth", False)
+    monkeypatch.setattr(auth_mod.settings, "cors_origins", ["https://a.example"])
+    with pytest.raises(RuntimeError, match="Insecure production configuration"):
+        auth_mod.fail_fast_if_insecure_production()
+
+
 def test_principal_role_hierarchy() -> None:
     """Admin ⊃ editor ⊃ reader hierarchy."""
     reader = Principal(subject="s", tenant_id="t", roles=frozenset({Role.READER}))

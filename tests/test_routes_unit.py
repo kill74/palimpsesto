@@ -56,8 +56,13 @@ class _FakeSession:
     async def flush(self) -> None:
         return None
 
-    async def refresh(self, _obj: Any) -> None:
-        return None
+    async def refresh(self, obj: Any) -> None:
+        if getattr(obj, "id", None) is None:
+            obj.id = 1
+        if getattr(obj, "created_at", None) is None:
+            obj.created_at = NOW
+        if getattr(obj, "updated_at", None) is None:
+            obj.updated_at = NOW
 
     async def delete(self, obj: Any) -> None:
         self.deleted.append(obj)
@@ -258,3 +263,96 @@ def test_patch_invalid_transition_is_409() -> None:
 def test_delete_contradiction_404() -> None:
     client = _client(_FakeSession([None]))
     assert client.delete("/contradictions/1").status_code == 404
+
+
+# ---------------- success paths ----------------
+
+
+def test_create_document_success() -> None:
+    client = _client(_FakeSession([None]))
+    response = client.post("/documents", json={"title": "Novo"})
+    assert response.status_code == 200
+    assert response.json()["title"] == "Novo"
+
+
+def test_get_document_success() -> None:
+    client = _client(_FakeSession([_document()]))
+    response = client.get("/documents/1")
+    assert response.status_code == 200 and response.json()["id"] == 1
+
+
+def test_list_versions_success() -> None:
+    client = _client(_FakeSession([[_version()]]))
+    response = client.get("/documents/1/versions")
+    assert response.status_code == 200 and len(response.json()) == 1
+
+
+def test_get_version_success() -> None:
+    client = _client(_FakeSession([_version()]))
+    response = client.get("/documents/1/versions/1")
+    assert response.status_code == 200 and response.json()["version_no"] == 1
+
+
+def test_delete_document_success() -> None:
+    client = _client(_FakeSession([_document()]))
+    assert client.delete("/documents/1").status_code == 204
+
+
+def test_get_contradiction_success() -> None:
+    client = _client(_FakeSession([_contradiction()]))
+    assert client.get("/contradictions/1").status_code == 200
+
+
+def test_list_contradictions_with_as_of() -> None:
+    client = _client(_FakeSession([2, []]))
+    response = client.get("/contradictions", params={"as_of": "2025-01-01"})
+    assert response.status_code == 200
+    assert response.json()["total"] == 2 and response.json()["contradictions"] == []
+
+
+async def test_patch_invalid_status_is_400() -> None:
+    from types import SimpleNamespace
+
+    from palimpsesto.api.routes.contradictions import update_contradiction
+
+    with pytest.raises(Exception) as exc_info:
+        await update_contradiction(
+            contradiction_id=1,
+            update=SimpleNamespace(status="nope", reviewed_by=None),  # type: ignore[arg-type]
+            db=_FakeSession([_contradiction()]),
+        )
+    assert getattr(exc_info.value, "status_code", None) == 400
+
+
+def test_patch_success_records_reviewer() -> None:
+    client = _client(_FakeSession([_contradiction()]))
+    response = client.patch(
+        "/contradictions/1", json={"status": "confirmada", "reviewed_by": "human-1"}
+    )
+    assert response.status_code == 200
+    assert response.json()["status"] == "confirmada"
+    assert response.json()["reviewed_by"] == "human-1"
+
+
+def test_diff_success_and_post(monkeypatch: pytest.MonkeyPatch) -> None:
+    from palimpsesto.temporal.analyzer import Change, DiffResult
+
+    async def _fake_diff(self: Any, version_id_a: int, version_id_b: int) -> DiffResult:
+        return DiffResult(
+            version_a=_version(version_id_a, 1),
+            version_b=_version(version_id_b, 2),
+            changes=[Change(change_type="alterada_no_significado", section_a="s1")],
+            summary="1 change",
+        )
+
+    monkeypatch.setattr(diff_module.TemporalAnalyzer, "diff_versions", _fake_diff)
+    client = _client(_FakeSession([_version(1, 1), _version(2, 2)]))
+    response = client.get("/diff", params={"doc": 1, "from_version": 1, "to_version": 2})
+    assert response.status_code == 200
+    assert response.json()["changes"][0]["change_type"] == "alterada_no_significado"
+
+    post_client = _client(_FakeSession([_version(1, 1), _version(2, 2)]))
+    posted = post_client.post(
+        "/diff", json={"document_id": 1, "from_version": 1, "to_version": 2}
+    )
+    assert posted.status_code == 200

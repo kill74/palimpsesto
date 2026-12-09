@@ -89,7 +89,7 @@ jobs:
 
     - name: Run unit tests (coverage gate)
       run: |
-        pytest tests/ -v --tb=short -m "not integration" --cov=palimpsesto --cov-report=term-missing --cov-fail-under=85
+        pytest tests/ -v --tb=short -m "not integration" --cov=palimpsesto --cov-branch --cov-report=term-missing --cov-fail-under=90
 
     # Separate process: async tests share the global engine; mixing unit +
     # integration in one run trips "Future attached to a different loop".

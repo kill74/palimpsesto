@@ -179,10 +179,13 @@ class TestChangeKind:
     def test_plain_edit_is_modified(self) -> None:
         from palimpsesto.temporal.classify import change_kind
 
-        assert change_kind(
-            "Este parágrafo descreve o procedimento geral.",
-            "Esta secção explica o processo administrativo comum.",
-        ) == "modified"
+        assert (
+            change_kind(
+                "Este parágrafo descreve o procedimento geral.",
+                "Esta secção explica o processo administrativo comum.",
+            )
+            == "modified"
+        )
 
     def test_one_sided(self) -> None:
         from palimpsesto.temporal.classify import change_kind
@@ -273,7 +276,11 @@ class TestMutationHardening:
 
     async def test_nli_unavailable_in_either_direction(self) -> None:
         old, new = "O prazo é longo.", "O prazo é extenso."
-        for ab_status, ba_status in (("ok", "unavailable"), ("unavailable", "ok"), ("unavailable", "unavailable")):
+        for ab_status, ba_status in (
+            ("ok", "unavailable"),
+            ("unavailable", "ok"),
+            ("unavailable", "unavailable"),
+        ):
             nli = FakeNLI(
                 results={
                     (old, new): NLIResult(label="entailment", score=0.9, nli_status=ab_status),
@@ -403,3 +410,38 @@ class TestMutationHardeningRound2:
 
         assert _entity_tokens("?   Conselho") == set()
         assert _entity_tokens("Conselho   Nacional") == {"Nacional"}
+
+
+class TestMutationHardeningRound3:
+    """Pin the survivors that are genuinely distinguishable (not equivalent)."""
+
+    def test_entity_after_leading_whitespace_is_sentence_initial(self) -> None:
+        # The scan reaches j == 0 with text[0] whitespace: it must keep going to
+        # the start of the text and skip the token (sentence-initial capital).
+        assert _entity_tokens(" Conselho decide") == set()
+        assert _entity_tokens("  Conselho decide") == set()
+
+    async def test_status_compared_by_equality_not_identity(self) -> None:
+        old, new = "O prazo é longo.", "O prazo é extenso."
+        status = "".join(["o", "k"])  # noqa: FLY002 - equal to "ok" but deliberately not interned
+        nli = FakeNLI(
+            results={
+                (old, new): NLIResult(label="entailment", score=0.9, nli_status=status),  # type: ignore[arg-type]
+                (new, old): NLIResult(label="entailment", score=0.9, nli_status=status),  # type: ignore[arg-type]
+            }
+        )
+        result = await classify_change(old, new, nli)
+        assert result.nli_available is True
+        assert result.change_type is ChangeType.REFORMULADA_MESMO_SIGNIFICADO
+
+    async def test_labels_compared_by_equality_not_identity(self) -> None:
+        old, new = "O prazo é longo.", "O prazo é extenso."
+        label = "".join(["entail", "ment"])  # noqa: FLY002 - equal to "entailment" but not interned
+        nli = FakeNLI(
+            results={
+                (old, new): NLIResult(label=label, score=0.9),  # type: ignore[arg-type]
+                (new, old): NLIResult(label=label, score=0.9),  # type: ignore[arg-type]
+            }
+        )
+        result = await classify_change(old, new, nli)
+        assert result.change_type is ChangeType.REFORMULADA_MESMO_SIGNIFICADO

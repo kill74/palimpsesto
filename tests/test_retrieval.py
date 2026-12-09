@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -484,3 +485,86 @@ def test_search_result_low_confidence_flag() -> None:
     assert SearchResult(**base).low_confidence is False
     assert SearchResult(**base, ocr_confidence=0.9).low_confidence is False
     assert SearchResult(**base, ocr_confidence=0.5).low_confidence is True
+
+
+class TestSearchBackendBodies:
+    """Exercise the real BM25/vector/hybrid bodies (not patched away)."""
+
+    @staticmethod
+    def _session_with_rows(rows: list[tuple[Any, ...]]) -> AsyncMock:
+        session = AsyncMock()
+        session.info = {}
+        result = MagicMock()
+        result.fetchall.return_value = rows
+        session.execute.return_value = result
+        return session
+
+    @staticmethod
+    def _row(score: float) -> tuple[Any, ...]:
+        return (1, 1, "S", 0, 1, "texto", score, "native", None)
+
+    @pytest.mark.asyncio
+    async def test_search_rejects_naive_and_future_known_as_of(self) -> None:
+        retriever = TemporalRetriever(session=AsyncMock())
+        with pytest.raises(ValueError, match="timezone-aware"):
+            await retriever.search("q", known_as_of=__import__("datetime").datetime(2025, 1, 1))
+        with pytest.raises(ValueError, match="future"):
+            from datetime import UTC, datetime, timedelta
+
+            await retriever.search("q", known_as_of=datetime.now(UTC) + timedelta(days=1))
+
+    @pytest.mark.asyncio
+    async def test_backends_without_version_ids_are_empty(self) -> None:
+        retriever = TemporalRetriever(session=AsyncMock())
+        assert await retriever._bm25_search("q", [], 5, 0.0) == []
+        assert await retriever._vector_search("q", [], 5, 0.0) == []
+        assert await retriever._hybrid_search("q", [], 5, 0.0, 0.5) == []
+
+    @pytest.mark.asyncio
+    async def test_bm25_filters_by_min_score(self) -> None:
+        session = self._session_with_rows([self._row(0.9), self._row(0.1)])
+        retriever = TemporalRetriever(session=session)
+        results = await retriever._bm25_search("prazo dias", [1], 5, 0.5)
+        assert len(results) == 1 and results[0]["type"] == "bm25"
+        assert results[0]["score"] == 0.9
+
+    @pytest.mark.asyncio
+    async def test_vector_without_embedding_is_empty(self) -> None:
+        retriever = TemporalRetriever(session=self._session_with_rows([]))
+        with patch.object(retriever, "_get_embedding", new=AsyncMock(return_value=None)):
+            assert await retriever._vector_search("q", [1], 5, 0.0) == []
+
+    @pytest.mark.asyncio
+    async def test_vector_filters_by_min_score(self) -> None:
+        retriever = TemporalRetriever(session=self._session_with_rows([self._row(0.8)]))
+        with patch.object(retriever, "_get_embedding", new=AsyncMock(return_value=[0.1, 0.2])):
+            results = await retriever._vector_search("q", [1], 5, 0.5)
+        assert len(results) == 1 and results[0]["type"] == "vector"
+
+    @pytest.mark.asyncio
+    async def test_hybrid_with_embedding_and_bm25_fallback(self) -> None:
+        retriever = TemporalRetriever(session=self._session_with_rows([self._row(0.8)]))
+        with patch.object(retriever, "_get_embedding", new=AsyncMock(return_value=[0.1])):
+            results = await retriever._hybrid_search("q", [1], 5, 0.5, 0.5)
+        assert len(results) == 1 and results[0]["type"] == "hybrid"
+
+        with patch.object(retriever, "_get_embedding", new=AsyncMock(return_value=None)):
+            fallback = await retriever._hybrid_search("q", [1], 5, 0.5, 0.5)
+        assert len(fallback) == 1 and fallback[0]["type"] == "bm25"
+
+    @pytest.mark.asyncio
+    async def test_enrich_skips_unknown_version(self) -> None:
+        retriever = TemporalRetriever(session=AsyncMock())
+        results = [
+            {
+                "chunk_id": 1,
+                "version_id": 99,
+                "section": None,
+                "position": 0,
+                "page": None,
+                "text": "x",
+                "score": 0.5,
+                "type": "bm25",
+            }
+        ]
+        assert await retriever._enrich_results(results, []) == []

@@ -57,3 +57,14 @@ _(first entry added with P1)_
 - **Choice:** 8 more tests (unavailable status never reformulada, contradiction under `<=`, labels/scores kept, descending numbers, modality both directions, value equality, extractor order, multi-space entities) → **201 killed / 70 survived = 74.17%**. Floor now **74**.
 - **Why not 80%:** the remaining survivors are mostly equivalent mutants (annotation unions) or mutations of code whose outcome is identical (defensive branches). No test is written just to kill a mutant.
 - **Reverse:** lower the floor and drop the tests.
+
+## Annotation-only mutants are excluded by a mechanical proof (2026-12-09, E4)
+- **Context:** 44 of 62 surviving cosmic-ray mutants are `|` -> other operators inside `str | None` annotations. With `from __future__ import annotations` they are inert at runtime; `mutmut`'s `type_check_command` route is unavailable because this run uses cosmic-ray.
+- **Rule (fixed before recomputing):** exclude a survivor only when its mutated span is fully contained in a type-annotation AST node (`arg.annotation`, `returns`, `AnnAssign.annotation`). Anything else stays in the denominator.
+- **Proof:** `scripts/annotation_mutants.py` reads the session SQLite, parses the module AST and prints each exclusion with its enclosing annotation node; output committed at `docs/hardening/mutation_annotation_proof.json`. Result: 209 killed, 62 survived, 44 excluded, adjusted 209/227 = **92.07%** (raw 77.12%).
+- **Why:** a rule with a proof is auditable; hand-picking survivors is not. **Reverse:** delete the script/proof and lower the mutation floor.
+
+## Coverage ratchet raised to 90 with branch measurement (2026-12-09, E4)
+- **Context:** branch coverage was 85.18% (measured ad hoc with `--cov-branch`); the gate only enforced line coverage 85.
+- **Choice:** add more tests (CLI, data lifecycle, auth/JWKS failures, session edges, routes, retrieval backends, temporal/contradiction edges) -> **94.06% branch coverage**; enable `branch = true` and `fail_under = 90` in `pyproject.toml`; CI unit step now `--cov-branch --cov-fail-under=90`.
+- **Why:** the target is branch coverage, so the gate must measure branches; a ratchet at the achieved value prevents regression. **Reverse:** revert the config and drop the tests.
