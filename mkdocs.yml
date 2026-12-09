@@ -29,7 +29,9 @@ markdown_extensions:
           class: mermaid
           format: !!python/name:pymdownx.superfences.fence_code_format
   - pymdownx.details
-  - pymdownx.snippets
+  - pymdownx.snippets:
+      base_path: ["."]
+      check_paths: true
 
 plugins:
   - search
@@ -63,6 +65,12 @@ nav:
       - Make targets: reference/make-targets.md
       - Migrações: reference/migrations.md
       - Python API: reference/python/index.md
+  - Exemplos:
+      - Visão geral: examples/index.md
+      - Regulamento de Férias v1: examples/ferias-v1.md
+      - Regulamento de Férias v2: examples/ferias-v2.md
+      - Regulamento de Férias v3: examples/ferias-v3.md
+      - Manual do Colaborador v4: examples/manual-colaborador-v4.md
   - Guias:
       - Primeiros passos: guides/getting-started.md
       - Desenvolvimento local: guides/local-development.md
