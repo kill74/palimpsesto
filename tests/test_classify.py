@@ -254,3 +254,93 @@ class TestNumberExtractionBoundaries:
 
     def test_duplicates_removed(self) -> None:
         assert extract_numbers_and_dates("22 dias e 22 dias") == ["22"]
+
+
+class TestMutationHardening:
+    """Behaviour-level tests that pin the branches cosmic-ray found alive."""
+
+    async def test_nli_mirror_direction_is_alterada(self) -> None:
+        old, new = "O prazo é longo.", "O prazo é extenso."
+        nli = FakeNLI(
+            results={
+                (old, new): NLIResult(label="neutral", score=0.4),
+                (new, old): NLIResult(label="entailment", score=0.9),
+            }
+        )
+        assert (await classify_change(old, new, nli)).change_type is (
+            ChangeType.ALTERADA_NO_SIGNIFICADO
+        )
+
+    async def test_nli_unavailable_in_either_direction(self) -> None:
+        old, new = "O prazo é longo.", "O prazo é extenso."
+        for ab_status, ba_status in (("ok", "unavailable"), ("unavailable", "ok"), ("unavailable", "unavailable")):
+            nli = FakeNLI(
+                results={
+                    (old, new): NLIResult(label="entailment", score=0.9, nli_status=ab_status),
+                    (new, old): NLIResult(label="entailment", score=0.9, nli_status=ba_status),
+                }
+            )
+            result = await classify_change(old, new, nli)
+            assert result.nli_available is False
+            assert result.nli_status == "unavailable"
+
+    async def test_bidirectional_entailment_is_reformulada(self) -> None:
+        old, new = "O prazo é longo.", "O prazo é extenso."
+        result = await classify_change(old, new, _nli_bidirectional_entail())
+        assert result.change_type is ChangeType.REFORMULADA_MESMO_SIGNIFICADO
+
+    def test_change_kind_all_boundaries(self) -> None:
+        from palimpsesto.temporal.classify import change_kind
+
+        assert change_kind(None, "x") == "added"
+        assert change_kind("x", None) == "removed"
+        assert change_kind(None, None) == "identical"
+        assert change_kind("A", "A") == "identical"
+        assert change_kind(" A", "A") == "cosmetic"
+        assert change_kind("A", "B") == "modified"
+
+    def test_classification_defaults(self) -> None:
+        from palimpsesto.temporal.classify import ChangeClassification
+
+        classification = ChangeClassification(ChangeType.INALTERADA)
+        assert classification.output == "inalterada"
+        assert classification.nli_available is True
+        assert classification.nli_status == "ok"
+
+    def test_signature_equal_lists_are_not_a_difference(self) -> None:
+        assert signatures_differ("não pode", "não deve") is False
+
+    def test_signature_negation_order_is_irrelevant(self) -> None:
+        assert signatures_differ("nunca não", "não nunca") is False
+
+    def test_signature_reverse_lexicographic_negation(self) -> None:
+        assert signatures_differ("jamais pode", "nunca pode") is True
+
+    def test_entity_tokens_boundaries(self) -> None:
+        from palimpsesto.temporal.classify import _entity_tokens
+
+        assert _entity_tokens("Conselho") == set()  # start of text
+        assert _entity_tokens(". Conselho") == set()  # after a period
+        assert _entity_tokens("!Conselho") == set()
+        assert _entity_tokens("?   Conselho") == set()
+        assert _entity_tokens("«Conselho") == {"Conselho"}
+        assert _entity_tokens("O Conselho") == {"Conselho"}
+        assert _entity_tokens("em Conselho") == {"Conselho"}
+        assert _entity_tokens("A Associação Nacional") == {"Associação", "Nacional"}
+
+    def test_number_words_and_dates(self) -> None:
+        assert extract_numbers_and_dates("dois e três") == ["2", "3"]
+        assert extract_numbers_and_dates("2024-09-01 e 2024-09-01") == ["2024-09-01"]
+
+    def test_negations_are_lowercased(self) -> None:
+        assert extract_negations("NÃO Nunca") == ["não", "nunca"]
+
+    def test_modalities_are_sorted_and_deduplicated(self) -> None:
+        from palimpsesto.temporal.classify import extract_modalities
+
+        assert extract_modalities("pode pode deve") == ["deve", "pode"]
+
+    def test_semantic_risk_on_modality_flip(self) -> None:
+        from palimpsesto.temporal.classify import _semantic_risk
+
+        assert _semantic_risk("é permitido", "é proibido") is True

@@ -60,7 +60,7 @@
 | `tests/__init__.py` | Tests package. | 0 | 1/1 | — |
 | `tests/conftest.py` | Test configuration and fixtures. | 7 | 9/9 | — |
 | `tests/test_admin_data.py` | Admin data-lifecycle API routes and CLI (lifecycle logic is integration-tested). | 7 | 1/19 | — |
-| `tests/test_admin_sharepoint.py` | Admin SharePoint sync route (thin wrapper; sync logic tested separately). | 2 | 5/7 | — |
+| `tests/test_admin_sharepoint.py` | Admin SharePoint sync route (thin wrapper; sync logic tested separately). | 3 | 6/21 | — |
 | `tests/test_adversarial_phase2x.py` | Fase 2.x adversarial cases (no Ollama; deterministic + conservative). | 6 | 7/9 | — |
 | `tests/test_align.py` | Fase 2 tests: section alignment. | 34 | 3/42 | — |
 | `tests/test_annotate.py` | Tests for the human annotation CLI (DA5). State machine only; no human data. | 9 | 10/10 | — |
@@ -73,7 +73,7 @@
 | `tests/test_candidates.py` | Unit tests for candidate generation/scoring (no real DB). | 4 | 1/16 | — |
 | `tests/test_check_secrets.py` | Tests for the pattern-based secret scanner (synthetic fixtures). | 2 | 1/3 | — |
 | `tests/test_chunking.py` | Tests for text chunking. | 22 | 23/23 | — |
-| `tests/test_classify.py` | Fase 2 tests: change classification. | 42 | 4/44 | — |
+| `tests/test_classify.py` | Fase 2 tests: change classification. | 56 | 5/58 | — |
 | `tests/test_cli.py` | Tests for CLI commands. | 19 | 21/24 | — |
 | `tests/test_cli_commands.py` | Tests for CLI command bodies and display paths (fake DB/endpoints). | 10 | 1/34 | — |
 | `tests/test_concurrency.py` | Concurrency regression: parallel ingests of one document stay consistent. | 2 | 2/5 | — |
@@ -121,6 +121,7 @@
 | `tests/test_silver.py` | Tests for the LLM-silver annotation layer. No real LLM in default CI. | 26 | 4/29 | — |
 | `tests/test_snapshot.py` | Tests for snapshot management. | 14 | 15/15 | — |
 | `tests/test_summarize.py` | Fase 2 tests: semantic summary + grounding verification. | 15 | 1/17 | — |
+| `tests/test_supersedes_route.py` | Supersedes route behaviour (DB-free, analyzer mocked). | 5 | 3/23 | — |
 | `tests/test_temporal.py` | Tests for temporal analyzer. | 29 | 25/30 | — |
 | `tests/test_tenant_scoping.py` | WP1: tenant scoping in the session layer (data layer, not routes). | 13 | 6/15 | — |
 | `tests/test_verify_gate.py` | Tests for the human-gate verifiers (scripts/verify_gate.py). | 11 | 1/16 | — |

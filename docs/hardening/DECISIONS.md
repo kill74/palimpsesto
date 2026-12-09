@@ -45,3 +45,9 @@ _(first entry added with P1)_
 - **Choice:** cosmic-ray 8.9, scoped to `temporal/classify.py` with `tests/test_classify.py` (`mutation.toml`). Real baseline: 271 mutants, 156 killed = **57.56%**. After 12 targeted boundary tests: 178 killed = **65.68%**. `make mutation` runs it and enforces a floor of 65 (`scripts/mutation_score.py`).
 - **Why:** a measured score with a ratchet, not an estimate. **Not** 80% yet: ~44 survivors are equivalent mutants (`|` in postponed annotations), the rest need more tests.
 - **Reverse:** delete `mutation.toml`, `scripts/mutation_score.py`, the Make target and the extra tests.
+
+## Mutation ratchet raised to 71 (2026-12-08, E4 follow-up)
+- **Context:** after the first 12 targeted tests the score was 65.68%; 49 non-BitOr survivors remained.
+- **Choice:** 13 more behaviour-level tests (NLI mirror/unavailable, change_kind boundaries, signature list equality/order, entity-token scanning, number words, modality flip) → 194 killed / 77 survived = **71.59%**. `make mutation` floor is now **71**.
+- **Why:** each test pins a real branch; the score is measured, never estimated. **Still short of 80%**; ~44 survivors are equivalent annotation-union mutants.
+- **Reverse:** lower the floor and drop the tests.
