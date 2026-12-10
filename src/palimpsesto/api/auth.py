@@ -9,9 +9,12 @@ Three mutually exclusive modes, resolved by ``settings.effective_auth_mode``
   production (see ``validate_production_config``) because tenant isolation
   and RBAC are meaningless without an identity.
 - ``api_key``: ``Authorization: Bearer <key>`` or ``X-API-Key`` must match
-  ``PALIMPSESTO_API_KEY`` under a constant-time comparison. The resulting
-  principal is a shared service account (admin, default tenant): there is
-  no per-caller attribution, by construction of the mode.
+  ``PALIMPSESTO_API_KEY`` (admin tier) or the optional read-only
+  ``PALIMPSESTO_API_KEY_READER`` (reader tier) under a constant-time
+  comparison. The admin principal is a shared service account (admin,
+  default tenant); the reader principal is a shared ``api-key-reader``
+  service account (reader role, default tenant). There is no per-caller
+  attribution, by construction of the mode.
 - ``oidc``: a JWT bearer token is validated against the configured JWKS
   (cached with a TTL, refreshed on unknown ``kid`` for rotation), requiring
   ``iss``/``aud``/``exp``/``sub`` and checking ``nbf`` when present, under
@@ -184,11 +187,12 @@ class AuthError(Exception):
 class JwksCache:
     """Cache JWKS keys per ``kid`` with TTL expiry and rotation handling.
 
-    The cache trades freshness for availability deliberately: an
-    unreachable identity provider degrades to serving previously fetched
-    keys (once any exist) instead of failing every request, while a
-    never-populated cache fails closed. All refresh paths are serialized
-    by an ``asyncio.Lock``, so concurrent requests share one fetch and
+    The cache trades freshness for availability deliberately, within a
+    bound: an unreachable identity provider degrades to serving
+    previously fetched keys (once any exist) only while they were fetched
+    within ``settings.oidc_jwks_max_stale_seconds``; stale-beyond-bound
+    (or a zero bound) fails closed. All refresh paths are serialized by
+    an ``asyncio.Lock``, so concurrent requests share one fetch and
     cannot interleave cache replacements.
     """
 
@@ -206,6 +210,7 @@ class JwksCache:
         self.ttl_seconds = ttl_seconds
         self._keys: dict[str, PyJWK] = {}
         self._fetched_at: float | None = None
+        self._keys_fetched_at: float | None = None
         self._last_forced_refresh: float = 0.0
         self._lock = asyncio.Lock()
 
@@ -218,6 +223,21 @@ class JwksCache:
             ``ttl_seconds`` old on the monotonic clock.
         """
         return self._fetched_at is None or (time.monotonic() - self._fetched_at) >= self.ttl_seconds
+
+    def _can_serve_stale_keys(self) -> bool:
+        """Check whether cached keys may still be served after a refresh failure.
+
+        Returns:
+            True only when a successful fetch happened
+            (``_keys_fetched_at`` is set, and keys exist), the configured
+            stale bound is positive, and the keys were fetched within
+            that bound on the monotonic clock. A bound of zero always
+            fails closed.
+        """
+        if self._keys_fetched_at is None or not self._keys:
+            return False
+        max_stale = settings.oidc_jwks_max_stale_seconds
+        return max_stale > 0 and (time.monotonic() - self._keys_fetched_at) <= max_stale
 
     async def get_verification_key(self, kid: str | None) -> PyJWK:
         """Return the verification key for ``kid``, refreshing as needed.
@@ -266,16 +286,23 @@ class JwksCache:
     async def _refresh(self) -> None:
         """Fetch the JWKS document and atomically replace the cached keys.
 
-        Failure mode is availability-first once keys exist: on transport,
-        parse, or empty-document failure the previous keys keep serving
-        and the fetch timestamp is advanced anyway, so the next attempt
-        waits for the TTL (or the unknown-kid rate limit) instead of
-        re-blocking every request on a dead IdP. With an empty cache the
-        same failures raise ``AuthError`` (fail closed: there is nothing
-        trustworthy to verify with).
+        Failure mode is availability-first only within the stale bound:
+        on transport, parse, or empty-document failure the previous keys
+        keep serving only when ``_can_serve_stale_keys`` holds (keys were
+        successfully fetched within
+        ``settings.oidc_jwks_max_stale_seconds``), and the fetch timestamp
+        is advanced anyway, so the next attempt waits for the TTL (or the
+        unknown-kid rate limit) instead of re-blocking every request on a
+        dead IdP. ``_keys_fetched_at`` advances only on a successful
+        refresh, so failed attempts never extend the stale window. With
+        no usable stale keys the same failures raise ``AuthError`` (fail
+        closed: there is nothing trustworthy-fresh to verify with).
 
         Raises:
-            AuthError: When the refresh fails and no cached keys exist.
+            AuthError: When the refresh fails and stale keys may not be
+                served (never fetched, bound exceeded, or bound is zero),
+                preserving the original ``AuthError`` / ``jwks contains
+                no usable keys`` / ``jwks_unreachable`` reason.
         """
         try:
             payload = await _fetch_jwks(self.url)
@@ -283,26 +310,28 @@ class JwksCache:
             new_keys = {key.key_id: key for key in jwk_set.keys if key.key_id}
         except AuthError:
             self._fetched_at = time.monotonic()
-            if not self._keys:
+            if not self._can_serve_stale_keys():
                 raise
             logger.warning("JWKS refresh failed; serving previously cached keys", exc_info=True)
             return
         except Exception as exc:  # noqa: BLE001 - any parse error degrades to AuthError
             self._fetched_at = time.monotonic()
-            if not self._keys:
+            if not self._can_serve_stale_keys():
                 raise AuthError("jwks_unreachable") from exc
             logger.warning("JWKS refresh failed; serving previously cached keys", exc_info=True)
             return
 
         if not new_keys:
             self._fetched_at = time.monotonic()
-            if not self._keys:
+            if not self._can_serve_stale_keys():
                 raise AuthError("jwks contains no usable keys")
             logger.warning("JWKS refresh returned no usable keys; serving cached keys")
             return
 
         self._keys = new_keys
-        self._fetched_at = time.monotonic()
+        now = time.monotonic()
+        self._fetched_at = now
+        self._keys_fetched_at = now
 
 
 async def _fetch_jwks(url: str) -> dict[str, Any]:
@@ -502,7 +531,7 @@ async def validate_oidc_token(token: str) -> Principal:
 # ---------------------------------------------------------------------------
 
 
-def _check_api_key(authorization: str | None, x_api_key: str | None) -> None:
+def _check_api_key(authorization: str | None, x_api_key: str | None) -> str:
     """Verify the presented API key against settings, failing closed.
 
     Args:
@@ -510,24 +539,41 @@ def _check_api_key(authorization: str | None, x_api_key: str | None) -> None:
             ``Bearer`` credential takes precedence over ``X-API-Key``.
         x_api_key: Raw ``X-API-Key`` header.
 
+    Returns:
+        The matched tier: ``"admin"`` when the credential matches
+        ``settings.api_key``, otherwise ``"reader"`` when it matches the
+        optional ``settings.api_key_reader``. Both comparisons (when
+        configured) are performed before deciding, so timing does not
+        reveal which tier a guess matched.
+
     Raises:
         HTTPException: 401 ``unauthorized`` when no credential is
-            presented, when it does not match ``settings.api_key``, or
-            when no key is configured at all. Comparison is
-            constant-time (``secrets.compare_digest``) and an empty
-            expected key never matches, so a misconfigured deployment
-            rejects instead of accepting an empty credential.
+            presented, when it matches neither configured key, or when
+            no key is configured at all. Comparison is constant-time
+            (``secrets.compare_digest``) and an unset/empty expected key
+            never matches, so a misconfigured deployment rejects instead
+            of accepting an empty credential.
     """
-    expected = settings.api_key or ""
+    expected_admin = settings.api_key or ""
+    expected_reader = settings.api_key_reader or ""
     provided = x_api_key or ""
     if authorization and authorization.lower().startswith("bearer "):
         provided = authorization[7:].strip() or provided
 
-    if not provided or not secrets.compare_digest(provided, expected) or not expected:
-        # Reason-code only (never credential material): key guessing must
-        # be visible in logs/operators' dashboards.
-        logger.warning("api-key authentication rejected")
-        raise HTTPException(status_code=401, detail="unauthorized", headers=UNAUTHORIZED_HEADERS)
+    # Perform both comparisons (when configured) before deciding; an
+    # unset/empty expected key never matches (per-key guard).
+    admin_match = secrets.compare_digest(provided, expected_admin) if expected_admin else False
+    reader_match = secrets.compare_digest(provided, expected_reader) if expected_reader else False
+
+    if provided and admin_match:
+        return "admin"
+    if provided and reader_match:
+        return "reader"
+
+    # Reason-code only (never credential material): key guessing must
+    # be visible in logs/operators' dashboards.
+    logger.warning("api-key authentication rejected")
+    raise HTTPException(status_code=401, detail="unauthorized", headers=UNAUTHORIZED_HEADERS)
 
 
 # ---------------------------------------------------------------------------
@@ -571,8 +617,15 @@ async def auth_context(
     if mode == "none":
         principal = Principal.anonymous()
     elif mode == "api_key":
-        _check_api_key(authorization, x_api_key)
-        principal = Principal.api_key_service()
+        tier = _check_api_key(authorization, x_api_key)
+        if tier == "reader":
+            principal = Principal(
+                subject="api-key-reader",
+                tenant_id=settings.default_tenant,
+                roles=frozenset({Role.READER}),
+            )
+        else:
+            principal = Principal.api_key_service()
     else:  # oidc
         token = _bearer_token(authorization)
         if token is None:
@@ -608,10 +661,12 @@ def validate_production_config() -> list[str]:
     Returns:
         Human-readable problems: wildcard/empty CORS origins, a database
         URL containing a known development password, resolved auth mode
-        ``none`` (tenant/RBAC depend on a real principal), or
-        ``api_key`` mode without a configured key. Outside production
-        this always returns an empty list. ``effective_auth_mode``
-        already maps the legacy ``require_auth`` flag to ``api_key``.
+        ``none`` (tenant/RBAC depend on a real principal), ``api_key``
+        mode without a configured key, ``require_rls`` disabled,
+        ``rate_limit_enabled`` disabled, or metrics enabled without
+        ``metrics_api_key``. Outside production this always returns an
+        empty list. ``effective_auth_mode`` already maps the legacy
+        ``require_auth`` flag to ``api_key``.
     """
     problems: list[str] = []
     if settings.environment.lower() != "production":
@@ -621,8 +676,13 @@ def validate_production_config() -> list[str]:
     if not origins or any(o.strip() == "*" for o in origins):
         problems.append("PALIMPSESTO_CORS_ORIGINS must not be '*' in production")
 
-    url = settings.database_url
-    if any(p in url for p in INSECURE_DEV_PASSWORDS):
+    # Inspect ONLY the password component: substring-matching the whole
+    # URL would flag every `postgresql://` URL ("postgres" is in the
+    # scheme), making production startup impossible.
+    from urllib.parse import urlsplit
+
+    password = urlsplit(settings.database_url).password or ""
+    if password and any(p in password for p in INSECURE_DEV_PASSWORDS):
         problems.append("PALIMPSESTO_DATABASE_URL uses insecure development password")
 
     # Tenant isolation and RBAC are only meaningful with a real
@@ -636,6 +696,17 @@ def validate_production_config() -> list[str]:
         )
     elif mode == "api_key" and not settings.api_key:
         problems.append("PALIMPSESTO_AUTH_MODE=api_key requires PALIMPSESTO_API_KEY")
+
+    if not settings.require_rls:
+        problems.append("PALIMPSESTO_REQUIRE_RLS must be true in production")
+
+    if not settings.rate_limit_enabled:
+        problems.append("PALIMPSESTO_RATE_LIMIT_ENABLED must be true in production")
+
+    if settings.metrics_enabled and not settings.metrics_api_key:
+        problems.append(
+            "PALIMPSESTO_METRICS_ENABLED requires PALIMPSESTO_METRICS_API_KEY in production"
+        )
 
     return problems
 

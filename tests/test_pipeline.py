@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import sys
+import types
 from datetime import date
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from palimpsesto.config import settings
 from palimpsesto.db.models import Document, DocumentVersion, VersionStatus
 from palimpsesto.ingest.pipeline import IngestionError, IngestionPipeline
 
@@ -22,6 +25,47 @@ class _SavepointCM:
     async def __aexit__(self, *_exc: object) -> None:
         """Exit without suppressing exceptions."""
         return
+
+
+class _FakeOcrImage:
+    """Rendered-page image double whose PNG bytes exceed a tiny cap."""
+
+    def save(self, buffer: object, format: str = "PNG") -> None:  # noqa: A002
+        """Write fake PNG bytes to ``buffer`` (mirrors the PIL save API)."""
+        del format
+        buffer.write(b"\x89PNG fake-image-bytes")  # type: ignore[attr-defined]
+
+
+class _FakeOcrPage:
+    """PDF page double with no native text but an image (scanned shape)."""
+
+    images = [1]
+
+    def extract_text(self) -> str:
+        """Return no native text, forcing the OCR branch."""
+        return ""
+
+    def to_image(self, resolution: int = 300) -> object:
+        """Return a rendered-page double wrapping :class:`_FakeOcrImage`."""
+        del resolution
+        return types.SimpleNamespace(original=_FakeOcrImage())
+
+
+class _CountingOcrEngine:
+    """OCR engine double recording how often it was actually called."""
+
+    name = "fake-ocr"
+    version = "0"
+
+    def __init__(self) -> None:
+        """Initialise with a zero call count."""
+        self.calls = 0
+
+    def image_to_text(self, image: bytes) -> tuple[str, float]:
+        """Record the call and return canned OCR text."""
+        del image
+        self.calls += 1
+        return "texto reconhecido", 0.9
 
 
 class TestIngestionPipeline:
@@ -208,6 +252,34 @@ class TestIngestionPipeline:
                 title="Test Document",
                 valid_from=date(2024, 1, 1),
             )
+
+    @pytest.mark.asyncio
+    async def test_ingest_document_rejects_oversize_file_before_parsing(
+        self,
+        pipeline: IngestionPipeline,
+        mock_session: AsyncMock,
+        test_file: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Test a file larger than max_ingest_bytes is rejected pre-parse."""
+        monkeypatch.setattr(settings, "max_ingest_bytes", 1)
+        size = test_file.stat().st_size
+        assert size > 1
+
+        with (
+            patch("palimpsesto.ingest.pipeline.parse_document") as mock_parse,
+            pytest.raises(IngestionError) as exc_info,
+        ):
+            await pipeline.ingest_document(
+                file_path=test_file,
+                title="Test Document",
+                valid_from=date(2024, 1, 1),
+            )
+
+        assert str(size) in str(exc_info.value)
+        assert "ingest file too large" in str(exc_info.value)
+        assert "exceeds limit 1" in str(exc_info.value)
+        mock_parse.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_ingest_folder_success(
@@ -473,6 +545,66 @@ class TestIngestionPipeline:
         await pipeline._update_version_status(version)
 
         assert version.status == VersionStatus.VIGENTE
+
+
+class TestOcrCaps:
+    """Tests for the OCR byte/page caps on the live PDF path."""
+
+    def test_page_image_too_large_rejected_before_engine(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A rendered page over MAX_IMAGE_BYTES never reaches the engine."""
+        from palimpsesto.ingest.parsing import ParseError, page_text_with_provenance
+
+        monkeypatch.setattr(settings, "ocr_enabled", True)
+        monkeypatch.setattr("palimpsesto.ingest.ocr.MAX_IMAGE_BYTES", 4)
+        engine = _CountingOcrEngine()
+
+        with pytest.raises(ParseError, match="page image too large"):
+            page_text_with_provenance(_FakeOcrPage(), engine)
+
+        assert engine.calls == 0
+
+    def test_parse_pdf_ocr_page_cap_exceeded(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """More than MAX_PAGES OCR pages fails the parse as a ParseError."""
+        from palimpsesto.ingest.parsing import ParseError, parse_pdf
+
+        monkeypatch.setattr("palimpsesto.ingest.ocr.MAX_PAGES", 2)
+        monkeypatch.setattr(
+            "palimpsesto.ingest.parsing.page_text_with_provenance",
+            lambda _page: ("ocr text", "ocr", 0.9, "fake-ocr"),
+        )
+
+        class _FakePdf:
+            """Context-manager PDF double holding a fixed list of pages."""
+
+            metadata: dict[str, str] = {}
+
+            def __init__(self, pages: list[object]) -> None:
+                """Store the fake pages."""
+                self.pages = pages
+
+            def __enter__(self) -> _FakePdf:
+                """Enter the fake open-PDF scope."""
+                return self
+
+            def __exit__(self, *_exc: object) -> None:
+                """Exit the fake open-PDF scope without suppressing."""
+                return
+
+        fake_pdfplumber = types.SimpleNamespace(open=lambda _path: _FakePdf([object()] * 3))
+        monkeypatch.setitem(sys.modules, "pdfplumber", fake_pdfplumber)
+
+        with pytest.raises(ParseError, match=r"ocr page cap exceeded \(2 pages\)"):
+            parse_pdf(tmp_path / "scanned.pdf")
+
+        # Exactly at the cap still parses (the bound is exceeded, not met).
+        fake_pdfplumber.open = lambda _path: _FakePdf([object()] * 2)  # type: ignore[method-assign]
+        result = parse_pdf(tmp_path / "scanned.pdf")
+        assert result.text == "ocr text\n\nocr text"
+        assert result.metadata["num_pages"] == 2
 
 
 class TestIngestionError:

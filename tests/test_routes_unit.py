@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from palimpsesto.api import main as main_module
@@ -122,6 +123,15 @@ def _version(version_id: int = 1, version_no: int = 1) -> DocumentVersion:
     return v
 
 
+def _tenant_incoming_file(tenant_id: str, filename: str = "doc.md") -> Path:
+    """Create (and parent dirs for) a file under ``<tenant>/incoming``."""
+    from palimpsesto.config import settings
+
+    path = Path(settings.data_dir) / tenant_id / "incoming" / filename
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return path
+
+
 def _contradiction(
     cid: int = 1, status: ContradictionStatus = ContradictionStatus.PENDENTE
 ) -> Contradiction:
@@ -178,7 +188,12 @@ def test_create_version_path_traversal(tmp_path: Path) -> None:
 def test_create_version_missing_file() -> None:
     from palimpsesto.config import settings
 
-    missing = Path(settings.data_dir).resolve() / "definitely-missing.md"
+    missing = (
+        Path(settings.data_dir).resolve()
+        / settings.default_tenant
+        / "incoming"
+        / "definitely-missing.md"
+    )
     client = _client(_FakeSession([_document(), None]))
     payload = {"version_no": 1, "valid_from": "2024-01-01", "file_path": str(missing)}
     response = client.post("/documents/1/versions", json=payload)
@@ -196,8 +211,7 @@ def test_create_version_duplicate() -> None:
 def test_create_version_ingestion_error(monkeypatch: pytest.MonkeyPatch) -> None:
     from palimpsesto.config import settings
 
-    path = Path(settings.data_dir) / "ingest-test.md"
-    path.parent.mkdir(parents=True, exist_ok=True)
+    path = _tenant_incoming_file(settings.default_tenant, "ingest-test.md")
     path.write_text("conteúdo", encoding="utf-8")
 
     async def _boom(*_a: Any, **_k: Any) -> Any:
@@ -216,8 +230,7 @@ def test_create_version_ingestion_error(monkeypatch: pytest.MonkeyPatch) -> None
 def test_create_version_conflict_is_409(monkeypatch: pytest.MonkeyPatch) -> None:
     from palimpsesto.config import settings
 
-    path = Path(settings.data_dir) / "ingest-test.md"
-    path.parent.mkdir(parents=True, exist_ok=True)
+    path = _tenant_incoming_file(settings.default_tenant, "ingest-test.md")
     path.write_text("conteúdo", encoding="utf-8")
 
     async def _boom(*_a: Any, **_k: Any) -> Any:
@@ -229,6 +242,208 @@ def test_create_version_conflict_is_409(monkeypatch: pytest.MonkeyPatch) -> None
     response = client.post("/documents/1/versions", json=payload)
     assert response.status_code == 409
     assert "retry" in response.json()["detail"]
+
+
+# ---------------- tenant ingest root ----------------
+
+
+def test_resolve_ingest_path_inside_tenant_root(tmp_path: Path) -> None:
+    data_dir = tmp_path / "data"
+    incoming = data_dir / "tenant-a" / "incoming"
+    incoming.mkdir(parents=True)
+    file = incoming / "doc.md"
+    file.write_text("conteúdo", encoding="utf-8")
+
+    resolved = documents_module._resolve_ingest_path(str(file), data_dir, "tenant-a")
+
+    assert resolved == file.resolve()
+
+
+def test_resolve_ingest_path_other_tenant_rejected(tmp_path: Path) -> None:
+    data_dir = tmp_path / "data"
+    incoming = data_dir / "tenant-b" / "incoming"
+    incoming.mkdir(parents=True)
+    file = incoming / "doc.md"
+    file.write_text("conteúdo", encoding="utf-8")
+
+    with pytest.raises(HTTPException) as exc_info:
+        documents_module._resolve_ingest_path(str(file), data_dir, "tenant-a")
+
+    assert exc_info.value.status_code == 400
+    assert "data directory" in str(exc_info.value.detail)
+    assert "data directory/tenant-a/incoming" in str(exc_info.value.detail)
+
+
+def test_resolve_ingest_path_snapshots_tree_rejected(tmp_path: Path) -> None:
+    data_dir = tmp_path / "data"
+    snap_dir = data_dir / "snapshots" / "default" / "1" / "v1"
+    snap_dir.mkdir(parents=True)
+    file = snap_dir / "doc.md"
+    file.write_text("conteúdo", encoding="utf-8")
+
+    with pytest.raises(HTTPException) as exc_info:
+        documents_module._resolve_ingest_path(str(file), data_dir, "default")
+
+    assert exc_info.value.status_code == 400
+    assert "data directory" in str(exc_info.value.detail)
+
+
+def test_resolve_ingest_path_outside_data_dir_rejected(tmp_path: Path) -> None:
+    data_dir = tmp_path / "data"
+    file = tmp_path / "outside.md"
+    file.write_text("conteúdo", encoding="utf-8")
+
+    with pytest.raises(HTTPException) as exc_info:
+        documents_module._resolve_ingest_path(str(file), data_dir, "tenant-a")
+
+    assert exc_info.value.status_code == 400
+    assert "data directory" in str(exc_info.value.detail)
+
+
+def test_resolve_ingest_path_missing_inside_tenant_root(tmp_path: Path) -> None:
+    data_dir = tmp_path / "data"
+    (data_dir / "tenant-a" / "incoming").mkdir(parents=True)
+    missing = data_dir / "tenant-a" / "incoming" / "missing.md"
+
+    with pytest.raises(HTTPException) as exc_info:
+        documents_module._resolve_ingest_path(str(missing), data_dir, "tenant-a")
+
+    assert exc_info.value.status_code == 400
+    assert exc_info.value.detail == f"File not found: {missing}"
+
+
+def test_create_version_other_tenant_path_rejected_via_http(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from palimpsesto.config import settings
+
+    data_dir = tmp_path / "data"
+    monkeypatch.setattr(settings, "data_dir", data_dir)
+    file = data_dir / "other-tenant" / "incoming" / "doc.md"
+    file.parent.mkdir(parents=True)
+    file.write_text("conteúdo", encoding="utf-8")
+
+    client = _client(_FakeSession([_document(), None]))
+    payload = {"version_no": 1, "valid_from": "2024-01-01", "file_path": str(file)}
+    response = client.post("/documents/1/versions", json=payload)
+
+    assert response.status_code == 400
+    assert "data directory" in response.json()["detail"]
+    assert f"data directory/{settings.default_tenant}/incoming" in response.json()["detail"]
+
+
+def test_create_version_snapshots_path_rejected_via_http(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from palimpsesto.config import settings
+
+    data_dir = tmp_path / "data"
+    monkeypatch.setattr(settings, "data_dir", data_dir)
+    file = data_dir / "snapshots" / settings.default_tenant / "1" / "v1" / "doc.md"
+    file.parent.mkdir(parents=True)
+    file.write_text("conteúdo", encoding="utf-8")
+
+    client = _client(_FakeSession([_document(), None]))
+    payload = {"version_no": 1, "valid_from": "2024-01-01", "file_path": str(file)}
+    response = client.post("/documents/1/versions", json=payload)
+
+    assert response.status_code == 400
+    assert "data directory" in response.json()["detail"]
+
+
+async def test_create_version_uses_principal_tenant_for_ingest_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Direct call: the principal's tenant selects the ingest root."""
+    from types import SimpleNamespace
+
+    from palimpsesto.api.routes.documents import create_version
+    from palimpsesto.api.schemas import VersionCreate
+    from palimpsesto.config import settings
+
+    data_dir = tmp_path / "data"
+    monkeypatch.setattr(settings, "data_dir", data_dir)
+    file = data_dir / "tenant-a" / "incoming" / "doc.md"
+    file.parent.mkdir(parents=True)
+    file.write_text("conteúdo", encoding="utf-8")
+
+    seen: dict[str, Any] = {}
+
+    async def _capture(_self: Any, **kwargs: Any) -> Any:
+        seen.update(kwargs)
+        raise IngestionError("bad parse")
+
+    monkeypatch.setattr(documents_module.IngestionPipeline, "ingest_document", _capture)
+    request = SimpleNamespace(
+        state=SimpleNamespace(principal=SimpleNamespace(tenant_id="tenant-a"))
+    )
+
+    with pytest.raises(HTTPException) as exc_info:
+        await create_version(
+            document_id=1,
+            version=VersionCreate(version_no=1, valid_from=date(2024, 1, 1), file_path=str(file)),
+            http_request=request,  # type: ignore[arg-type]
+            db=_FakeSession([_document(), None]),  # type: ignore[arg-type]
+        )
+
+    assert exc_info.value.status_code == 400
+    assert exc_info.value.detail == "failed to ingest document"
+    assert seen["file_path"] == file.resolve()
+
+    # The same principal cannot ingest from another tenant's tree.
+    seen.clear()
+    other = data_dir / "tenant-b" / "incoming" / "doc.md"
+    other.parent.mkdir(parents=True)
+    other.write_text("conteúdo", encoding="utf-8")
+    with pytest.raises(HTTPException) as exc_info:
+        await create_version(
+            document_id=1,
+            version=VersionCreate(version_no=1, valid_from=date(2024, 1, 1), file_path=str(other)),
+            http_request=request,  # type: ignore[arg-type]
+            db=_FakeSession([_document(), None]),  # type: ignore[arg-type]
+        )
+
+    assert exc_info.value.status_code == 400
+    assert "data directory/tenant-a/incoming" in str(exc_info.value.detail)
+    assert seen == {}
+
+
+async def test_create_version_no_principal_falls_back_to_default_tenant(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Direct call without a principal uses settings.default_tenant."""
+    from types import SimpleNamespace
+
+    from palimpsesto.api.routes.documents import create_version
+    from palimpsesto.api.schemas import VersionCreate
+    from palimpsesto.config import settings
+
+    data_dir = tmp_path / "data"
+    monkeypatch.setattr(settings, "data_dir", data_dir)
+    incoming = data_dir / settings.default_tenant / "incoming"
+    incoming.mkdir(parents=True)
+    target = incoming / "doc.md"
+    target.write_text("conteúdo", encoding="utf-8")
+
+    seen: dict[str, Any] = {}
+
+    async def _capture(_self: Any, **kwargs: Any) -> Any:
+        seen.update(kwargs)
+        raise IngestionError("bad parse")
+
+    monkeypatch.setattr(documents_module.IngestionPipeline, "ingest_document", _capture)
+    request = SimpleNamespace(state=SimpleNamespace())
+
+    with pytest.raises(HTTPException) as exc_info:
+        await create_version(
+            document_id=1,
+            version=VersionCreate(version_no=1, valid_from=date(2024, 1, 1), file_path=str(target)),
+            http_request=request,  # type: ignore[arg-type]
+            db=_FakeSession([_document(), None]),  # type: ignore[arg-type]
+        )
+
+    assert exc_info.value.status_code == 400
+    assert seen["file_path"] == target.resolve()
 
 
 def test_delete_document_404() -> None:

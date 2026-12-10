@@ -191,6 +191,7 @@ class DocumentVersion(Base):
             "valid_to IS NULL OR valid_to > valid_from",
             name="ck_valid_to_after_valid_from",
         ),
+        Index("idx_dv_tenant_known_from", "tenant_id", "known_from"),
     )
 
     id: Mapped[int] = mapped_column(BigIntId, primary_key=True, autoincrement=True)

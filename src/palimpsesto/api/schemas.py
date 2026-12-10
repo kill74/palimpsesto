@@ -93,10 +93,12 @@ class DocumentResponse(BaseModel):
 class VersionCreate(BaseModel):
     """Payload for ingesting a new version of a document (editor+).
 
-    ``file_path`` is resolved by the route inside the configured data
-    directory (paths outside it, or missing files, are rejected with
-    400 before ingestion starts) and ``version_no`` must be unused for
-    the document (409 otherwise -- versions are immutable once created).
+    ``file_path`` is resolved by the route inside the caller's tenant
+    ingest directory (``data/<tenant>/incoming``; paths outside it --
+    including other tenants' trees and the snapshots tree -- or missing
+    files are rejected with 400 before ingestion starts) and
+    ``version_no`` must be unused for the document (409 otherwise --
+    versions are immutable once created).
     """
 
     version_no: int = Field(..., ge=1)

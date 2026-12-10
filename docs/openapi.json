@@ -1126,7 +1126,7 @@
         "type": "object"
       },
       "VersionCreate": {
-        "description": "Payload for ingesting a new version of a document (editor+).\n\n``file_path`` is resolved by the route inside the configured data\ndirectory (paths outside it, or missing files, are rejected with\n400 before ingestion starts) and ``version_no`` must be unused for\nthe document (409 otherwise -- versions are immutable once created).",
+        "description": "Payload for ingesting a new version of a document (editor+).\n\n``file_path`` is resolved by the route inside the caller's tenant\ningest directory (``data/<tenant>/incoming``; paths outside it --\nincluding other tenants' trees and the snapshots tree -- or missing\nfiles are rejected with 400 before ingestion starts) and\n``version_no`` must be unused for the document (409 otherwise --\nversions are immutable once created).",
         "properties": {
           "file_path": {
             "description": "Path to the document file",
@@ -1283,7 +1283,7 @@
   "info": {
     "description": "Base de conhecimento com mem\u00f3ria temporal para documentos versionados",
     "title": "Palimpsesto",
-    "version": "0.3.0"
+    "version": "0.4.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -2631,7 +2631,7 @@
         ]
       },
       "post": {
-        "description": "Ingest a file as a new immutable version of a document.\n\nArgs:\n    document_id: Owning document (must exist in this tenant).\n    version: Version number (unused for this document), validity\n        interval, and the server-side ``file_path`` to ingest.\n    db: Tenant-scoped session handed to the ingestion pipeline.\n\nReturns:\n    The created version row after refresh (projected by\n    ``response_model``). Ingestion is synchronous within the\n    request: chunks are extracted/indexed before responding.\n\nRaises:\n    HTTPException: 404 ``Document not found``; 409 when\n        ``version_no`` already exists for the document; 400 when\n        the path escapes the ingest root, the file is missing, or\n        the pipeline rejects the content (``IngestionError`` text\n        is passed through as the detail). Path resolution runs in\n        a worker thread because it performs blocking filesystem\n        work that must not stall the event loop.",
+        "description": "Ingest a file as a new immutable version of a document.\n\nArgs:\n    document_id: Owning document (must exist in this tenant).\n    version: Version number (unused for this document), validity\n        interval, and the server-side ``file_path`` to ingest. The\n        path must resolve inside the caller's tenant ingest root\n        (``<data_dir>/<tenant>/incoming``).\n    http_request: Current request; ``http_request.state.principal``\n        carries the caller, whose ``tenant_id`` selects that ingest\n        root. Direct-call tests that pass no principal fall back to\n        ``settings.default_tenant``.\n    db: Tenant-scoped session handed to the ingestion pipeline.\n\nReturns:\n    The created version row after refresh (projected by\n    ``response_model``). Ingestion is synchronous within the\n    request: chunks are extracted/indexed before responding.\n\nRaises:\n    HTTPException: 404 ``Document not found``; 409 when\n        ``version_no`` already exists for the document; 400 when\n        the path escapes the caller's tenant ingest root, the file\n        is missing, or the pipeline rejects the content\n        (``IngestionError`` text is *not* passed through: the detail\n        is the fixed sanitized string). Path resolution runs in\n        a worker thread because it performs blocking filesystem\n        work that must not stall the event loop.",
         "operationId": "create_version_documents__document_id__versions_post",
         "parameters": [
           {
@@ -2821,8 +2821,42 @@
     },
     "/metrics": {
       "get": {
-        "description": "Expose Prometheus text metrics, or hide the route entirely.\n\nReturns:\n    The rendered text exposition when\n    ``PALIMPSESTO_METRICS_ENABLED=true``; otherwise 404, so the\n    endpoint is indistinguishable from an unknown route. This route\n    is unauthenticated by design (scrapers carry no tenant\n    credentials): enabling it publishes traffic patterns, so it\n    belongs on a trusted/internal network only.\n\nRaises:\n    HTTPException: 404 when metrics exposition is disabled.",
+        "description": "Expose Prometheus text metrics, or hide the route entirely.\n\nArgs:\n    authorization: Raw ``Authorization`` header; a ``Bearer``\n        credential may present the metrics key.\n    x_api_key: Raw ``X-API-Key`` header, an alternative way to\n        present the metrics key.\n\nReturns:\n    The rendered text exposition when\n    ``PALIMPSESTO_METRICS_ENABLED=true``; otherwise 404, so the\n    endpoint is indistinguishable from an unknown route. When\n    ``PALIMPSESTO_METRICS_API_KEY`` is set, only a matching\n    ``Bearer``/``X-API-Key`` credential (constant-time compared)\n    is served; scrapers carry no tenant credentials, so enabling\n    it publishes traffic patterns and it belongs on a\n    trusted/internal network only.\n\nRaises:\n    HTTPException: 404 when metrics exposition is disabled, or 401\n        when a metrics key is configured but the presented\n        credential is missing or does not match.",
         "operationId": "metrics_endpoint_metrics_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -2831,6 +2865,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "Metrics Endpoint"

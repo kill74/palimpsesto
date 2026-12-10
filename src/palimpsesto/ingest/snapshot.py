@@ -1,8 +1,12 @@
 """On-disk raw-file snapshots, one per ingested document version.
 
-Layout: ``<data_dir>/snapshots/<document_id>/v<version_no>/`` containing a
-copy of the source file named ``<content_hash[:12]>-<source name>`` plus a
-``meta.txt`` sidecar recording the full hash and source path.
+Layout:
+``<data_dir>/snapshots/<tenant_segment>/<document_id>/v<version_no>/``
+containing a copy of the source file named
+``<content_hash[:12]>-<source name>`` plus a ``meta.txt`` sidecar
+recording the full hash and source path. The tenant segment keeps one
+tenant's snapshots (and lookups) from colliding with or escaping into
+another's tree; see :meth:`Snapshot._tenant_segment`.
 
 Key invariants and why they exist:
 
@@ -24,6 +28,8 @@ unwrapped, and construction creates the snapshots directory eagerly.
 
 from __future__ import annotations
 
+import hashlib
+import re
 import shutil
 from pathlib import Path
 
@@ -37,6 +43,10 @@ class SnapshotError(Exception):
 
 class Snapshot:
     """Store raw source files under ``<data_dir>/snapshots`` per version.
+
+    Every version slot lives under a tenant segment first
+    (``snapshots/<tenant_segment>/<document_id>/v<version_no>/``), so
+    tenants never share a directory tree.
 
     Constructing an instance creates the snapshots directory (``mkdir``
     with parents), so instantiation has a filesystem side effect and any
@@ -56,12 +66,75 @@ class Snapshot:
         self.snapshots_dir = self.data_dir / "snapshots"
         self.snapshots_dir.mkdir(parents=True, exist_ok=True)
 
+    @staticmethod
+    def _tenant_segment(tenant_id: str | None) -> str:
+        """Return a filesystem-safe path segment for ``tenant_id``.
+
+        Safe ids (``^[A-Za-z0-9_.-]+$``, excluding ``"."`` and ``".."``)
+        are used unchanged. Anything else -- path separators, ``.`` /
+        ``..``, empty, whitespace, unicode, non-strings (e.g. a mock
+        document's attribute in tests) -- is replaced by
+        ``"t-"`` plus the first 16 hex chars of its SHA-256, so a
+        crafted tenant id can never traverse out of the snapshots tree
+        while still mapping deterministically to one segment.
+
+        Args:
+            tenant_id: Tenant identifier to map to a directory name.
+
+        Returns:
+            ``tenant_id`` unchanged when filesystem-safe, otherwise
+            ``t-<sha256[:16]>``.
+        """
+        if (
+            isinstance(tenant_id, str)
+            and tenant_id
+            and re.fullmatch(r"[A-Za-z0-9_.-]+", tenant_id)
+            and tenant_id not in {".", ".."}
+        ):
+            return tenant_id
+        raw = tenant_id if isinstance(tenant_id, str) else str(tenant_id or "")
+        return "t-" + hashlib.sha256(raw.encode()).hexdigest()[:16]
+
+    def snapshot_path_for(
+        self,
+        tenant_id: str | None,
+        document_id: int,
+        version_no: int,
+        filename: str,
+    ) -> Path:
+        """Return the expected snapshot path for one file in a version slot.
+
+        This is the single source of truth for the on-disk layout: both
+        :meth:`create_snapshot` (which writes the file there) and the
+        pipeline's pre-copy discard bookkeeping (which must know the
+        path before the copy starts) derive it here, so writer and
+        cleaner can never disagree about where a snapshot lives.
+
+        Args:
+            tenant_id: Owning tenant; ``None``/empty falls back to
+                ``settings.default_tenant`` (backwards compatibility for
+                pre-tenant callers), then through
+                :meth:`_tenant_segment`.
+            document_id: Document ID (path component).
+            version_no: Version number (``v<version_no>`` component).
+            filename: Snapshot filename, e.g.
+                ``<content_hash[:12]>-<source name>``.
+
+        Returns:
+            ``snapshots/<tenant_segment>/<document_id>/v<version_no>/<filename>``
+            under this store's data directory (not created -- pure
+            path computation).
+        """
+        segment = self._tenant_segment(tenant_id or settings.default_tenant)
+        return self.snapshots_dir / segment / str(document_id) / f"v{version_no}" / filename
+
     def create_snapshot(
         self,
         source_path: Path,
         document_id: int,
         version_no: int,
         content_hash: str | None = None,
+        tenant_id: str | None = None,
     ) -> tuple[str, str]:
         """Copy a source file into its version snapshot path.
 
@@ -75,10 +148,14 @@ class Snapshot:
                 that already hashed the file (the pipeline) pass it in to
                 avoid a second full read; computed here when omitted or
                 empty. Its first 12 characters prefix the snapshot filename.
+            tenant_id: Owning tenant; selects the tenant segment atop the
+                snapshot path. ``None``/empty falls back to
+                ``settings.default_tenant`` for backwards compatibility.
 
         Returns:
             Tuple of ``(content_hash, snapshot_path)`` where the path is a
-            string inside ``snapshots/<document_id>/v<version_no>/``.
+            string inside
+            ``snapshots/<tenant_segment>/<document_id>/v<version_no>/``.
 
         Raises:
             SnapshotError: If ``source_path`` does not exist.
@@ -103,22 +180,22 @@ class Snapshot:
         # in, avoiding a second full read).
         content_hash = content_hash or compute_file_hash(source_path)
 
-        # Create snapshot directory structure
-        doc_dir = self.snapshots_dir / str(document_id)
-        doc_dir.mkdir(parents=True, exist_ok=True)
-
-        # Create version-specific snapshot
-        version_dir = doc_dir / f"v{version_no}"
-        version_dir.mkdir(parents=True, exist_ok=True)
-
         # Copy file to snapshot location. The content-hash prefix makes the
         # name unique per distinct content, so concurrent ingests of the
-        # same version slot never clobber each other's snapshot file.
-        snapshot_path = version_dir / f"{content_hash[:12]}-{source_path.name}"
+        # same version slot never clobber each other's snapshot file. The
+        # path comes from snapshot_path_for so the pipeline's expected
+        # discard path (computed before the copy) always agrees.
+        snapshot_path = self.snapshot_path_for(
+            tenant_id,
+            document_id,
+            version_no,
+            f"{content_hash[:12]}-{source_path.name}",
+        )
+        snapshot_path.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source_path, snapshot_path)
 
         # Write hash to metadata file
-        meta_path = version_dir / "meta.txt"
+        meta_path = snapshot_path.parent / "meta.txt"
         meta_path.write_text(f"hash: {content_hash}\nsource: {source_path}\n")
 
         return content_hash, str(snapshot_path)
@@ -127,12 +204,15 @@ class Snapshot:
         self,
         document_id: int,
         version_no: int,
+        tenant_id: str | None = None,
     ) -> Path | None:
         """Return the first snapshot file found for a version slot.
 
         Args:
             document_id: Document ID (path component).
             version_no: Version number (``v<version_no>`` path component).
+            tenant_id: Owning tenant (selects the tenant segment);
+                ``None``/empty falls back to ``settings.default_tenant``.
 
         Returns:
             Path to the first non-``meta.txt`` file in the version
@@ -142,7 +222,8 @@ class Snapshot:
             lost race) which one is returned is unspecified, and the file is
             not verified against ``meta.txt``'s recorded hash.
         """
-        doc_dir = self.snapshots_dir / str(document_id)
+        segment = self._tenant_segment(tenant_id or settings.default_tenant)
+        doc_dir = self.snapshots_dir / segment / str(document_id)
         version_dir = doc_dir / f"v{version_no}"
 
         if not version_dir.exists():
@@ -159,12 +240,17 @@ class Snapshot:
         self,
         document_id: int,
         version_no: int,
+        tenant_id: str | None = None,
     ) -> bool:
         """Delete a whole version directory, including every snapshot file.
 
         Args:
             document_id: Document ID (path component).
             version_no: Version number (``v<version_no>`` path component).
+            tenant_id: Owning tenant (selects the tenant segment);
+                ``None``/empty falls back to ``settings.default_tenant``,
+                so a tenantless delete can never remove another
+                tenant's slot.
 
         Returns:
             ``True`` when the version directory existed and was removed
@@ -174,7 +260,8 @@ class Snapshot:
             ingest attempt and must never be used for race cleanup.
             ``OSError`` from the recursive removal propagates unwrapped.
         """
-        version_dir = self.snapshots_dir / str(document_id) / f"v{version_no}"
+        segment = self._tenant_segment(tenant_id or settings.default_tenant)
+        version_dir = self.snapshots_dir / segment / str(document_id) / f"v{version_no}"
 
         if not version_dir.exists():
             return False
@@ -185,11 +272,14 @@ class Snapshot:
     def list_snapshots(
         self,
         document_id: int,
+        tenant_id: str | None = None,
     ) -> list[tuple[int, str]]:
         """List ``(version_no, content_hash)`` pairs recorded for a document.
 
         Args:
             document_id: Document ID (path component).
+            tenant_id: Owning tenant (selects the tenant segment);
+                ``None``/empty falls back to ``settings.default_tenant``.
 
         Returns:
             Pairs sorted by version number, read from each ``v<version_no>``
@@ -198,7 +288,8 @@ class Snapshot:
             as are ``v``-prefixed directories with a non-numeric suffix, so
             the result reflects recorded metadata, not files on disk.
         """
-        doc_dir = self.snapshots_dir / str(document_id)
+        segment = self._tenant_segment(tenant_id or settings.default_tenant)
+        doc_dir = self.snapshots_dir / segment / str(document_id)
         if not doc_dir.exists():
             return []
 

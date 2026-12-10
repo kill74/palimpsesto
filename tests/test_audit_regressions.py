@@ -408,7 +408,7 @@ def test_list_snapshots_skips_non_numeric_dirs(tmp_path: Path) -> None:
     from palimpsesto.ingest.snapshot import Snapshot
 
     snap = Snapshot(data_dir=tmp_path)
-    (snap.snapshots_dir / "1" / "vendor").mkdir(parents=True)
+    (snap.snapshots_dir / "default" / "1" / "vendor").mkdir(parents=True)
     assert snap.list_snapshots(1) == []
 
 
@@ -462,7 +462,7 @@ async def test_hybrid_search_skips_null_scores() -> None:
     session.execute = AsyncMock(return_value=result)
     retriever = TemporalRetriever(session=session)
     retriever._get_embedding = AsyncMock(return_value=[0.1] * 1024)  # type: ignore[method-assign]
-    results = await retriever._hybrid_search("query", [1, 2], top_k=10, min_score=0.3, alpha=0.5)
+    results = await retriever._hybrid_search("query", top_k=10, min_score=0.3, alpha=0.5)
     assert [r["chunk_id"] for r in results] == [2]
 
 

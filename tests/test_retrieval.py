@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -47,7 +47,7 @@ class TestTemporalRetriever:
 
     @pytest.mark.asyncio
     async def test_search_no_results(self) -> None:
-        """Test search when no versions are valid at as_of date."""
+        """Ranking finds nothing -> `[]` and no enrichment query runs."""
         mock_session = AsyncMock()
         mock_session.info = {}  # real dict: raw_tenant_params reads session.info
         mock_result = MagicMock()
@@ -58,9 +58,12 @@ class TestTemporalRetriever:
         results = await retriever.search(
             query="test query",
             as_of=date(2025, 3, 1),
+            hybrid_alpha=0,
         )
 
         assert results == []
+        # Only the ranking query ran: empty hits skip enrichment entirely.
+        assert mock_session.execute.await_count == 1
 
     @pytest.mark.asyncio
     async def test_search_with_results(self) -> None:
@@ -221,15 +224,16 @@ class TestTemporalRetriever:
             await retriever.search(
                 query="test query",
                 as_of=date(2025, 3, 1),
+                hybrid_alpha=0,
             )
 
     @pytest.mark.asyncio
-    async def test_bm25_search_binds_version_ids(self) -> None:
-        """Regression: BM25 SQL uses `= ANY(:version_ids)` — the bind must be passed.
+    async def test_bm25_search_uses_belief_cte_without_version_ids(self) -> None:
+        """BM25 now filters by belief in SQL — no version-id array is bound.
 
-        Commit 4d82ac6 converted the f-string `IN (...)` to a bound array but
-        omitted `version_ids` from the execute params, so every BM25 query
-        raised `InvalidRequestError` and search degraded to "no evidence".
+        Formerly this bound `= ANY(:version_ids)` (commit 4d82ac6's missing
+        bind made every BM25 query raise `InvalidRequestError`). The belief
+        window (`as_of`/`known_at`) is bound instead and joined in SQL.
         """
         mock_session = AsyncMock()
         mock_session.info = {}  # real dict: raw_tenant_params reads session.info
@@ -238,11 +242,18 @@ class TestTemporalRetriever:
         mock_session.execute.return_value = mock_result
 
         retriever = TemporalRetriever(session=mock_session)
-        await retriever._bm25_search("férias", [1, 2], top_k=10, min_score=0.0)
+        known_at = datetime(2025, 3, 1, tzinfo=UTC)
+        await retriever._bm25_search("férias", date(2025, 3, 1), known_at, top_k=10, min_score=0.0)
 
         sql, params = mock_session.execute.call_args.args
-        assert "ANY(:version_ids)" in str(sql)
-        assert params["version_ids"] == [1, 2]
+        assert "belief_raw AS" in str(sql)
+        assert "JOIN belief b ON b.id = c.version_id" in str(sql)
+        assert ":version_ids" not in str(sql)
+        assert "version_ids" not in params
+        assert params["as_of"] == date(2025, 3, 1)
+        assert params["known_at"] == known_at
+        assert params["tenant_id"] is None
+        assert params["limit"] == 10
 
     @pytest.mark.asyncio
     async def test_get_valid_versions(self) -> None:
@@ -265,6 +276,116 @@ class TestTemporalRetriever:
         assert len(result) == 2
         assert result[0][0] == 1  # version_id
         assert result[0][6] == "Doc 1"  # document_title
+
+    @pytest.mark.asyncio
+    async def test_search_enriches_only_returned_ids_without_valid_versions(self) -> None:
+        """`search` must not materialise every valid version.
+
+        Ranking is mocked to return hits on versions 7 (twice) and 9; the
+        only session query must be the enrichment fetch bound to exactly
+        those ids (de-duplicated, ranking order), and `_get_valid_versions`
+        must never be called.
+        """
+        mock_session = AsyncMock()
+        mock_session.info = {}  # real dict: raw_tenant_params reads session.info
+        enrich_rows = [
+            (7, 70, 1, date(2024, 1, 1), None, "vigente", "Doc Seven"),
+            (9, 90, 3, date(2024, 6, 1), None, "vigente", "Doc Nine"),
+        ]
+        mock_result = MagicMock()
+        mock_result.fetchall.return_value = enrich_rows
+        mock_session.execute.return_value = mock_result
+
+        def _hit(chunk_id: int, version_id: int) -> dict[str, Any]:
+            return {
+                "chunk_id": chunk_id,
+                "version_id": version_id,
+                "section": "S",
+                "position": chunk_id,
+                "page": 1,
+                "text": f"hit {chunk_id}",
+                "score": 0.9,
+                "type": "bm25",
+            }
+
+        hits = [_hit(1, 7), _hit(2, 7), _hit(3, 9)]
+        retriever = TemporalRetriever(session=mock_session)
+        known_at = datetime(2025, 3, 1, tzinfo=UTC)
+        with (
+            patch.object(
+                TemporalRetriever, "_bm25_search", new=AsyncMock(return_value=hits)
+            ) as mock_bm25,
+            patch.object(
+                TemporalRetriever, "_get_valid_versions", new=AsyncMock(return_value=[])
+            ) as mock_valid,
+        ):
+            results = await retriever.search(
+                query="férias",
+                as_of=date(2025, 3, 1),
+                hybrid_alpha=0,
+                known_as_of=known_at,
+            )
+
+        assert len(results) == 3
+        assert [r.document_title for r in results] == ["Doc Seven", "Doc Seven", "Doc Nine"]
+        mock_valid.assert_not_awaited()
+        # Ranking received the belief window, not a version-id list.
+        rank_args = mock_bm25.await_args.args
+        assert rank_args[0] == "férias"
+        assert rank_args[1] == date(2025, 3, 1)
+        assert rank_args[2] == known_at
+        # The sole session query is enrichment, bound to hit ids only.
+        assert mock_session.execute.await_count == 1
+        sql, params = mock_session.execute.call_args.args
+        assert "ANY(:ids)" in str(sql)
+        assert params["ids"] == [7, 9]
+
+    @pytest.mark.asyncio
+    async def test_search_empty_ranking_skips_enrichment(self) -> None:
+        """No hits -> `[]` with no enrichment (or valid-version) query."""
+        mock_session = AsyncMock()
+        mock_session.info = {}
+        retriever = TemporalRetriever(session=mock_session)
+        with (
+            patch.object(TemporalRetriever, "_bm25_search", new=AsyncMock(return_value=[])),
+            patch.object(
+                TemporalRetriever, "_get_valid_versions", new=AsyncMock(return_value=[])
+            ) as mock_valid,
+            patch.object(
+                TemporalRetriever, "_get_versions_by_ids", new=AsyncMock(return_value=[])
+            ) as mock_by_ids,
+        ):
+            results = await retriever.search(query="férias", as_of=date(2025, 3, 1), hybrid_alpha=0)
+
+        assert results == []
+        mock_valid.assert_not_awaited()
+        mock_by_ids.assert_not_awaited()
+        mock_session.execute.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_get_versions_by_ids(self) -> None:
+        """Enrichment fetch binds exactly the requested ids, tenant-scoped."""
+        mock_session = AsyncMock()
+        mock_session.info = {}
+        mock_result = MagicMock()
+        mock_result.fetchall.return_value = [
+            (7, 70, 1, date(2024, 1, 1), None, "vigente", "Doc Seven"),
+        ]
+        mock_session.execute.return_value = mock_result
+
+        retriever = TemporalRetriever(session=mock_session)
+        rows = await retriever._get_versions_by_ids([7, 9])
+
+        assert rows[0][6] == "Doc Seven"
+        sql, params = mock_session.execute.call_args.args
+        assert "dv.id = ANY(:ids)" in str(sql)
+        assert "JOIN documents d ON d.id = dv.document_id" in str(sql)
+        assert "d.tenant_id = COALESCE(:tenant_id, d.tenant_id)" in str(sql)
+        assert params["ids"] == [7, 9]
+
+        mock_session.execute.reset_mock()
+        assert await retriever._get_versions_by_ids([]) == []
+        mock_session.execute.assert_not_awaited()
 
     @pytest.mark.asyncio
     async def test_get_embedding_success(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -450,6 +571,79 @@ class TestRetrievalError:
         assert isinstance(error, Exception)
 
 
+def test_ranking_sql_embeds_belief_cte_without_version_ids() -> None:
+    """Ranking SQL filters by the shared belief CTE, never a version array."""
+    from palimpsesto.retrieval.temporal import (
+        BELIEF_CTE,
+        BM25_SQL,
+        HYBRID_SQL,
+        VECTOR_SQL,
+    )
+
+    # The shared fragment: knowledge window + eff_valid_to successor cap
+    # (verbatim semantics) + tenant filter inside the CTE.
+    assert "belief_raw AS" in BELIEF_CTE
+    assert "belief AS" in BELIEF_CTE
+    assert "JOIN documents d ON d.id = dv.document_id" in BELIEF_CTE
+    assert "d.tenant_id = COALESCE(:tenant_id, d.tenant_id)" in BELIEF_CTE
+    assert "s.valid_from = dv.valid_to" in BELIEF_CTE
+    assert "s.known_from <= :known_at" in BELIEF_CTE
+    assert "eff_valid_to" in BELIEF_CTE
+    assert "valid_from <= :as_of" in BELIEF_CTE
+    assert "status != 'revogada'" in BELIEF_CTE
+
+    for sql in (BM25_SQL, VECTOR_SQL, HYBRID_SQL):
+        assert "belief_raw AS" in sql
+        assert "JOIN belief b ON b.id = c.version_id" in sql
+        assert ":version_ids" not in sql
+        assert "c.tenant_id = COALESCE(:tenant_id, c.tenant_id)" in sql
+
+    # Positional contract on the outer SELECT of each ranking query:
+    # chunk id first, then version, section, position, page and text
+    # ahead of the score, so `row[6]` stays the score.
+    cases = [
+        (
+            BM25_SQL,
+            ["c.id,", "c.version_id,", "c.section,", "c.position,", "c.page,", "c.text,"],
+            "AS rank,",
+        ),
+        (
+            VECTOR_SQL,
+            ["c.id,", "c.version_id,", "c.section,", "c.position,", "c.page,", "c.text,"],
+            "AS similarity,",
+        ),
+        (
+            HYBRID_SQL,
+            ["chunk_id,", "version_id,", "section,", "position,", "page,", "text,"],
+            "AS score,",
+        ),
+    ]
+    for sql, names, score_alias in cases:
+        outer = sql[sql.rindex("\n    SELECT\n") :]
+        positions = [outer.index(name) for name in names]
+        assert positions == sorted(positions)
+        assert outer.index(score_alias) > positions[-1]
+
+
+def test_hybrid_sql_two_branch_structure() -> None:
+    """Hybrid: vec + bm branches, UNION ALL dedupe, COALESCE blend."""
+    from palimpsesto.retrieval.temporal import HYBRID_SQL
+
+    assert "vec AS" in HYBRID_SQL
+    assert "bm AS" in HYBRID_SQL
+    assert "combined AS" in HYBRID_SQL
+    assert HYBRID_SQL.count("LIMIT :cand_limit") == 2
+    assert "ORDER BY c.embedding <=> CAST(:query_embedding AS vector)" in HYBRID_SQL
+    assert "ORDER BY ts_rank(c.tsv, to_tsquery('portuguese', :tsquery)) DESC" in HYBRID_SQL
+    assert "UNION ALL" in HYBRID_SQL
+    assert "MAX(vsim) AS vsim" in HYBRID_SQL
+    assert "MAX(frank) AS frank" in HYBRID_SQL
+    assert "GROUP BY" in HYBRID_SQL
+    assert "COALESCE(vsim, 0.0) * :alpha" in HYBRID_SQL
+    assert "COALESCE(frank, 0.0) * (1 - :alpha) AS score" in HYBRID_SQL
+    assert "ORDER BY score DESC NULLS LAST" in HYBRID_SQL
+
+
 def test_vector_and_hybrid_sql_bind_compiles() -> None:
     """Regression: `text()` must recognise `:query_embedding` (CAST, not `::`).
 
@@ -457,7 +651,7 @@ def test_vector_and_hybrid_sql_bind_compiles() -> None:
     """
     from sqlalchemy.dialects import postgresql
 
-    from palimpsesto.retrieval.temporal import HYBRID_SQL, VECTOR_SQL
+    from palimpsesto.retrieval.temporal import BM25_SQL, HYBRID_SQL, VECTOR_SQL
 
     dialect = postgresql.asyncpg.dialect()
     from sqlalchemy import text as _text
@@ -468,6 +662,17 @@ def test_vector_and_hybrid_sql_bind_compiles() -> None:
         assert ":query_embedding" not in compiled, "unbound literal bind (:: cast bug)"
         assert ":version_ids" not in compiled
         assert statement._bindparams["query_embedding"] is not None
+
+    # Every ranking query binds the belief window; hybrid also binds the
+    # per-branch candidate limit; none bind a version-id array any more.
+    for sql in (BM25_SQL, VECTOR_SQL, HYBRID_SQL):
+        statement = _text(sql)
+        assert "version_ids" not in statement._bindparams
+        for name in ("as_of", "known_at", "tenant_id", "limit"):
+            assert statement._bindparams[name] is not None
+    assert _text(HYBRID_SQL)._bindparams["cand_limit"] is not None
+    assert _text(BM25_SQL)._bindparams["tsquery"] is not None
+    assert _text(HYBRID_SQL)._bindparams["alpha"] is not None
 
 
 def test_retriever_honours_explicit_zero_knobs() -> None:
@@ -534,43 +739,69 @@ class TestSearchBackendBodies:
             await retriever.search("q", known_as_of=datetime.now(UTC) + timedelta(days=1))
 
     @pytest.mark.asyncio
-    async def test_backends_without_version_ids_are_empty(self) -> None:
-        retriever = TemporalRetriever(session=AsyncMock())
-        assert await retriever._bm25_search("q", [], 5, 0.0) == []
-        assert await retriever._vector_search("q", [], 5, 0.0) == []
-        assert await retriever._hybrid_search("q", [], 5, 0.0, 0.5) == []
+    async def test_backends_return_empty_when_ranking_finds_nothing(self) -> None:
+        """No version list any more: empty ranking rows -> `[]` per backend."""
+        retriever = TemporalRetriever(session=self._session_with_rows([]))
+        assert await retriever._bm25_search("q", top_k=5, min_score=0.0) == []
+        with patch.object(retriever, "_get_embedding", new=AsyncMock(return_value=[0.1])):
+            assert await retriever._vector_search("q", top_k=5, min_score=0.0) == []
+            assert await retriever._hybrid_search("q", top_k=5, min_score=0.0, alpha=0.5) == []
 
     @pytest.mark.asyncio
     async def test_bm25_filters_by_min_score(self) -> None:
         session = self._session_with_rows([self._row(0.9), self._row(0.1)])
         retriever = TemporalRetriever(session=session)
-        results = await retriever._bm25_search("prazo dias", [1], 5, 0.5)
+        results = await retriever._bm25_search(
+            "prazo dias", date(2025, 3, 1), datetime(2025, 3, 1, tzinfo=UTC), 5, 0.5
+        )
         assert len(results) == 1 and results[0]["type"] == "bm25"
         assert results[0]["score"] == 0.9
+        _sql, params = session.execute.call_args.args
+        assert "version_ids" not in params
 
     @pytest.mark.asyncio
     async def test_vector_without_embedding_is_empty(self) -> None:
         retriever = TemporalRetriever(session=self._session_with_rows([]))
         with patch.object(retriever, "_get_embedding", new=AsyncMock(return_value=None)):
-            assert await retriever._vector_search("q", [1], 5, 0.0) == []
+            assert await retriever._vector_search("q", top_k=5, min_score=0.0) == []
 
     @pytest.mark.asyncio
     async def test_vector_filters_by_min_score(self) -> None:
-        retriever = TemporalRetriever(session=self._session_with_rows([self._row(0.8)]))
+        session = self._session_with_rows([self._row(0.8)])
+        retriever = TemporalRetriever(session=session)
         with patch.object(retriever, "_get_embedding", new=AsyncMock(return_value=[0.1, 0.2])):
-            results = await retriever._vector_search("q", [1], 5, 0.5)
+            results = await retriever._vector_search("q", top_k=5, min_score=0.5)
         assert len(results) == 1 and results[0]["type"] == "vector"
+        _sql, params = session.execute.call_args.args
+        assert "version_ids" not in params
+        assert params["as_of"] == date.today()
 
     @pytest.mark.asyncio
     async def test_hybrid_with_embedding_and_bm25_fallback(self) -> None:
-        retriever = TemporalRetriever(session=self._session_with_rows([self._row(0.8)]))
+        session = self._session_with_rows([self._row(0.8)])
+        retriever = TemporalRetriever(session=session)
         with patch.object(retriever, "_get_embedding", new=AsyncMock(return_value=[0.1])):
-            results = await retriever._hybrid_search("q", [1], 5, 0.5, 0.5)
+            results = await retriever._hybrid_search("q", top_k=5, min_score=0.5, alpha=0.5)
         assert len(results) == 1 and results[0]["type"] == "hybrid"
+        _sql, params = session.execute.call_args.args
+        assert "version_ids" not in params
+        # cand_limit = min(max(top_k * 10, 100), 1000): floor at top_k=5.
+        assert params["cand_limit"] == 100
 
         with patch.object(retriever, "_get_embedding", new=AsyncMock(return_value=None)):
-            fallback = await retriever._hybrid_search("q", [1], 5, 0.5, 0.5)
+            fallback = await retriever._hybrid_search("q", top_k=5, min_score=0.5, alpha=0.5)
         assert len(fallback) == 1 and fallback[0]["type"] == "bm25"
+
+    @pytest.mark.asyncio
+    async def test_hybrid_cand_limit_capped(self) -> None:
+        """`cand_limit` is capped at 1000 for large `top_k`."""
+        session = self._session_with_rows([])
+        retriever = TemporalRetriever(session=session)
+        with patch.object(retriever, "_get_embedding", new=AsyncMock(return_value=[0.1])):
+            await retriever._hybrid_search("q", top_k=500, min_score=0.0, alpha=0.5)
+        _sql, params = session.execute.call_args.args
+        assert params["cand_limit"] == 1000
+        assert params["limit"] == 500
 
     @pytest.mark.asyncio
     async def test_enrich_skips_unknown_version(self) -> None:

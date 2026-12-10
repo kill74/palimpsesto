@@ -24,8 +24,9 @@ from __future__ import annotations
 import os
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
 
 
@@ -173,6 +174,11 @@ class Settings(BaseSettings):
         default=Path("./data"),
         description="Data directory for storing files",
     )
+    max_ingest_bytes: int = Field(
+        default=50 * 1024 * 1024,
+        ge=1,
+        description="Maximum ingest source file size in bytes; larger files are rejected before parsing",
+    )
 
     # Data acquisition (DA0): identifying contact placeholder for fetchers.
     contact: str = Field(
@@ -185,7 +191,24 @@ class Settings(BaseSettings):
         description="CORS allowed origins; restrict in production",
     )
 
-    environment: str = Field(default="development", description="development | production")
+    environment: Literal["development", "production", "staging"] = Field(
+        default="development", description="development | production | staging"
+    )
+
+    @field_validator("environment", mode="before")
+    @classmethod
+    def _normalize_environment(cls, value: object) -> object:
+        """Normalize case/whitespace and the ``prod`` alias before Literal checks.
+
+        Production protections key off the exact normalized value, so a
+        value like ``"Production "`` must not silently bypass them.
+        """
+        if isinstance(value, str):
+            normalized = value.strip().lower()
+            if normalized == "prod":
+                normalized = "production"
+            return normalized or "development"
+        return value
 
     # Auth (WP1): `auth_mode` is the primary switch; legacy `require_auth`
     # (bool) maps to `api_key` mode when `auth_mode` stays at its default.
@@ -195,6 +218,10 @@ class Settings(BaseSettings):
     )
     require_auth: bool = Field(default=False, description="Legacy: require API key auth")
     api_key: str | None = Field(default=None, description="API key for api_key mode")
+    api_key_reader: str | None = Field(
+        default=None,
+        description="Optional read-only API key (reader role, default tenant); distinct from the admin api_key",
+    )
     oidc_issuer: str | None = Field(default=None, description="OIDC expected `iss` claim")
     oidc_audience: str | None = Field(default=None, description="OIDC expected `aud` claim")
     oidc_jwks_url: str | None = Field(default=None, description="JWKS endpoint URL")
@@ -218,6 +245,11 @@ class Settings(BaseSettings):
         default=600,
         ge=0,
         description="Seconds to cache the JWKS before refetching",
+    )
+    oidc_jwks_max_stale_seconds: int = Field(
+        default=86400,
+        ge=0,
+        description="Max age of cached JWKS keys served after refresh failures; 0 fails closed on refresh failure",
     )
     default_tenant: str = Field(
         default="default",
@@ -269,6 +301,10 @@ class Settings(BaseSettings):
     metrics_enabled: bool = Field(
         default=False,
         description="Expose Prometheus /metrics (internal network only; default off)",
+    )
+    metrics_api_key: str | None = Field(
+        default=None,
+        description="Optional key required (X-API-Key/Bearer) to scrape /metrics; required in production when metrics are enabled",
     )
     log_format: Literal["text", "json"] = Field(
         default="text",
@@ -325,10 +361,14 @@ class Settings(BaseSettings):
 
         ``auth_mode="oidc"`` requires issuer, audience and JWKS URL —
         all three are needed to verify a token, so a partial OIDC config
-        would only fail per-request. The ``none`` algorithm (unsigned
-        JWTs) is rejected in *every* mode, even when OIDC is off, so it
-        cannot be staged accidentally. Raises ``ValueError`` naming the
-        missing ``PALIMPSESTO_...`` variables.
+        would only fail per-request. Whenever a JWKS URL is set (any
+        mode) it must use ``https`` — plain ``http`` is accepted only for
+        loopback hosts (``localhost``, ``127.0.0.1``, ``::1``), so signing
+        keys are never fetched over a cleartext non-local connection.
+        The ``none`` algorithm (unsigned JWTs) is rejected in *every*
+        mode, even when OIDC is off, so it cannot be staged accidentally.
+        Raises ``ValueError`` naming the missing/invalid
+        ``PALIMPSESTO_...`` variables.
         """
         if self.auth_mode == "oidc":
             missing = [
@@ -342,6 +382,19 @@ class Settings(BaseSettings):
             ]
             if missing:
                 raise ValueError("auth_mode=oidc requires: " + ", ".join(missing))
+        if self.oidc_jwks_url:
+            try:
+                parsed = urlsplit(self.oidc_jwks_url)
+                scheme = parsed.scheme.lower()
+                hostname = (parsed.hostname or "").lower()
+            except ValueError:
+                scheme = ""
+                hostname = ""
+            if scheme != "https" and hostname not in {"localhost", "127.0.0.1", "::1"}:
+                raise ValueError(
+                    "PALIMPSESTO_OIDC_JWKS_URL must use https "
+                    "(http allowed only for loopback localhost/127.0.0.1/::1)"
+                )
         if any(alg.lower() == "none" for alg in self.oidc_algorithms):
             raise ValueError("PALIMPSESTO_OIDC_ALGORITHMS must never include 'none'")
         return self

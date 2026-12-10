@@ -3,24 +3,26 @@
 Purpose: find document chunks valid at a given valid-time date, *as
 believed* at a given knowledge-time instant (bitemporal), optionally
 restricted to the caller's tenant. This module is the read path for
-search/ask: it selects candidate versions with a SQL CTE, runs one of
-three ranking modes over their chunks, and enriches hits back into
-`SearchResult`s.
+search/ask: each ranking query embeds the shared belief CTE
+(`BELIEF_CTE`) in SQL, runs one of three ranking modes over the chunks
+of believed-valid versions, and enriches only the returned hits back
+into `SearchResult`s (`_get_versions_by_ids`).
 
 Design decisions and invariants:
 
-- Bitemporal belief (`_get_valid_versions`): a version row is a candidate
-  only if its knowledge interval covers `known_at`
-  (`known_from <= known_at < known_to`, with open `known_to` = current
-  belief). Inside the CTE, `eff_valid_to` reconstructs what the row's
-  valid-time end *was believed to be* at `known_at`: a row already
-  closed in knowledge keeps its stored `valid_to`; a still-open row is
-  treated as having no valid-time end — *except* the future-successor
-  cap (see the method docstring), which stops a predecessor and its
-  already-known successor from both matching beyond the successor's
-  start. Re-querying a past knowledge instant is therefore stable after
-  later corrections (ADR 0002). Revoked versions (`status='revogada'`)
-  never match.
+- Bitemporal belief (`BELIEF_CTE`, also used by `_get_valid_versions`):
+  a version row is a candidate only if its knowledge interval covers
+  `known_at` (`known_from <= known_at < known_to`, with open
+  `known_to` = current belief). Inside the CTE, `eff_valid_to`
+  reconstructs what the row's valid-time end *was believed to be* at
+  `known_at`: a row already closed in knowledge keeps its stored
+  `valid_to`; a still-open row is treated as having no valid-time
+  end — *except* the future-successor cap (see `_get_valid_versions`),
+  which stops a predecessor and its already-known successor from both
+  matching beyond the successor's start. Re-querying a past knowledge
+  instant is therefore stable after later corrections (ADR 0002).
+  Revoked versions (`status='revogada'`) never match. The tenant
+  filter lives inside the CTE, joined through `documents`.
 - Modes by `hybrid_alpha`: `0` = pure BM25 (`ts_rank` over the Portuguese
   `tsv` column), `1` = pure vector (pgvector cosine), anything else =
   hybrid SQL blending both terms (`alpha` weights the vector term).
@@ -36,9 +38,12 @@ Design decisions and invariants:
   applies `tenant_id = COALESCE(:tenant_id, tenant_id)` — pinned to the
   session tenant when set, unscoped when `None` (trusted/internal or
   pre-tenant contexts).
-- The `VECTOR_SQL`/`HYBRID_SQL` constants stay at module level so their
-  text (and the positional column contract of the results — score is
-  column index 6) is unit-testable without a database.
+- The `BM25_SQL`/`VECTOR_SQL`/`HYBRID_SQL` constants stay at module
+  level (composed from `BELIEF_CTE`) so their text (and the positional
+  column contract of the results — score is column index 6) is
+  unit-testable without a database. No ranking query materialises the
+  whole valid corpus in Python: belief filtering happens in SQL and
+  enrichment fetches only the versions behind the returned hits.
 """
 
 from __future__ import annotations
@@ -64,7 +69,92 @@ _TSQUERY_SAFE_RE = re.compile(r"[^\w\-]", re.UNICODE)
 # `_vector_search`/`_hybrid_search` read `row[6]` as the score and
 # `_bm25_search` reads the same index for `ts_rank`. Reordering columns
 # here silently corrupts scores.
-VECTOR_SQL = """
+#
+# `BELIEF_CTE` is the shared believed-valid version set: `belief_raw`
+# carries the knowledge-interval filter, the `eff_valid_to`
+# successor-cap CASE (verbatim from the former `_get_valid_versions`
+# query) and the tenant filter (joined through `documents`); `belief`
+# then applies the valid-time window and the revoked-status exclusion.
+# Every ranking query joins `belief` instead of materialising the whole
+# valid corpus in Python and pushing a giant version-id array down.
+# The ranking SQL is composed with `"".join` over module-level constants
+# (never user input), keeping every query static text — no f-string or
+# %-format interpolation for bandit (B608) to flag.
+BELIEF_CTE = """belief_raw AS (
+    SELECT
+        dv.id,
+        dv.document_id,
+        dv.version_no,
+        dv.valid_from,
+        dv.valid_to,
+        dv.status,
+        d.title,
+        CASE
+             WHEN dv.known_to IS NULL AND dv.valid_to IS NOT NULL
+                  AND EXISTS (
+                      SELECT 1 FROM document_versions s
+                      WHERE s.document_id = dv.document_id
+                        AND s.tenant_id = dv.tenant_id
+                        AND s.id != dv.id
+                        AND s.valid_from = dv.valid_to
+                        AND s.known_from <= :known_at
+                        AND (s.known_to IS NULL OR :known_at < s.known_to)
+                        AND s.status != 'revogada'
+                  )
+             THEN dv.valid_to
+             ELSE NULL
+        END AS eff_valid_to
+    FROM document_versions dv
+    JOIN documents d ON d.id = dv.document_id
+    WHERE dv.known_from <= :known_at
+      AND (dv.known_to IS NULL OR :known_at < dv.known_to)
+      AND d.tenant_id = COALESCE(:tenant_id, d.tenant_id)
+),
+belief AS (
+    SELECT
+        id,
+        document_id,
+        version_no,
+        valid_from,
+        valid_to,
+        status,
+        title
+    FROM belief_raw
+    WHERE valid_from <= :as_of
+      AND (eff_valid_to IS NULL OR :as_of < eff_valid_to)
+      AND status != 'revogada'
+)"""
+
+BM25_SQL = "".join(  # noqa: FLY002 - join (not f-string) keeps Bandit B608 clean
+    [
+        "\n    WITH ",
+        BELIEF_CTE,
+        """
+    SELECT
+        c.id,
+        c.version_id,
+        c.section,
+        c.position,
+        c.page,
+        c.text,
+        ts_rank(c.tsv, to_tsquery('portuguese', :tsquery)) AS rank,
+        c.text_source,
+        c.ocr_confidence
+    FROM chunks c
+    JOIN belief b ON b.id = c.version_id
+    WHERE c.tsv @@ to_tsquery('portuguese', :tsquery)
+      AND c.tenant_id = COALESCE(:tenant_id, c.tenant_id)
+    ORDER BY rank DESC
+    LIMIT :limit
+    """,
+    ]
+)
+
+VECTOR_SQL = "".join(  # noqa: FLY002 - join (not f-string) keeps Bandit B608 clean
+    [
+        "\n    WITH ",
+        BELIEF_CTE,
+        """
     SELECT
         c.id,
         c.version_id,
@@ -76,32 +166,109 @@ VECTOR_SQL = """
         c.text_source,
         c.ocr_confidence
     FROM chunks c
-    WHERE c.version_id = ANY(:version_ids)
-      AND c.embedding IS NOT NULL
+    JOIN belief b ON b.id = c.version_id
+    WHERE c.embedding IS NOT NULL
       AND c.tenant_id = COALESCE(:tenant_id, c.tenant_id)
     ORDER BY c.embedding <=> CAST(:query_embedding AS vector)
     LIMIT :limit
-"""
+    """,
+    ]
+)
 
-HYBRID_SQL = """
+# Two-branch candidate generation: `vec` takes the nearest `:cand_limit`
+# embedded chunks (so an ivfflat KNN scan can serve the branch) and `bm`
+# takes the top `:cand_limit` full-text matches; each branch computes both
+# terms (`vsim` = cosine similarity, `frank` = full-text `ts_rank`) for its
+# candidates. `combined` dedupes chunks found by both branches via
+# `UNION ALL` + `GROUP BY` with `MAX`, and the outer SELECT blends with
+# COALESCE so a term a branch could not compute counts as 0.0, exactly as
+# the former single-scan blend did.
+HYBRID_SQL = "".join(  # noqa: FLY002 - join (not f-string) keeps Bandit B608 clean
+    [
+        "\n    WITH ",
+        BELIEF_CTE,
+        """,
+    vec AS (
+        SELECT
+            c.id AS chunk_id,
+            c.version_id,
+            c.section,
+            c.position,
+            c.page,
+            c.text,
+            1 - (c.embedding <=> CAST(:query_embedding AS vector)) AS vsim,
+            ts_rank(c.tsv, to_tsquery('portuguese', :tsquery)) AS frank,
+            c.text_source,
+            c.ocr_confidence
+        FROM chunks c
+        JOIN belief b ON b.id = c.version_id
+        WHERE c.embedding IS NOT NULL
+          AND c.tenant_id = COALESCE(:tenant_id, c.tenant_id)
+        ORDER BY c.embedding <=> CAST(:query_embedding AS vector)
+        LIMIT :cand_limit
+    ),
+    bm AS (
+        SELECT
+            c.id AS chunk_id,
+            c.version_id,
+            c.section,
+            c.position,
+            c.page,
+            c.text,
+            1 - (c.embedding <=> CAST(:query_embedding AS vector)) AS vsim,
+            ts_rank(c.tsv, to_tsquery('portuguese', :tsquery)) AS frank,
+            c.text_source,
+            c.ocr_confidence
+        FROM chunks c
+        JOIN belief b ON b.id = c.version_id
+        WHERE c.tsv @@ to_tsquery('portuguese', :tsquery)
+          AND c.tenant_id = COALESCE(:tenant_id, c.tenant_id)
+        ORDER BY ts_rank(c.tsv, to_tsquery('portuguese', :tsquery)) DESC
+        LIMIT :cand_limit
+    ),
+    combined AS (
+        SELECT
+            chunk_id,
+            version_id,
+            section,
+            position,
+            page,
+            text,
+            MAX(vsim) AS vsim,
+            MAX(frank) AS frank,
+            text_source,
+            ocr_confidence
+        FROM (
+            SELECT
+                chunk_id, version_id, section, position, page, text,
+                vsim, frank, text_source, ocr_confidence
+            FROM vec
+            UNION ALL
+            SELECT
+                chunk_id, version_id, section, position, page, text,
+                vsim, frank, text_source, ocr_confidence
+            FROM bm
+        ) candidates
+        GROUP BY
+            chunk_id, version_id, section, position, page, text,
+            text_source, ocr_confidence
+    )
     SELECT
-        c.id,
-        c.version_id,
-        c.section,
-        c.position,
-        c.page,
-        c.text,
-        COALESCE(1 - (c.embedding <=> CAST(:query_embedding AS vector)), 0.0) * :alpha +
-        COALESCE(ts_rank(c.tsv, to_tsquery('portuguese', :tsquery)), 0.0) * (1 - :alpha) AS score,
-        c.text_source,
-        c.ocr_confidence
-    FROM chunks c
-    WHERE c.version_id = ANY(:version_ids)
-      AND (c.tsv @@ to_tsquery('portuguese', :tsquery) OR c.embedding IS NOT NULL)
-      AND c.tenant_id = COALESCE(:tenant_id, c.tenant_id)
+        chunk_id,
+        version_id,
+        section,
+        position,
+        page,
+        text,
+        COALESCE(vsim, 0.0) * :alpha + COALESCE(frank, 0.0) * (1 - :alpha) AS score,
+        text_source,
+        ocr_confidence
+    FROM combined
     ORDER BY score DESC NULLS LAST
     LIMIT :limit
-"""
+    """,
+    ]
+)
 
 logger = logging.getLogger(__name__)
 
@@ -162,10 +329,10 @@ class SearchResult:
 class RetrievalError(Exception):
     """Retrieval failure surfaced to callers of `TemporalRetriever.search`.
 
-    Wraps any failure inside the search body (version selection, ranking
-    SQL, enrichment), chained from the original exception. Deliberately
+    Wraps any failure inside the search body (ranking SQL,
+    enrichment), chained from the original exception. Deliberately
     NOT raised for: invalid `known_as_of` (plain `ValueError`, raised
-    before the try block), "no valid versions" (empty result), or
+    before the try block), "no results" (empty result), or
     unavailable embeddings (degraded ranking, see module docstring).
     """
 
@@ -224,13 +391,16 @@ class TemporalRetriever:
     ) -> list[SearchResult]:
         """Search chunks valid at `as_of`, as believed at `known_as_of`.
 
-        Pipeline: validate `known_as_of` -> select belief versions
-        (`_get_valid_versions`; none -> `[]` without ranking) -> rank
-        their chunks in the mode chosen by `hybrid_alpha` -> enrich hits
-        with document provenance. Per-call knobs override instance
-        defaults via `is not None`, so `hybrid_alpha=0` (BM25-only) and
-        `min_score=0` are honoured. Embedding unavailability degrades by
-        mode instead of failing (vector -> `[]`, hybrid -> BM25-only).
+        Pipeline: validate `known_as_of` -> rank chunks in the mode
+        chosen by `hybrid_alpha` (each ranking query embeds the belief
+        CTE in SQL, so no believed-valid version list is materialised
+        in Python) -> if ranking found nothing, return `[]` without an
+        enrichment query -> otherwise fetch provenance for only the
+        versions behind the hits (`_get_versions_by_ids`) and enrich.
+        Per-call knobs override instance defaults via `is not None`, so
+        `hybrid_alpha=0` (BM25-only) and `min_score=0` are honoured.
+        Embedding unavailability degrades by mode instead of failing
+        (vector -> `[]`, hybrid -> BM25-only).
 
         Args:
             query: Free-text query (embedded and/or converted to a
@@ -253,8 +423,8 @@ class TemporalRetriever:
         Raises:
             ValueError: If `known_as_of` is naive or in the future. Raised
                 before the guarded body, so it is NOT wrapped.
-            RetrievalError: On any failure inside version selection,
-                ranking, or enrichment (chained from the cause).
+            RetrievalError: On any failure inside ranking or
+                enrichment (chained from the cause).
         """
         top_k = top_k if top_k is not None else self.top_k
         min_score = min_score if min_score is not None else self.min_score
@@ -267,23 +437,25 @@ class TemporalRetriever:
             raise ValueError("known_as_of must not be in the future")
 
         try:
-            valid_versions = await self._get_valid_versions(as_of, known_at)
-            if not valid_versions:
-                logger.info(f"No valid versions at {as_of}")
-                return []
-
-            version_ids = [v[0] for v in valid_versions]
-
             if hybrid_alpha == 0:
-                results = await self._bm25_search(query, version_ids, top_k, min_score)
+                results = await self._bm25_search(query, as_of, known_at, top_k, min_score)
             elif hybrid_alpha == 1:
-                results = await self._vector_search(query, version_ids, top_k, min_score)
+                results = await self._vector_search(query, as_of, known_at, top_k, min_score)
             else:
                 results = await self._hybrid_search(
-                    query, version_ids, top_k, min_score, hybrid_alpha
+                    query, as_of, known_at, top_k, min_score, hybrid_alpha
                 )
 
-            return await self._enrich_results(results, valid_versions)
+            if not results:
+                logger.info(f"No results at {as_of}")
+                return []
+
+            # Enrich only the versions behind the returned hits, in
+            # first-appearance (ranking) order, de-duplicated.
+            hit_version_ids = list(dict.fromkeys(r["version_id"] for r in results))
+            versions = await self._get_versions_by_ids(hit_version_ids)
+
+            return await self._enrich_results(results, versions)
 
         except Exception as e:
             logger.exception("Search failed")
@@ -311,13 +483,17 @@ class TemporalRetriever:
            closed, even if a later correction has since closed it. This
            is what makes re-querying a past instant stable (ADR 0002).
 
-        The outer query then requires `valid_from <= as_of <
-        eff_valid_to` (end-exclusive), excludes `status='revogada'`, and
-        applies the session tenant via `COALESCE(:tenant_id, ...)`.
-        Rows are `(id, document_id, version_no, valid_from, valid_to,
-        status, title)` — note `valid_to` here is the *stored* end; the
-        effective end only gates selection. `_enrich_results` depends on
-        these positional indices.
+        The shared `BELIEF_CTE` applies that logic (including the
+        tenant filter, joined through `documents` inside `belief_raw`)
+        and its `belief` stage requires `valid_from <= as_of <
+        eff_valid_to` (end-exclusive) and excludes
+        `status='revogada'`. This method is kept for compatibility
+        (tests/benchmarks): `search` no longer calls it, instead
+        embedding `BELIEF_CTE` in the ranking SQL. Rows are `(id,
+        document_id, version_no, valid_from, valid_to, status, title)`
+        — note `valid_to` here is the *stored* end; the effective end
+        only gates selection. `_enrich_results` depends on these
+        positional indices.
 
         Args:
             as_of: Valid-time date to test inclusion for.
@@ -327,36 +503,74 @@ class TemporalRetriever:
             Believed-valid version rows ordered by `(document_id,
             version_no)`.
         """
-        known_at = known_at or datetime.now(UTC)
-        tenant_params = raw_tenant_params(self.session)
-        query = text("""
-            WITH belief AS (
-                SELECT
-                    dv.id,
-                    dv.document_id,
-                    dv.version_no,
-                    dv.valid_from,
-                    dv.valid_to,
-                    dv.status,
-                    CASE
-                         WHEN dv.known_to IS NULL AND dv.valid_to IS NOT NULL
-                              AND EXISTS (
-                                  SELECT 1 FROM document_versions s
-                                  WHERE s.document_id = dv.document_id
-                                    AND s.tenant_id = dv.tenant_id
-                                    AND s.id != dv.id
-                                    AND s.valid_from = dv.valid_to
-                                    AND s.known_from <= :known_at
-                                    AND (s.known_to IS NULL OR :known_at < s.known_to)
-                                    AND s.status != 'revogada'
-                              )
-                         THEN dv.valid_to
-                         ELSE NULL
-                    END AS eff_valid_to
-                FROM document_versions dv
-                WHERE dv.known_from <= :known_at
-                  AND (dv.known_to IS NULL OR :known_at < dv.known_to)
+        query = text(
+            "".join(  # noqa: FLY002 - join (not f-string) keeps Bandit B608 clean
+                [
+                    "\n            WITH ",
+                    BELIEF_CTE,
+                    """
+            SELECT
+                id,
+                document_id,
+                version_no,
+                valid_from,
+                valid_to,
+                status,
+                title
+            FROM belief
+            ORDER BY document_id, version_no
+        """,
+                ]
             )
+        )
+        result = await self.session.execute(query, self._belief_params(as_of, known_at))
+        return [tuple(r) for r in result.fetchall()]
+
+    def _belief_params(self, as_of: date | None, known_at: datetime | None) -> dict[str, Any]:
+        """Resolve the bind params shared by every belief-CTE query.
+
+        Args:
+            as_of: Valid-time date; `None` means today.
+            known_at: Knowledge-time instant; `None` means now (UTC).
+
+        Returns:
+            `{"as_of": ..., "known_at": ..., "tenant_id": ...}` with the
+            tenant taken from the session via `raw_tenant_params`
+            (`None` when unscoped, making the `COALESCE` tenant clauses
+            in `BELIEF_CTE` and the ranking queries no-ops).
+        """
+        params: dict[str, Any] = {
+            "as_of": as_of or date.today(),
+            "known_at": known_at or datetime.now(UTC),
+        }
+        params.update(raw_tenant_params(self.session))
+        return params
+
+    async def _get_versions_by_ids(self, ids: list[int]) -> list[tuple[Any, ...]]:
+        """Version rows for exactly `ids`, in `_get_valid_versions` shape.
+
+        No belief filter is applied: callers only pass ids that came
+        back from a belief-filtered ranking query, so re-checking
+        belief here would be wasted work. The tenant clause is still
+        applied (joined through `documents`, as in `BELIEF_CTE`) so a
+        scoped session can never enrich hits with another tenant's
+        provenance.
+
+        Args:
+            ids: `document_versions.id` values to fetch (`[]` -> `[]`
+                without touching SQL).
+
+        Returns:
+            Rows `(id, document_id, version_no, valid_from, valid_to,
+            status, title)` — the same tuple shape, and the same
+            positional indices, as `_get_valid_versions`, so
+            `_enrich_results` consumes them unchanged. Row order is
+            unspecified; enrichment maps by id.
+        """
+        if not ids:
+            return []
+
+        query = text("""
             SELECT
                 dv.id,
                 dv.document_id,
@@ -365,74 +579,60 @@ class TemporalRetriever:
                 dv.valid_to,
                 dv.status,
                 d.title
-            FROM belief dv
+            FROM document_versions dv
             JOIN documents d ON d.id = dv.document_id
-            WHERE dv.valid_from <= :as_of
-              AND (dv.eff_valid_to IS NULL OR :as_of < dv.eff_valid_to)
-              AND dv.status != 'revogada'
+            WHERE dv.id = ANY(:ids)
               AND d.tenant_id = COALESCE(:tenant_id, d.tenant_id)
-            ORDER BY dv.document_id, dv.version_no
         """)
-        params: dict[str, Any] = {"as_of": as_of, "known_at": known_at}
-        params.update(tenant_params)
+        params: dict[str, Any] = {"ids": ids}
+        params.update(raw_tenant_params(self.session))
         result = await self.session.execute(query, params)
         return [tuple(r) for r in result.fetchall()]
 
     async def _bm25_search(
         self,
         query: str,
-        version_ids: list[int],
-        top_k: int,
-        min_score: float,
+        as_of: date | None = None,
+        known_at: datetime | None = None,
+        top_k: int | None = None,
+        min_score: float | None = None,
     ) -> list[dict[str, Any]]:
         """Rank with `ts_rank` over the Portuguese `tsv` column only.
 
         Needs no embedding, so this is also the degradation target for
-        hybrid mode. Rows at or above `min_score` are returned as dicts
-        (see `_vector_search` for the shared dict contract) with
-        `type="bm25"`; filtering happens after the SQL `LIMIT`.
+        hybrid mode. Belief filtering happens inside `BM25_SQL` (the
+        shared `BELIEF_CTE` joined on `c.version_id`), not via a
+        Python-side version list. Rows at or above `min_score` are
+        returned as dicts (see `_vector_search` for the shared dict
+        contract) with `type="bm25"`; filtering happens after the SQL
+        `LIMIT`.
 
         Args:
             query: Free text converted by `_build_tsquery`.
-            version_ids: Believed-valid versions to search within.
-            top_k: SQL row limit before score filtering.
-            min_score: Minimum `ts_rank` to keep.
+            as_of: Valid-time date for the belief CTE; `None` means
+                today.
+            known_at: Knowledge-time instant for the belief CTE;
+                `None` means now (UTC).
+            top_k: SQL row limit before score filtering; `None` means
+                this retriever's `top_k`.
+            min_score: Minimum `ts_rank` to keep; `None` means this
+                retriever's `min_score` (explicit `0.0` is honoured).
 
         Returns:
             Score-filtered chunk dicts, best rank first (SQL order).
-            `[]` immediately when `version_ids` is empty.
         """
-        if not version_ids:
-            return []
+        top_k = top_k if top_k is not None else self.top_k
+        min_score = min_score if min_score is not None else self.min_score
 
         tsquery = self._build_tsquery(query)
-        tenant_params = raw_tenant_params(self.session)
 
-        query_sql = text("""
-            SELECT
-                c.id,
-                c.version_id,
-                c.section,
-                c.position,
-                c.page,
-                c.text,
-                ts_rank(c.tsv, to_tsquery('portuguese', :tsquery)) AS rank,
-                c.text_source,
-                c.ocr_confidence
-            FROM chunks c
-            WHERE c.version_id = ANY(:version_ids)
-              AND c.tsv @@ to_tsquery('portuguese', :tsquery)
-              AND c.tenant_id = COALESCE(:tenant_id, c.tenant_id)
-            ORDER BY rank DESC
-            LIMIT :limit
-        """)
+        query_sql = text(BM25_SQL)
 
         params: dict[str, Any] = {
             "tsquery": tsquery,
-            "version_ids": version_ids,
             "limit": top_k,
         }
-        params.update(tenant_params)
+        params.update(self._belief_params(as_of, known_at))
         result = await self.session.execute(query_sql, params)
         rows = result.fetchall()
 
@@ -461,16 +661,19 @@ class TemporalRetriever:
     async def _vector_search(
         self,
         query: str,
-        version_ids: list[int],
-        top_k: int,
-        min_score: float,
+        as_of: date | None = None,
+        known_at: datetime | None = None,
+        top_k: int | None = None,
+        min_score: float | None = None,
     ) -> list[dict[str, Any]]:
         """Rank by pgvector cosine similarity (`VECTOR_SQL`).
 
         Degradation: returns `[]` (without touching SQL) when the query
-        embedding is unavailable — empty version set, Ollama failure, or
-        dimension mismatch (see `_get_embedding`). Only chunks with a
-        non-NULL embedding participate (SQL-side).
+        embedding is unavailable — Ollama failure or dimension mismatch
+        (see `_get_embedding`). Only chunks with a non-NULL embedding
+        participate (SQL-side), and belief filtering happens inside
+        `VECTOR_SQL` (the shared `BELIEF_CTE` joined on
+        `c.version_id`), not via a Python-side version list.
 
         The return-dict contract is shared by `_bm25_search` and
         `_hybrid_search`: keys `chunk_id`, `version_id`, `section`,
@@ -480,29 +683,33 @@ class TemporalRetriever:
 
         Args:
             query: Text embedded via `_get_embedding`.
-            version_ids: Believed-valid versions to search within.
-            top_k: SQL row limit before score filtering.
-            min_score: Minimum cosine similarity to keep.
+            as_of: Valid-time date for the belief CTE; `None` means
+                today.
+            known_at: Knowledge-time instant for the belief CTE;
+                `None` means now (UTC).
+            top_k: SQL row limit before score filtering; `None` means
+                this retriever's `top_k`.
+            min_score: Minimum cosine similarity to keep; `None` means
+                this retriever's `min_score` (explicit `0.0` is
+                honoured).
 
         Returns:
             Score-filtered chunk dicts in SQL similarity order.
         """
-        if not version_ids:
-            return []
+        top_k = top_k if top_k is not None else self.top_k
+        min_score = min_score if min_score is not None else self.min_score
 
         query_embedding = await self._get_embedding(query)
         if not query_embedding:
             return []
 
-        tenant_params = raw_tenant_params(self.session)
         query_sql = text(VECTOR_SQL)
 
         params: dict[str, Any] = {
             "query_embedding": str(query_embedding),
-            "version_ids": version_ids,
             "limit": top_k,
         }
-        params.update(tenant_params)
+        params.update(self._belief_params(as_of, known_at))
         result = await self.session.execute(query_sql, params)
         rows = result.fetchall()
 
@@ -531,55 +738,72 @@ class TemporalRetriever:
     async def _hybrid_search(
         self,
         query: str,
-        version_ids: list[int],
-        top_k: int,
-        min_score: float,
-        alpha: float,
+        as_of: date | None = None,
+        known_at: datetime | None = None,
+        top_k: int | None = None,
+        min_score: float | None = None,
+        alpha: float | None = None,
     ) -> list[dict[str, Any]]:
         """Rank with the blended score in `HYBRID_SQL`, or degrade to BM25.
 
-        Blend: `alpha * cosine_similarity + (1 - alpha) * ts_rank`, over
-        chunks matching the tsquery OR carrying an embedding (a purely
-        vector-matched chunk simply contributes a zero rank term).
-        Degradation: when `_get_embedding` yields nothing, this delegates
-        wholesale to `_bm25_search` with the same `top_k`/`min_score`, so
-        hybrid callers still get keyword results during an Ollama outage.
+        Blend: `alpha * cosine_similarity + (1 - alpha) * ts_rank`.
+        `HYBRID_SQL` generates candidates in two branches — the
+        `:cand_limit` nearest embedded chunks (`vec`, so an ivfflat KNN
+        scan can serve it) and the top `:cand_limit` full-text matches
+        (`bm`) — dedupes them, and blends both terms (a term a branch
+        could not compute counts as 0.0, as in the former single-scan
+        blend). Belief filtering happens inside `HYBRID_SQL` (the
+        shared `BELIEF_CTE` joined on `c.version_id` in both branches),
+        not via a Python-side version list. Degradation: when
+        `_get_embedding` yields nothing, this delegates wholesale to
+        `_bm25_search` with the same belief window and
+        `top_k`/`min_score`, so hybrid callers still get keyword
+        results during an Ollama outage.
 
         Args:
             query: Text both embedded and converted to a tsquery.
-            version_ids: Believed-valid versions to search within.
-            top_k: SQL row limit before score filtering.
-            min_score: Minimum blended score to keep (note the BM25
-                fallback applies the same numeric floor to `ts_rank`,
-                whose scale differs from the blend's).
+            as_of: Valid-time date for the belief CTE; `None` means
+                today.
+            known_at: Knowledge-time instant for the belief CTE;
+                `None` means now (UTC).
+            top_k: SQL row limit before score filtering; `None` means
+                this retriever's `top_k`. Also drives `cand_limit`
+                (`min(max(top_k * 10, 100), 1000)`).
+            min_score: Minimum blended score to keep; `None` means
+                this retriever's `min_score` (explicit `0.0` is
+                honoured). Note the BM25 fallback applies the same
+                numeric floor to `ts_rank`, whose scale differs from
+                the blend's.
             alpha: Vector weight in (0, 1) excluding the pure modes,
-                which `search` routes elsewhere.
+                which `search` routes elsewhere; `None` means this
+                retriever's `hybrid_alpha`.
 
         Returns:
             Score-filtered chunk dicts (`type="hybrid"`, or `"bm25"` on
             the fallback path), best score first.
         """
-        if not version_ids:
-            return []
+        top_k = top_k if top_k is not None else self.top_k
+        min_score = min_score if min_score is not None else self.min_score
+        alpha = alpha if alpha is not None else self.hybrid_alpha
 
         query_embedding = await self._get_embedding(query)
         tsquery = self._build_tsquery(query)
 
         if query_embedding:
-            tenant_params = raw_tenant_params(self.session)
             query_sql = text(HYBRID_SQL)
+            cand_limit = min(max(top_k * 10, 100), 1000)
 
             params: dict[str, Any] = {
                 "query_embedding": str(query_embedding),
                 "tsquery": tsquery,
-                "version_ids": version_ids,
                 "alpha": alpha,
                 "limit": top_k,
+                "cand_limit": cand_limit,
             }
-            params.update(tenant_params)
+            params.update(self._belief_params(as_of, known_at))
             result = await self.session.execute(query_sql, params)
         else:
-            return await self._bm25_search(query, version_ids, top_k, min_score)
+            return await self._bm25_search(query, as_of, known_at, top_k, min_score)
 
         rows = result.fetchall()
 
@@ -728,7 +952,8 @@ class TemporalRetriever:
     ) -> list[SearchResult]:
         """Join ranked chunk dicts back to their believed-valid versions.
 
-        `valid_versions` rows are the belief-CTE tuples
+        `valid_versions` rows are the tuples returned by
+        `_get_versions_by_ids` (same shape as `_get_valid_versions`):
         `(id, document_id, version_no, valid_from, valid_to, status,
         title)`; this reads them positionally (`[1]` document, `[2]`
         version number, `[3]`/`[4]` stored validity, `[6]` title). A hit
@@ -741,8 +966,8 @@ class TemporalRetriever:
         Args:
             results: Chunk dicts from a `_bm25_search`/`_vector_search`/
                 `_hybrid_search` call.
-            valid_versions: Rows from `_get_valid_versions` for the same
-                search.
+            valid_versions: Rows from `_get_versions_by_ids` (or
+                `_get_valid_versions`) covering the hits' versions.
 
         Returns:
             `SearchResult`s in the input ranking order.
