@@ -2,7 +2,7 @@
   "components": {
     "schemas": {
       "AskRequest": {
-        "description": "Schema for ask request.",
+        "description": "Payload for ``POST /ask`` (reader role or above).\n\n``confidence_threshold`` doubles as the retrieval ``min_score``\nfloor (route default 0.3 when omitted): chunks scoring below it\nnever reach the LLM, so raising it trades recall for precision\nbefore generation rather than filtering afterwards.",
         "properties": {
           "as_of": {
             "anyOf": [
@@ -44,6 +44,7 @@
             "title": "Known As Of"
           },
           "question": {
+            "maxLength": 4000,
             "minLength": 1,
             "title": "Question",
             "type": "string"
@@ -56,7 +57,7 @@
         "type": "object"
       },
       "AskResponse": {
-        "description": "Schema for ask response.",
+        "description": "Answer envelope for ``POST /ask`` -- always HTTP 200 by design.\n\nEven internal failures return this shape with\n``confidence=\"no_evidence\"`` and an ``error`` warning (the route\nsanitizes exceptions instead of returning 5xx), so clients must\nbranch on ``confidence``/``warnings``, not on the HTTP status.\n``confidence`` is one of ``high``/``low``/``no_evidence`` and is\nderived from the top retrieval score, not from model self-report.",
         "properties": {
           "answer": {
             "title": "Answer",
@@ -110,7 +111,7 @@
         "type": "object"
       },
       "ChangeResponse": {
-        "description": "Schema for change in diff response.",
+        "description": "One aligned change between two versions in a diff response.\n\nText fields come in before/after pairs (an absent side means pure\naddition/deletion). The NLI block (``nli_*`` scores/labels,\ndirectional ``nli_ab``/``nli_ba``) is best-effort: when the NLI\nmodel is unavailable ``nli_available`` is False and ``nli_status``\nsays why, with scores left None rather than fabricated.\n``is_metadata`` marks non-prose changes, and\n``text_source``/``low_confidence`` carry the same OCR-provenance\ncaveats as search results.",
         "properties": {
           "alignment_confidence": {
             "anyOf": [
@@ -335,7 +336,7 @@
         "type": "object"
       },
       "ContradictionListResponse": {
-        "description": "Schema for contradiction list response.",
+        "description": "Contradiction page plus ``total`` matching the filters (pre-pagination).",
         "properties": {
           "contradictions": {
             "items": {
@@ -357,7 +358,7 @@
         "type": "object"
       },
       "ContradictionResponse": {
-        "description": "Schema for contradiction response.",
+        "description": "A detected contradiction between two chunks, with review state.\n\n``status`` follows the contradiction lifecycle (``pendente`` ->\n``confirmada``/``rejeitada`` -> ``resolvida``); ``nli_*`` fields are\nthe directional entailment evidence, nullable when the detector\nran in a reduced mode (``mode``) or NLI was unavailable\n(``nli_status``). ``signals`` is an opaque detector payload kept\nas-is for client-side rendering.",
         "properties": {
           "as_of": {
             "anyOf": [
@@ -496,11 +497,12 @@
         "type": "object"
       },
       "ContradictionUpdate": {
-        "description": "Schema for updating contradiction status.",
+        "description": "Payload for ``PATCH /contradictions/{id}`` (editor role or above).\n\n``status`` accepts only the lifecycle values enforced by the\npattern (422 otherwise); whether the *transition* from the current\nstatus is legal is a separate state-machine check in the route\n(409 when it is not). ``reviewed_by`` is stored as supplied.",
         "properties": {
           "reviewed_by": {
             "anyOf": [
               {
+                "maxLength": 255,
                 "type": "string"
               },
               {
@@ -522,7 +524,7 @@
         "type": "object"
       },
       "DiffRequest": {
-        "description": "Schema for diff request.",
+        "description": "Payload for ``POST /diff``: two version *numbers* of one document.\n\nThe route resolves numbers to version rows within the caller's\ntenant (404 when either is absent); the GET form takes the same\ntriple as query parameters.",
         "properties": {
           "document_id": {
             "title": "Document Id",
@@ -546,7 +548,7 @@
         "type": "object"
       },
       "DiffResponse": {
-        "description": "Schema for diff response.",
+        "description": "Diff envelope: both endpoints, aligned ``changes``, and a summary.\n\n``alignment_mode`` records which alignment produced the changes;\nthe route defaults it to ``\"semantic\"`` when a diff has no changes\nat all (there is no first change to borrow the mode from).",
         "properties": {
           "alignment_mode": {
             "default": "semantic",
@@ -581,11 +583,12 @@
         "type": "object"
       },
       "DocumentCreate": {
-        "description": "Schema for creating a document.",
+        "description": "Payload for creating a document (editor role or above).\n\n``title`` doubles as the human identity of the document: the route\nrejects an exact duplicate title within the caller's tenant with\n409, so clients should treat titles as stable, unique-per-tenant\nkeys rather than free-form labels.",
         "properties": {
           "source_uri": {
             "anyOf": [
               {
+                "maxLength": 2048,
                 "type": "string"
               },
               {
@@ -608,7 +611,7 @@
         "type": "object"
       },
       "DocumentResponse": {
-        "description": "Schema for document response.",
+        "description": "Document projection returned by the document endpoints.\n\nBuilt from ORM objects via ``from_attributes``; ``source_uri`` is\nprovenance metadata copied onto versions at ingestion time and\nmay be None for locally created documents.",
         "properties": {
           "created_at": {
             "format": "date-time",
@@ -651,7 +654,7 @@
         "type": "object"
       },
       "EraseRequest": {
-        "description": "Erase a tenant or one document (dry-run by default).",
+        "description": "Erase payload: whole tenant, or one document when ``document_id`` is set.\n\n``dry_run`` defaults to True; applying requires ``dry_run=false``\nplus ``confirm`` equal to ``ERASE <tenant>`` (tenant-wide) or\n``ERASE <tenant> <document_id>`` (single document).",
         "properties": {
           "confirm": {
             "anyOf": [
@@ -694,7 +697,7 @@
         "type": "object"
       },
       "ExportRequest": {
-        "description": "Export one tenant's data.",
+        "description": "Export payload: the single tenant to stream (1..64 chars, no confirm).",
         "properties": {
           "tenant": {
             "maxLength": 64,
@@ -723,7 +726,7 @@
         "type": "object"
       },
       "RetentionRequest": {
-        "description": "Retire fully expired documents older than N days (dry-run by default).",
+        "description": "Retention payload: retire documents fully expired for ``older_than_days``.\n\nOnly documents whose *every* version expired before the cutoff are\ncandidates. ``dry_run`` defaults to True; applying requires\n``confirm`` equal to ``RETENTION <tenant> <older_than_days>``.",
         "properties": {
           "confirm": {
             "anyOf": [
@@ -761,7 +764,7 @@
         "type": "object"
       },
       "SearchResponse": {
-        "description": "Schema for search response.",
+        "description": "Search envelope: echoed ``query``/effective ``as_of``, hits, ``total``.\n\n``total`` is the number of results *returned* (bounded by\n``top_k``), not a corpus-wide match count -- there is no separate\ncount query behind this endpoint.",
         "properties": {
           "as_of": {
             "format": "date",
@@ -794,7 +797,7 @@
         "type": "object"
       },
       "SearchResultResponse": {
-        "description": "Schema for search result.",
+        "description": "One retrieved chunk in a search response.\n\n``score`` is the hybrid retrieval score the caller may threshold on\nvia ``min_score``; ``text_source``/``ocr_confidence``/\n``low_confidence`` describe extraction provenance so consumers can\ndistrust OCR-degraded text explicitly instead of uniformly.",
         "properties": {
           "chunk_id": {
             "title": "Chunk Id",
@@ -913,7 +916,7 @@
         "type": "object"
       },
       "SharePointSyncRequest": {
-        "description": "One SharePoint drive to sync into a tenant.",
+        "description": "One SharePoint drive (``site_id``/``drive_id``) to sync into ``tenant``.\n\n``dry_run`` defaults to True: the sync walks one delta page and\nreports what *would* change without ingesting. There is no\nconfirmation token on this route -- a sync only adds/updates\ncontent -- unlike the destructive admin-data operations.",
         "properties": {
           "drive_id": {
             "maxLength": 200,
@@ -948,7 +951,7 @@
         "type": "object"
       },
       "SourceResponse": {
-        "description": "Schema for source in ask response.",
+        "description": "Citation attached to an ask answer: document, version, validity.\n\n``excerpt`` is truncated to roughly the first 500 characters of the\nchunk by the route, and ``section``/``page`` are None when the\nsource document structure did not provide them.",
         "properties": {
           "document": {
             "title": "Document",
@@ -1015,7 +1018,7 @@
         "type": "object"
       },
       "SupersedesCandidate": {
-        "description": "Schema for supersedes candidate.",
+        "description": "One *suggested* supersession between two versions of a document.\n\nSuggestions only: nothing is linked until a human (or a future\nworkflow) confirms it. ``similarity`` is the detector score the\ncaller thresholded via ``min_similarity``; the validity dates show\nwhy the older version is a candidate for having been replaced.",
         "properties": {
           "newer_valid_from": {
             "format": "date",
@@ -1061,7 +1064,7 @@
         "type": "object"
       },
       "SupersedesResponse": {
-        "description": "Schema for supersedes response.",
+        "description": "Supersedes envelope; ``total`` equals the number of candidates returned.",
         "properties": {
           "candidates": {
             "items": {
@@ -1123,10 +1126,11 @@
         "type": "object"
       },
       "VersionCreate": {
-        "description": "Schema for creating a document version.",
+        "description": "Payload for ingesting a new version of a document (editor+).\n\n``file_path`` is resolved by the route inside the configured data\ndirectory (paths outside it, or missing files, are rejected with\n400 before ingestion starts) and ``version_no`` must be unused for\nthe document (409 otherwise -- versions are immutable once created).",
         "properties": {
           "file_path": {
             "description": "Path to the document file",
+            "maxLength": 2048,
             "title": "File Path",
             "type": "string"
           },
@@ -1162,7 +1166,7 @@
         "type": "object"
       },
       "VersionResponse": {
-        "description": "Schema for version response.",
+        "description": "Version projection returned by version and diff endpoints.\n\n``valid_from``/``valid_to`` delimit the document's period of truth\n(``valid_to=None`` means still current); ``content_hash`` identifies\nthe ingested bytes, ``status`` is the ingestion lifecycle state,\nand ``raw_path`` points at retained raw content when present.",
         "properties": {
           "content_hash": {
             "title": "Content Hash",
@@ -1245,7 +1249,7 @@
         "type": "object"
       },
       "WarningResponse": {
-        "description": "Schema for warning in ask response.",
+        "description": "Non-fatal caveat on an ask answer (never an HTTP error).\n\n``type`` discriminates the meaning: ``multiple_versions`` (sources\nspan versions), ``possible_contradiction`` (with\n``contradiction_id`` set, populated from the contradictions table),\nor ``error`` (sanitized internal failure -- see the ask route).\nUnknown types must be ignored by clients, not treated as errors.",
         "properties": {
           "contradiction_id": {
             "anyOf": [
@@ -1279,13 +1283,13 @@
   "info": {
     "description": "Base de conhecimento com mem\u00f3ria temporal para documentos versionados",
     "title": "Palimpsesto",
-    "version": "0.2.0"
+    "version": "0.3.0"
   },
   "openapi": "3.1.0",
   "paths": {
     "/": {
       "get": {
-        "description": "Root endpoint.",
+        "description": "Return service identity (name, version, docs pointer).\n\nReturns:\n    A static metadata payload; no database access and no\n    authentication, so it also serves as a bare \"process is up\"\n    signal outside the API router.",
         "operationId": "root__get",
         "responses": {
           "200": {
@@ -1308,7 +1312,7 @@
     },
     "/admin/data/erase": {
       "post": {
-        "description": "Erase a tenant or a document; dry-run unless `dry_run=false` + token.",
+        "description": "Erase a tenant (or one document), dry-run unless confirmed.\n\nArgs:\n    request: Scope (tenant, optional document), ``dry_run`` flag,\n        and the confirmation token. See ``EraseRequest`` for the\n        exact token formats.\n    http_request: Current request, for the tenant guard/audit actor.\n    db: Tenant-scoped session the lifecycle core operates on.\n\nReturns:\n    Dry-run: counts with ``applied=False``, nothing changed and no\n    audit row. Applied: counts plus ``applied=True`` and the audit\n    entry id; the deletion and audit commit together via ``get_db``.\n\nRaises:\n    HTTPException: 403 ``tenant mismatch`` (guard); 400 when a\n        non-dry-run call carries a missing/wrong ``confirm`` token\n        (detail names the expected token -- guidance, not a secret).",
         "operationId": "erase_data_admin_data_erase_post",
         "parameters": [
           {
@@ -1386,7 +1390,7 @@
     },
     "/admin/data/export": {
       "post": {
-        "description": "Stream a tenant's data as JSONL; the manifest travels in a header.",
+        "description": "Stream one tenant's exportable tables as JSON Lines (NDJSON).\n\nArgs:\n    request: Tenant to export (bound by ``_enforce_tenant``).\n    http_request: Current request, for the tenant guard.\n    db: Tenant-scoped session the export streams from.\n\nReturns:\n    A streaming ``application/x-ndjson`` response; per-table row\n    counts, total, generation time, and the SHA-256 of the exact\n    body bytes travel in the ``X-Palimpsesto-Manifest`` JSON\n    header, so integrity can be verified after download. The\n    tenant-sized temp file is deleted when iteration finishes --\n    and also when the export itself fails before streaming starts\n    (where the streaming cleanup would never run). This endpoint\n    writes no audit entry (see the module docstring).\n\nRaises:\n    BaseException: Any pre-stream failure (including the tenant\n        guard's 403 ``tenant mismatch`` and export errors) is\n        re-raised unchanged after temp-file cleanup.",
         "operationId": "export_data_admin_data_export_post",
         "parameters": [
           {
@@ -1460,7 +1464,7 @@
     },
     "/admin/data/retention": {
       "post": {
-        "description": "Retire fully expired documents; dry-run unless confirmed.",
+        "description": "Retire fully expired documents older than the cutoff, if confirmed.\n\nArgs:\n    request: Tenant, ``older_than_days`` (>= 0), ``dry_run`` flag,\n        and confirm token (``RETENTION <tenant> <days>`` to apply).\n    http_request: Current request, for the tenant guard/audit actor.\n    db: Tenant-scoped session the lifecycle core operates on.\n\nReturns:\n    Dry-run: the candidate document ids with ``applied=False``.\n    Applied: ``removed`` count, ``applied=True``, and the audit id.\n    A document is only ever a candidate when it has versions and\n    *all* of them expired before the cutoff (see data_lifecycle).\n\nRaises:\n    HTTPException: 403 ``tenant mismatch`` (guard); 400 on a\n        missing/wrong confirm token (detail names the expected\n        token).",
         "operationId": "apply_retention_policy_admin_data_retention_post",
         "parameters": [
           {
@@ -1538,7 +1542,7 @@
     },
     "/admin/sharepoint/sync": {
       "post": {
-        "description": "Run one delta-sync page for a SharePoint drive and return real counts.\n\nIdempotent: the sync state and per-item keys make repeated calls safe.\nWithout Graph credentials nothing runs, an audit entry is written and the\nresponse is 503 (never a fake success).",
+        "description": "Run one delta-sync page for a SharePoint drive; return real counts.\n\nArgs:\n    request: Tenant, ``site_id``/``drive_id`` scope, and ``dry_run``.\n    http_request: Current request, for the tenant guard/audit actor.\n    db: Tenant-scoped session; sync state, ingested rows, and the\n        audit entry all commit (or roll back) together with it.\n\nReturns:\n    The sync report as a dict (``items``/``versions``/``ingested``/\n    ``deleted``). Idempotent: persisted delta state and per-item\n    idempotency keys make repeated calls safe rather than\n    duplicative. ``dry_run`` reports the same shape without\n    ingesting anything.\n\nRaises:\n    HTTPException: 503 when ``PALIMPSESTO_GRAPH_TOKEN`` is unset --\n        after committing an audit entry with ``started: 0``, so the\n        misconfiguration is visible in the audit trail, never\n        disguised as a successful empty sync. 403 ``tenant\n        mismatch`` from the shared tenant guard otherwise.",
         "operationId": "trigger_sync_admin_sharepoint_sync_post",
         "parameters": [
           {
@@ -1616,7 +1620,7 @@
     },
     "/ask": {
       "post": {
-        "description": "Answer a question with sources and temporal filtering.",
+        "description": "Answer a question from temporally filtered, tenant-scoped chunks.\n\nArgs:\n    request: Question (1..4000 chars), optional valid-time\n        ``as_of`` (default today), optional ``confidence_threshold``\n        used as the retrieval ``min_score`` floor (default 0.3),\n        and optional ``known_as_of`` knowledge-time bound.\n    db: Tenant-scoped session used for retrieval and warnings.\n\nReturns:\n    Always HTTP 200 with an ``AskResponse``: a grounded answer with\n    citations and ``confidence`` derived from the top retrieval\n    score (>=0.7 ``high``, >=0.3 ``low``, else ``no_evidence`` --\n    these label thresholds are fixed, independent of the requested\n    ``confidence_threshold``), or a sanitized ``no_evidence``\n    fallback (see module docstring) when retrieval finds nothing\n    or anything fails internally. ``metadata`` carries\n    ``num_results``/``top_score``, or the fixed ``internal_error``\n    marker on failure.\n\nNotes:\n    LLM failures (``LLMError``) degrade to returning the top\n    excerpt verbatim; only the outer catch-all produces the\n    ``error`` warning. Validation failures (422) and auth\n    failures (401/403) happen before this body and are not\n    converted into 200s.",
         "operationId": "ask_ask_post",
         "parameters": [
           {
@@ -1692,7 +1696,7 @@
     },
     "/contradictions": {
       "get": {
-        "description": "List contradictions with optional status filter.",
+        "description": "List contradictions newest-first, with optional filters.\n\nArgs:\n    status: Lifecycle value filter; an unknown value is a 400\n        (echoing the value), not an empty result.\n    as_of: Date filter matching rows dated exactly ``as_of`` *and*\n        rows with no ``as_of`` date at all (undated contradictions\n        are treated as date-agnostic and match every date).\n    skip: Pagination offset (>= 0).\n    limit: Page size, 1..1000 (default 100).\n    db: Tenant-scoped session.\n\nReturns:\n    The page plus ``total``: the count of rows matching the filters\n    *before* pagination, so clients can render page controls.\n    Ordering is ``created_at`` descending.\n\nRaises:\n    HTTPException: 400 on an unrecognized ``status`` value.",
         "operationId": "list_contradictions_contradictions_get",
         "parameters": [
           {
@@ -1822,7 +1826,7 @@
     },
     "/contradictions/{contradiction_id}": {
       "delete": {
-        "description": "Delete a contradiction.",
+        "description": "Hard-delete one contradiction in the caller's tenant (admin only).\n\nArgs:\n    contradiction_id: Contradiction to delete.\n    db: Tenant-scoped session; the delete is flushed here and\n        committed by ``get_db`` on clean exit.\n\nRaises:\n    HTTPException: 404 ``Contradiction not found`` when absent.\n        Returns 204 with an empty body on success.",
         "operationId": "delete_contradiction_contradictions__contradiction_id__delete",
         "parameters": [
           {
@@ -1888,7 +1892,7 @@
         ]
       },
       "get": {
-        "description": "Get a specific contradiction by ID.",
+        "description": "Fetch one contradiction by id within the caller's tenant.\n\nArgs:\n    contradiction_id: Contradiction primary key.\n    db: Tenant-scoped session.\n\nReturns:\n    The contradiction (projected by ``response_model``).\n\nRaises:\n    HTTPException: 404 ``Contradiction not found`` when absent.",
         "operationId": "get_contradiction_contradictions__contradiction_id__get",
         "parameters": [
           {
@@ -1961,7 +1965,7 @@
         ]
       },
       "patch": {
-        "description": "Update contradiction status.",
+        "description": "Transition a contradiction's lifecycle status (editor role).\n\nArgs:\n    contradiction_id: Contradiction to review.\n    update: Desired ``status`` (schema-restricted to the lifecycle\n        values) and optional ``reviewed_by`` attribution, stored\n        verbatim. ``reviewed_at`` is always stamped server-side\n        (UTC now); clients cannot backdate a review.\n    db: Tenant-scoped session.\n\nReturns:\n    The updated contradiction after flush/refresh (projected by\n    ``response_model``); committed by the ``get_db`` session.\n\nRaises:\n    HTTPException: 404 when absent; 400 on an unrecognized status\n        value (defense in depth behind the schema pattern); 409\n        with the state-machine message when the transition from\n        the current status is illegal (e.g. re-reviewing a resolved\n        contradiction).",
         "operationId": "update_contradiction_contradictions__contradiction_id__patch",
         "parameters": [
           {
@@ -2046,7 +2050,7 @@
     },
     "/diff": {
       "get": {
-        "description": "Compare two document versions.",
+        "description": "Compare two versions of one document and return aligned changes.\n\nArgs:\n    doc: Document id whose versions are compared.\n    from_version: Earlier version *number* (not row id).\n    to_version: Later version *number* (not row id).\n    db: Tenant-scoped session used for both lookups and analysis.\n\nReturns:\n    Both version projections, the aligned change list (with\n    best-effort NLI fields), a summary, and ``alignment_mode``\n    borrowed from the first change -- or ``\"semantic\"`` when the\n    diff is empty and there is no first change.\n\nRaises:\n    HTTPException: 404 ``Version not found`` when either number is\n        absent for this document/tenant; 400 with fixed detail\n        ``diff failed`` on ``TemporalError`` (sanitized -- see the\n        module docstring); 500 ``Internal server error`` on any\n        other failure. The 404 is re-raised untouched by the\n        generic handlers below it.",
         "operationId": "diff_diff_get",
         "parameters": [
           {
@@ -2143,7 +2147,7 @@
         ]
       },
       "post": {
-        "description": "Compare two document versions (POST version).",
+        "description": "Compare two document versions via the POST (body) spelling.\n\nArgs:\n    request: Document id and from/to version numbers.\n    db: Tenant-scoped session.\n\nReturns:\n    Exactly what ``GET /diff`` returns for the same triple (this\n    handler is a pure delegation); raises the same 404/400/500\n    HTTPExceptions from there.",
         "operationId": "diff_post_diff_post",
         "parameters": [
           {
@@ -2219,7 +2223,7 @@
     },
     "/documents": {
       "get": {
-        "description": "List all documents.",
+        "description": "List documents in the caller's tenant, ordered by title.\n\nArgs:\n    skip: Pagination offset (>= 0).\n    limit: Page size, 1..1000 (default 100).\n    db: Tenant-scoped session.\n\nReturns:\n    The requested page (possibly empty past the end); there is no\n    total-count field on this endpoint.",
         "operationId": "list_documents_documents_get",
         "parameters": [
           {
@@ -2228,6 +2232,7 @@
             "required": false,
             "schema": {
               "default": 0,
+              "minimum": 0,
               "title": "Skip",
               "type": "integer"
             }
@@ -2238,6 +2243,8 @@
             "required": false,
             "schema": {
               "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
               "title": "Limit",
               "type": "integer"
             }
@@ -2307,7 +2314,7 @@
         ]
       },
       "post": {
-        "description": "Create a new document.",
+        "description": "Create a document in the caller's tenant.\n\nArgs:\n    document: Validated payload; ``title`` must be unique in the\n        tenant (checked here) and ``source_uri`` is provenance.\n    db: Tenant-scoped session.\n\nReturns:\n    The persisted document (projected by ``response_model``).\n\nRaises:\n    HTTPException: 409 ``Document with title ... already exists``\n        when the tenant already has that exact title.",
         "operationId": "create_document_documents_post",
         "parameters": [
           {
@@ -2383,7 +2390,7 @@
     },
     "/documents/{document_id}": {
       "delete": {
-        "description": "Delete a document and all its versions.",
+        "description": "Hard-delete a document (cascading to versions/chunks) in this tenant.\n\nAdmin role only (RBAC registry). The delete is flushed but the\nsurrounding ``get_db`` session commits on success, so a later error\nin the same request rolls it back.\n\nArgs:\n    document_id: Document to delete.\n    db: Tenant-scoped session.\n\nRaises:\n    HTTPException: 404 ``Document not found`` when absent. Returns\n        204 with an empty body on success.",
         "operationId": "delete_document_documents__document_id__delete",
         "parameters": [
           {
@@ -2449,7 +2456,7 @@
         ]
       },
       "get": {
-        "description": "Get a document by ID.",
+        "description": "Fetch one document by id within the caller's tenant.\n\nArgs:\n    document_id: Document primary key.\n    db: Tenant-scoped session.\n\nReturns:\n    The document (projected by ``response_model``).\n\nRaises:\n    HTTPException: 404 ``Document not found`` when absent (a\n        document in another tenant is indistinguishable from absent).",
         "operationId": "get_document_documents__document_id__get",
         "parameters": [
           {
@@ -2524,7 +2531,7 @@
     },
     "/documents/{document_id}/versions": {
       "get": {
-        "description": "List all versions of a document.",
+        "description": "List a document's versions ordered by version number.\n\nArgs:\n    document_id: Owning document. Unlike document reads, an unknown\n        id simply yields an empty page here (no existence check).\n    skip: Pagination offset (>= 0).\n    limit: Page size, 1..1000. The default sits *at* the cap: this\n        listing was previously unbounded, and keeping the default\n        at 1000 preserves practical behaviour while still bounding\n        the worst-case payload.\n    db: Tenant-scoped session.\n\nReturns:\n    The requested page of versions (possibly empty).",
         "operationId": "list_versions_documents__document_id__versions_get",
         "parameters": [
           {
@@ -2533,6 +2540,29 @@
             "required": true,
             "schema": {
               "title": "Document Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "skip",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Skip",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 1000,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
               "type": "integer"
             }
           },
@@ -2601,7 +2631,7 @@
         ]
       },
       "post": {
-        "description": "Add a new version to a document.",
+        "description": "Ingest a file as a new immutable version of a document.\n\nArgs:\n    document_id: Owning document (must exist in this tenant).\n    version: Version number (unused for this document), validity\n        interval, and the server-side ``file_path`` to ingest.\n    db: Tenant-scoped session handed to the ingestion pipeline.\n\nReturns:\n    The created version row after refresh (projected by\n    ``response_model``). Ingestion is synchronous within the\n    request: chunks are extracted/indexed before responding.\n\nRaises:\n    HTTPException: 404 ``Document not found``; 409 when\n        ``version_no`` already exists for the document; 400 when\n        the path escapes the ingest root, the file is missing, or\n        the pipeline rejects the content (``IngestionError`` text\n        is passed through as the detail). Path resolution runs in\n        a worker thread because it performs blocking filesystem\n        work that must not stall the event loop.",
         "operationId": "create_version_documents__document_id__versions_post",
         "parameters": [
           {
@@ -2686,7 +2716,7 @@
     },
     "/documents/{document_id}/versions/{version_id}": {
       "get": {
-        "description": "Get a specific version of a document.",
+        "description": "Fetch one version, scoped to its owning document.\n\nArgs:\n    document_id: Owning document id; a version id that exists under\n        a different document is *not* returned.\n    version_id: Version row id.\n    db: Tenant-scoped session.\n\nReturns:\n    The version (projected by ``response_model``).\n\nRaises:\n    HTTPException: 404 ``Version not found`` when no version matches\n        both ids in this tenant.",
         "operationId": "get_version_documents__document_id__versions__version_id__get",
         "parameters": [
           {
@@ -2770,7 +2800,7 @@
     },
     "/health": {
       "get": {
-        "description": "Liveness endpoint (always answers; DB status reported, never 5xx).",
+        "description": "Report liveness, probing the database without ever failing the probe.\n\nReturns:\n    HTTP 200 always, with ``database=\"connected\"`` when ``SELECT 1``\n    succeeds and ``database=\"unavailable\"`` (still 200) when it does\n    not. Liveness answers \"is the process up\", so a database outage\n    must not make orchestrators kill an otherwise healthy process;\n    readiness (below) carries the fail-traffic signal instead.\n    Connection details are logged server-side only.",
         "operationId": "health_check_health_get",
         "responses": {
           "200": {
@@ -2791,7 +2821,7 @@
     },
     "/metrics": {
       "get": {
-        "description": "Prometheus text exposition; 404 unless `PALIMPSESTO_METRICS_ENABLED=true`.",
+        "description": "Expose Prometheus text metrics, or hide the route entirely.\n\nReturns:\n    The rendered text exposition when\n    ``PALIMPSESTO_METRICS_ENABLED=true``; otherwise 404, so the\n    endpoint is indistinguishable from an unknown route. This route\n    is unauthenticated by design (scrapers carry no tenant\n    credentials): enabling it publishes traffic patterns, so it\n    belongs on a trusted/internal network only.\n\nRaises:\n    HTTPException: 404 when metrics exposition is disabled.",
         "operationId": "metrics_endpoint_metrics_get",
         "responses": {
           "200": {
@@ -2808,7 +2838,7 @@
     },
     "/ready": {
       "get": {
-        "description": "Readiness endpoint: 200 when the DB is reachable, 503 otherwise.",
+        "description": "Report readiness for traffic (200) or its absence (503).\n\nReturns:\n    ``200 {\"status\": \"ready\", \"database\": \"connected\"}`` when the\n    database probe succeeds, otherwise\n    ``503 {\"status\": \"not_ready\", \"database\": \"unavailable\"}``.\n    Like ``/health`` this route is unauthenticated and exempt from\n    rate limiting, so probes work during dependency outages.",
         "operationId": "readiness_check_ready_get",
         "responses": {
           "200": {
@@ -2825,7 +2855,7 @@
     },
     "/search": {
       "get": {
-        "description": "Search for relevant chunks with temporal filtering.",
+        "description": "Search chunks valid at ``as_of`` and known at ``known_as_of``.\n\nArgs:\n    q: Free-text query, 1..4000 chars.\n    as_of: Valid-time date filter; defaults to today when omitted.\n    top_k: Maximum results, 1..100 (default 10).\n    min_score: Minimum hybrid score, 0..1 (default 0.3).\n    hybrid_alpha: Dense/sparse blend weight, 0..1 (default 0.5);\n        forwarded to the retriever both at construction and per call.\n    known_as_of: Knowledge-time instant (UTC); omitted means \"now\".\n        Must be timezone-aware and not in the future.\n    db: Tenant-scoped session.\n\nReturns:\n    Envelope echoing ``q`` and the *effective* ``as_of``, with\n    ``total`` equal to the number of results returned (bounded by\n    ``top_k``; not a corpus match count) -- see ``SearchResponse``.\n\nRaises:\n    HTTPException: 422 when ``known_as_of`` is naive or future.\n        Retrieval failures are not sanitized here and propagate as\n        500s via FastAPI's exception handling.",
         "operationId": "search_search_get",
         "parameters": [
           {
@@ -2835,6 +2865,7 @@
             "required": true,
             "schema": {
               "description": "Search query",
+              "maxLength": 4000,
               "minLength": 1,
               "title": "Q",
               "type": "string"
@@ -2983,7 +3014,7 @@
     },
     "/supersedes/suggestions": {
       "get": {
-        "description": "Get supersedes suggestions for documents.",
+        "description": "Find candidate supersessions for one document or the whole tenant.\n\nArgs:\n    document_id: When truthy, only this document is analyzed\n        (404 when it does not exist in this tenant). When omitted\n        (or falsy), every distinct document id found in\n        ``document_versions`` is analyzed in turn.\n    min_similarity: Detector floor, 0..1 (default 0.5); candidates\n        below it are excluded by the analyzer.\n    db: Tenant-scoped session.\n\nReturns:\n    All candidates found, with ``total`` equal to their count.\n    Analyzer candidate dicts are splatted directly into\n    ``SupersedesCandidate`` -- a shape change in the analyzer\n    surfaces here as a validation/500 error, not a silent drop.\n\nRaises:\n    HTTPException: 404 ``Document not found``; 400 with a fixed\n        detail on ``TemporalError`` (underlying text logged\n        server-side only); 500 generic on any other failure\n        (logged server-side).",
         "operationId": "get_supersedes_suggestions_supersedes_suggestions_get",
         "parameters": [
           {
