@@ -1,6 +1,14 @@
 # Changelog
 
-Todas as mudanças notáveis. Keep a Changelog; reconstruído do histórico git; **nada inventado**; ver `docs/hardening/REPORT.md`. Versões reais (`__version__=0.2.0`, dynamic version; dist editable re-resolve após install).
+Todas as mudanças notáveis. Keep a Changelog; reconstruído do histórico git; **nada inventado**; ver `docs/hardening/REPORT.md`. Versões reais (`__version__=0.4.0`, dynamic version; dist editable re-resolve após install). O detalhe completo das versões mais recentes está em `CHANGELOG.md` (raiz).
+
+## [0.4.0] — 2026-12-10
+
+**NOT production ready.** B8 / Fase 4 continua HUMAN-BLOCKED (0/40 `human_verified`). Escala + endurecimento de produção: pesquisa temporal passa a executar a janela de crença dentro do SQL de ranking (CTE partilhada, híbrido em dois ramos com top-K por ramo); migração `011_tenant_known_index`. Produção exige RLS, rate limiting e chave de métricas quando `/metrics` está exposto; JWKS apenas HTTPS (exceção loopback) com limite de staleness; chave API read-only opcional; `/metrics` autenticado quando configurado. Ingestão limitada por `PALIMPSESTO_MAX_INGEST_BYTES`, OCR com limites de páginas/bytes, raiz de ingestão por tenant (`data/<tenant>/incoming`) e snapshots prefixados por tenant. Correção: o tripwire de password de produção casava com `"postgres"` no próprio esquema do URL.
+
+## [0.3.0] — 2026-12-10
+
+**NOT production ready.** B8 / Fase 4 continua HUMAN-BLOCKED (0/40 `human_verified`). Ciclo de auditoria multi-agente: correções bitemporais (versões futuras já não fecham a crença atual; `eff_valid_to` com sucessor), crash da pesquisa híbrida com chunks sem embedding, retenção não propõe documentos com versão viva, apagamento também remove snapshots, dedupe/savepoints de contradições, circuit breaker (trial half-open), ingestão por ficheiro em savepoint, limpeza de snapshots stat-guarded, rate-limit fail-open com Redis em baixo, métricas com cardinalidade limitada, Graph com streaming e redirects com auth removida por origem; ganhos de desempenho medidos (NumPy em candidatos ~50×, alinhamento BLAS). Migração `010_contradiction_indexes`.
 
 ## [0.2.0] — 2026-12-06
 
