@@ -1,23 +1,31 @@
 """Contradiction detection with three configurable modes (RQ2 ablation).
 
-Modes (`detection_mode`):
-- `nli_only`: NLIClassifier. SYMMETRIC contradiction: run A->B and B->A,
-  use max contradiction score. Split into sentences if over model limit.
-- `rules_only`: deterministic numeric conflict between similar sentences
-  (same grandeza, different values). No NLI; works without any model.
-- `hybrid`: combination (documented below).
+Modes (`DetectionMode`):
 
-NLI UNAVAILABLE in `nli_only`/`hybrid` = EXPLICIT ERROR (`nli_status=
-unavailable`, `error=True`), NEVER "0 contradictions". `rules_only` runs
-without NLI and reports `mode="rules_only"`.
+- `nli_only`: symmetric NLI (A->B and B->A, max contradiction score
+  decides) — the numeric rule is computed for reporting but ignored
+  for the decision and the score.
+- `rules_only`: deterministic numeric conflict only; no NLI, works
+  without any model, and reports `nli_status="ok"` ("not needed",
+  which is deliberately distinct from "unavailable").
+- `hybrid` (default): contradiction iff symmetric NLI reaches
+  `threshold` OR the numeric rule fires; `score` is then
+  `max(nli_max_contradiction, 1.0 if rule_conflict else 0.0)` — note a
+  rule-only hit scores a full 1.0 regardless of evidence strength.
 
-Hybrid rule (documented): `is_contradiction` iff
-  `nli_contradiction AND score>=threshold` OR `rule_conflict`,
-where `nli_contradiction` is symmetric-NLI contradiction. `score` =
-max(nli_max_contradiction, rule_score(1.0)). `signals` lists what fired.
+Failure honesty: NLI unavailable in `nli_only`/`hybrid` (no classifier
+or a non-`ok` result status) is an EXPLICIT ERROR (`error=True`,
+`nli_status="unavailable"`, `is_contradiction=False`), NEVER a clean
+"0 contradictions" — callers must not persist or report it as a
+negative verdict. `signals` records what fired (`nli_contradiction`,
+`nli_symmetric` when both directions contradict, `numeric_conflict`,
+`nli_unavailable`).
 
-Hard negative (must NOT fire): "22 dias de férias" vs "22 dias de baixa"
-— same number, different grandeza, no numeric conflict.
+Hard negative (must NOT fire): "22 dias de férias" vs "22 dias de
+baixa" — same number, different grandeza. The rule enforces this only
+where the numbers actually match and via the caller-supplied
+`similarity` gate (see `rule_numeric_conflict` for the exact, narrower
+guarantee the code provides).
 """
 
 from __future__ import annotations
@@ -41,7 +49,14 @@ DEFAULT_CONTRADICTION_THRESHOLD = 0.5
 
 @dataclass
 class ContradictionResult:
-    """Detection result for one pair."""
+    """Detection outcome for one pair of texts.
+
+    When `error` is True (`nli_status="unavailable"`), `is_contradiction`
+    is False but carries NO negative meaning — the pair was not
+    classified. `score` semantics depend on mode (see module
+    docstring); `nli_score_ab`/`nli_score_ba` are the raw directional
+    scores even when their labels are not contradictions.
+    """
 
     is_contradiction: bool
     score: float = 0.0
@@ -60,10 +75,27 @@ class ContradictionResult:
 def rule_numeric_conflict(
     text_a: str, text_b: str, similarity: float | None = None, sim_threshold: float = 0.3
 ) -> bool:
-    """Deterministic numeric conflict: similar context, different numbers for same grandeza.
+    """Deterministic numeric-conflict rule: differing numbers, similar context.
 
-    Conservative: requires numeric tokens differ AND textual similarity high.
-    Hard negative (same number, different grandeza) -> False.
+    The grandeza/context sameness is NOT established by overlapping
+    words inside this function; it is delegated to the caller's
+    `similarity` (chunk embedding cosine). The rule abstains when
+    `similarity` is below `sim_threshold` OR unknown (`None`): an
+    unscorable pair must not fire on numbers alone (unrelated texts
+    with different numbers are not contradictions).
+
+    Args:
+        text_a: First text.
+        text_b: Second text.
+        similarity: Caller-supplied pair similarity, or `None` (unknown
+            context -> abstain).
+        sim_threshold: Minimum `similarity` for the rule to fire.
+
+    Returns:
+        True when both texts carry numeric tokens, their canonical
+        numeric multisets differ, and the similarity gate passes.
+        Equal numbers — the "22 dias de férias" vs "22 dias de
+        baixa" hard negative — never fire.
     """
     nums_a = _numeric_key(extract_numbers_and_dates(text_a))
     nums_b = _numeric_key(extract_numbers_and_dates(text_b))
@@ -71,13 +103,24 @@ def rule_numeric_conflict(
         return False
     if nums_a == nums_b:
         return False  # same numbers -> not a numeric conflict
-    return not (similarity is not None and similarity < sim_threshold)
+    return similarity is not None and similarity >= sim_threshold
 
 
 async def _symmetric_nli(
     text_a: str, text_b: str, nli: NLIClassifier
 ) -> tuple[NLIResult, NLIResult]:
-    """NLI treating contradiction as symmetric (both directions)."""
+    """Run NLI in both directions (contradiction is a symmetric relation).
+
+    Args:
+        text_a: First text.
+        text_b: Second text.
+        nli: Classifier with an async `predict(premise, hypothesis)`.
+
+    Returns:
+        `(predict(a, b), predict(b, a))` in that order — a single
+        direction is not trusted because NLI models are directional in
+        practice even though contradiction is not.
+    """
     ab = await nli.predict(text_a, text_b)
     ba = await nli.predict(text_b, text_a)
     return ab, ba
@@ -91,10 +134,30 @@ async def detect_pair(
     similarity: float | None = None,
     threshold: float = DEFAULT_CONTRADICTION_THRESHOLD,
 ) -> ContradictionResult:
-    """Detect contradiction for one pair. Symmetric NLI; conservative."""
+    """Detect whether two texts contradict, per the module-docstring modes.
+
+    Args:
+        text_a: First text.
+        text_b: Second text.
+        nli: NLI classifier; may be `None` only for `rules_only`.
+            In NLI modes, `None` (or a non-`ok` result status) yields
+            an explicit-error result, never a negative verdict.
+        mode: `nli_only` / `rules_only` / `hybrid` (default `hybrid`).
+        similarity: Optional pair similarity gating the numeric rule.
+        threshold: Minimum symmetric contradiction score for the NLI
+            verdict (directional scores count only when their label
+            is `contradiction`).
+
+    Returns:
+        `ContradictionResult` with decision, mode-specific score,
+        directional NLI labels/scores (NLI modes), the numeric-rule
+        flag, firing `signals`, and error state. In `nli_only` the
+        rule flag/signals are still reported but do not affect the
+        decision or score.
+    """
     signals: list[str] = []
 
-    # ---- rules-only path (no NLI) ----
+    # ---- rules-only path (no NLI needed; status "ok" means exactly that) ----
     if mode == "rules_only":
         conflict = rule_numeric_conflict(text_a, text_b, similarity)
         if conflict:

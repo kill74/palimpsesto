@@ -1,4 +1,23 @@
-"""Application configuration using pydantic-settings."""
+"""Application configuration (pydantic-settings), validated fail-fast.
+
+Design rule: an unusable configuration must refuse to construct, not
+surface later as a runtime surprise. Three mechanisms enforce that:
+
+* Field bounds — numeric knobs carry ``ge``/``gt``/``le`` constraints
+  (probabilities and weights in ``[0, 1]``, counts ``>= 1``, timeouts
+  ``> 0``, embedding dimension ``> 0``), so a typo like a negative
+  threshold or a zero timeout is a startup ``ValidationError``.
+* Model validators — OIDC mode requires issuer/audience/JWKS URL and
+  forbids the ``none`` JWT algorithm in any mode; production forbids a
+  wildcard CORS origin. See ``Settings`` validators below.
+* Secrets files — when ``PALIMPSESTO_SECRETS_DIR`` is set, Docker/k8s
+  secret files (named by field) join the source chain after env/.env.
+
+Precedence: constructor kwargs > environment (``PALIMPSESTO_`` prefix)
+> ``.env`` file > file secrets. Construction also creates the data
+directory (``_create_data_dir``), so the module-level ``settings``
+instance — built at import — fails fast on an unwritable path too.
+"""
 
 from __future__ import annotations
 
@@ -11,7 +30,16 @@ from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, Settings
 
 
 class Settings(BaseSettings):
-    """Application settings loaded from environment variables or .env file."""
+    """Application settings loaded from environment variables or ``.env``.
+
+    Field defaults are the development shape (local Ollama/PostgreSQL,
+    auth off, wildcard CORS). Production safety is not in the defaults
+    but in the validators: OIDC misconfiguration and wildcard CORS in
+    production raise ``ValueError`` (surfaced by pydantic as a
+    ``ValidationError``) at construction time. ``environment`` is a free
+    string — only the exact (case-insensitive) value ``"production"``
+    triggers the production guards, so a typo like ``"prod"`` does not.
+    """
 
     model_config = SettingsConfigDict(
         env_prefix="PALIMPSESTO_",
@@ -29,19 +57,26 @@ class Settings(BaseSettings):
         dotenv_settings: PydanticBaseSettingsSource,
         file_secret_settings: PydanticBaseSettingsSource,
     ) -> tuple[PydanticBaseSettingsSource, ...]:
-        """Add Docker/k8s file secrets from `PALIMPSESTO_SECRETS_DIR` (env wins).
+        """Add Docker/k8s file secrets from ``PALIMPSESTO_SECRETS_DIR``.
+
+        Precedence (first source wins): constructor kwargs > environment
+        variables > ``.env`` file > secret files. When no secrets dir is
+        configured the default source tuple is returned unchanged; when
+        one is set, the default file-secret source is replaced by a
+        ``SecretsSettingsSource`` rooted at that directory, so secret
+        files are named by *field* (``api_key``, ``database_url``, ...)
+        with no env prefix — matching how Docker/k8s mount them.
 
         Args:
-            settings_cls: The settings class.
-            init_settings: Constructor keyword source.
-            env_settings: Environment-variable source (highest precedence here).
-            dotenv_settings: `.env` file source.
-            file_secret_settings: Default secrets-dir source (configured via model_config).
+            settings_cls: The settings class being constructed.
+            init_settings: Constructor keyword source (highest precedence).
+            env_settings: Environment-variable source.
+            dotenv_settings: ``.env`` file source.
+            file_secret_settings: Default secrets-dir source, used
+                unchanged when ``PALIMPSESTO_SECRETS_DIR`` is unset.
 
         Returns:
-            The ordered sources; a `SecretsSettingsSource` is appended when the
-            secrets directory is configured. Secret files are named by field
-            (`api_key`), and environment variables still take precedence.
+            The ordered sources to read this settings instance from.
         """
         secrets_dir = os.environ.get("PALIMPSESTO_SECRETS_DIR")
         if not secrets_dir:
@@ -90,20 +125,26 @@ class Settings(BaseSettings):
     )
     embedding_dim: int = Field(
         default=1024,
+        gt=0,
         description="Embedding vector dimension (bge-m3: 1024)",
     )
 
     # Retrieval
     retrieval_top_k: int = Field(
         default=10,
+        ge=1,
         description="Number of chunks to retrieve for search",
     )
     retrieval_min_score: float = Field(
         default=0.3,
+        ge=0.0,
+        le=1.0,
         description="Minimum similarity score for retrieval",
     )
     hybrid_alpha: float = Field(
         default=0.5,
+        ge=0.0,
+        le=1.0,
         description="Hybrid search weight (0=BM25, 1=vector)",
     )
 
@@ -114,12 +155,16 @@ class Settings(BaseSettings):
     )
     contradiction_threshold: float = Field(
         default=0.7,
+        ge=0.0,
+        le=1.0,
         description="NLI score threshold for contradiction detection",
     )
 
     # Diff
     diff_min_similarity: float = Field(
         default=0.3,
+        ge=0.0,
+        le=1.0,
         description="Minimum similarity for section alignment",
     )
 
@@ -250,22 +295,41 @@ class Settings(BaseSettings):
     # LLM generation
     llm_temperature: float = Field(
         default=0.1,
+        ge=0.0,
+        le=2.0,
         description="LLM temperature for generation",
     )
     llm_max_tokens: int = Field(
         default=1024,
+        ge=1,
         description="Maximum tokens for LLM generation",
     )
 
     @model_validator(mode="after")
     def _create_data_dir(self) -> Settings:
-        """Create data directory if it doesn't exist."""
+        """Create the data directory if missing (construction side effect).
+
+        Runs on every ``Settings()`` construction — including the
+        module-level ``settings`` built at import — because uploaded
+        files, benchmarks and CLI flows all assume the directory exists
+        before they run. Failure to create it (permissions, a file in
+        the way) fails construction loudly instead of failing the first
+        write.
+        """
         self.data_dir.mkdir(parents=True, exist_ok=True)
         return self
 
     @model_validator(mode="after")
     def _validate_auth_config(self) -> Settings:
-        """Fail fast on unusable auth configuration (any environment)."""
+        """Fail fast on unusable auth configuration (any environment).
+
+        ``auth_mode="oidc"`` requires issuer, audience and JWKS URL —
+        all three are needed to verify a token, so a partial OIDC config
+        would only fail per-request. The ``none`` algorithm (unsigned
+        JWTs) is rejected in *every* mode, even when OIDC is off, so it
+        cannot be staged accidentally. Raises ``ValueError`` naming the
+        missing ``PALIMPSESTO_...`` variables.
+        """
         if self.auth_mode == "oidc":
             missing = [
                 name
@@ -284,7 +348,13 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _validate_cors_config(self) -> Settings:
-        """CORS allowlist: production forbids `*` origins (WP2.1)."""
+        """Forbid wildcard CORS origins in production (WP2.1).
+
+        A ``"*"`` origin would let any website call the API with the
+        API's credentials model; acceptable in local development,
+        unacceptable once ``environment`` is ``"production"`` (matched
+        case-insensitively, exact string only). Raises ``ValueError``.
+        """
         if self.environment.lower() == "production" and "*" in self.cors_origins:
             raise ValueError(
                 "PALIMPSESTO_CORS_ORIGINS must not contain '*' in production; "
@@ -294,16 +364,35 @@ class Settings(BaseSettings):
 
     @property
     def effective_auth_mode(self) -> str:
-        """Resolved auth mode: `auth_mode`, or `api_key` via legacy `require_auth`."""
+        """Return the auth mode actually in force after the legacy mapping.
+
+        ``auth_mode`` wins when set to anything but ``"none"`` (so
+        ``"oidc"`` stays OIDC even if legacy ``require_auth`` is also
+        true); at the default ``"none"``, the legacy boolean
+        ``require_auth=True`` maps to ``"api_key"`` for backwards
+        compatibility, otherwise the result is ``"none"``.
+
+        Returns:
+            One of ``"none"``, ``"api_key"`` or ``"oidc"``.
+        """
         if self.auth_mode != "none":
             return self.auth_mode
         return "api_key" if self.require_auth else "none"
 
 
 def get_settings() -> Settings:
-    """Get application settings singleton."""
+    """Construct a fresh ``Settings`` instance from the environment.
+
+    Deliberately *not* cached: each call re-reads env/``.env``/secrets
+    (and re-runs the data-directory creation), so callers get a current
+    snapshot rather than the import-time one. Code that wants the shared
+    process instance should use the module-level ``settings`` below.
+
+    Returns:
+        A newly validated ``Settings`` (may raise ``ValidationError``).
+    """
     return Settings()
 
 
-# Module-level settings instance
+# Shared process-wide instance, built (and validated) at import time.
 settings = get_settings()

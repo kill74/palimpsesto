@@ -1,4 +1,36 @@
-"""Main CLI entry point for Palimpsesto."""
+"""Main CLI entry point for Palimpsesto (`palimpsesto` Typer app).
+
+Commands: `ingest`, `ask`, `search`, `diff`, `contradictions`,
+`health`, plus sub-apps `data` (export/erase/retention) and `sync`
+(SharePoint/Graph). Most commands call the API route functions
+directly with a shared async session — no HTTP round-trip — and print
+Rich tables via the `display_*` helpers.
+
+Tenant/session usage: `ingest`/`ask`/`search`/`diff`/`contradictions`/
+`health` open `db.session()` with no explicit tenant, i.e. the
+configured default tenant (and the session commits on success,
+rolls back and re-raises on error). The mutating maintenance commands
+— `data export|erase|retention` and `sync sharepoint` — open
+`db.session(tenant_id=tenant)` scoped to the `--tenant` value.
+
+Exit codes: 0 on success; 1 on operational failure (ingestion/ask/
+search/diff/contradiction errors, document not found, missing
+`--id`, unknown contradiction action, lifecycle `ValueError` such as
+a wrong confirmation token); 2 on usage errors (Typer/Click:
+missing required option) and when `sync sharepoint` finds no Graph
+token (nothing is attempted in that case). `health` is the exception
+to the tidy scheme: a failed DB probe re-raises (traceback, non-zero
+exit) so callers never see silent success, while an unhealthy
+Ollama is only a warning and still exits 0.
+
+Dry-run defaults differ by command family — read before running:
+`data erase` and `data retention` default to dry-run (`--apply`
+off; applying additionally requires the exact `--confirm` token —
+`ERASE <tenant> [document_id]` / `RETENTION <tenant> <days>` —
+enforced by `data_lifecycle`, surfaced here as exit 1). In contrast
+`sync sharepoint` APPLIES by default; pass `--dry-run` to list
+without writing.
+"""
 
 from __future__ import annotations
 
@@ -38,7 +70,22 @@ def ingest(
         None, "--version-no", help="Explicit version number (overrides auto)"
     ),
 ) -> None:
-    """Ingest a document or folder of documents."""
+    """Ingest a document file or a folder of documents as a new version.
+
+    A directory is ingested via `ingest_folder` (one new version per
+    document found; `version_no` is ignored there), a file via
+    `ingest_document` with the explicit `version_no` (auto-assigned
+    when omitted). Runs in the default-tenant session; an
+    `IngestionError` prints the failure and exits 1.
+
+    Args:
+        path: Document file or folder to ingest.
+        doc: Document title for the new version(s).
+        valid_from: First valid day of the new version (required).
+        valid_to: Optional last-valid bound passed to the pipeline.
+        source_uri: Optional source URI recorded on the version.
+        version_no: Explicit version number for single-file ingest.
+    """
     from palimpsesto.ingest.pipeline import IngestionError, IngestionPipeline
 
     console.print(f"[bold]Ingesting:[/bold] {path}")
@@ -87,7 +134,16 @@ def ask(
         None, "--as-of", help="Date for temporal filtering (YYYY-MM-DD)"
     ),
 ) -> None:
-    """Ask a question and get answer with sources."""
+    """Ask a question and print the answer with its sources.
+
+    Delegates to the API `ask` route function in the default-tenant
+    session (temporal filtering via `--as-of`); failures print and
+    exit 1.
+
+    Args:
+        question: Natural-language question.
+        as_of: Optional validity date for temporal filtering.
+    """
     console.print(f"[bold]Question:[/bold] {question}")
     if as_of:
         console.print(f"[bold]As of:[/bold] {as_of}")
@@ -107,9 +163,16 @@ def ask(
             try:
                 response = await ask_endpoint(request=request, db=session)
                 display_ask_response(response)
+            except typer.Exit:
+                raise
             except Exception as e:
                 console.print(f"[red]✗[/red] Ask failed: {e}")
                 raise typer.Exit(1) from None
+            # Degraded 200 (internal_error warning) is still a failure for
+            # scripts/CI: exit non-zero instead of reporting success.
+            if response.metadata.get("error") or any(w.type == "error" for w in response.warnings):
+                console.print("[red]✗[/red] Ask degraded to internal_error (see above)")
+                raise typer.Exit(1)
 
     asyncio.run(run_ask())
 
@@ -123,7 +186,17 @@ def search(
     top_k: int = typer.Option(10, "--top-k", "-k", help="Number of results"),
     min_score: float = typer.Option(0.3, "--min-score", help="Minimum score"),
 ) -> None:
-    """Search for relevant chunks."""
+    """Search for relevant chunks and print them as a scored table.
+
+    Delegates to the API `search` route function in the
+    default-tenant session; failures print and exit 1.
+
+    Args:
+        query: Search text.
+        as_of: Optional validity date for temporal filtering.
+        top_k: Maximum results to return (default 10).
+        min_score: Minimum relevance score (default 0.3).
+    """
     console.print(f"[bold]Query:[/bold] {query}")
     if as_of:
         console.print(f"[bold]As of:[/bold] {as_of}")
@@ -158,7 +231,19 @@ def diff(
         False, "--verbose", "-v", help="Show nli_ab/nli_ba/nli_score/similarity/summary"
     ),
 ) -> None:
-    """Compare two document versions."""
+    """Compare two versions of a document (looked up by exact title).
+
+    Resolves the document by title in the default-tenant session,
+    then calls the API `diff` route function. A missing document or
+    a failed diff prints the error and exits 1. `--verbose` adds the
+    per-change NLI/alignment diagnostics (see `_show_verbose`).
+
+    Args:
+        doc: Exact document title.
+        from_version: Old version number.
+        to_version: New version number.
+        verbose: Print nli_ab/nli_ba/nli_score/similarity/summary.
+    """
     console.print(f"[bold]Document:[/bold] {doc}")
     console.print(f"[bold]From:[/bold] v{from_version} → [bold]To:[/bold] v{to_version}")
 
@@ -202,7 +287,20 @@ def contradictions(
         False, "--verbose", "-v", help="Show nli_score, mode, signals, nli_status"
     ),
 ) -> None:
-    """Manage contradictions."""
+    """List contradictions or confirm/reject one by ID.
+
+    `list` shows contradictions (optionally filtered by `--status`);
+    `confirm`/`reject` require `--id` and map to the PT-PT statuses
+    `confirmada`/`rejeitada` via the API update route (the state
+    machine validates the transition there). Missing `--id`, an
+    unknown action, or any route failure exits 1.
+
+    Args:
+        action: `list`, `confirm`, or `reject`.
+        contradiction_id: Contradiction ID (required to confirm/reject).
+        status: Optional status filter for `list`.
+        verbose: Show score/mode/signals/nli_status diagnostics.
+    """
     from palimpsesto.api.schemas import ContradictionUpdate
 
     async def run_contradictions() -> None:
@@ -251,7 +349,14 @@ def contradictions(
 
 @app.command()
 def health() -> None:
-    """Check system health."""
+    """Probe the database (`SELECT 1`) and the Ollama backend.
+
+    Deliberate asymmetry: a failed DB probe re-raises (non-zero exit
+    with traceback — never silent success), while Ollama being down
+    or unreachable only prints a warning and the command still exits
+    0. Use the exit code for "database usable", the printed lines
+    for the full picture.
+    """
 
     async def run_health() -> None:
         """Async body of the `health` command."""
@@ -285,7 +390,12 @@ def health() -> None:
 
 
 def display_ask_response(response: Any) -> None:
-    """Display ask response in a nice format."""
+    """Print an ask response: answer, confidence, `as_of`, sources, warnings.
+
+    Args:
+        response: API ask response (`no_evidence` confidence prints
+            the insufficiency notice and stops).
+    """
     console.print("\n[bold green]Answer:[/bold green]")
     console.print(response.answer)
 
@@ -321,7 +431,12 @@ def display_ask_response(response: Any) -> None:
 
 
 def display_search_response(response: Any) -> None:
-    """Display search response in a nice format."""
+    """Print search results as a table (score/document/version/section/text).
+
+    Args:
+        response: API search response; result text is preview-truncated
+            to 80 chars in the table.
+    """
     console.print(f"\n[bold]Found {response.total} results[/bold]")
 
     if not response.results:
@@ -349,7 +464,13 @@ def display_search_response(response: Any) -> None:
 
 
 def display_diff_response(response: Any, verbose: bool = False) -> None:
-    """Display diff response in a nice format."""
+    """Print a diff response: summary line plus a type/section/description table.
+
+    Args:
+        response: API diff response with version labels and changes.
+        verbose: Also print per-change NLI/alignment diagnostics
+            (see `_show_verbose`).
+    """
     console.print(
         f"\n[bold]Diff: v{response.version_a.version_no} → v{response.version_b.version_no}[/bold]"
     )
@@ -378,7 +499,16 @@ def display_diff_response(response: Any, verbose: bool = False) -> None:
 
 
 def _show_verbose(response: Any) -> None:
-    """Print verbose diagnostics to stderr."""
+    """Print per-change verbose diagnostics (to stdout, like all CLI output).
+
+    Shows nli_ab/nli_ba, nli_score, similarity, nli_available/
+    nli_status, the coarse alignment mode, and the summary for every
+    change so a human can judge whether a classification looks
+    trustworthy (missing values render as `—`/`None`, never as 0).
+
+    Args:
+        response: API diff response.
+    """
     console.print("\n[bold]Sinais (nli_ab, nli_ba, nli_score, similarity, summary):[/bold]")
     for change in response.changes:
         sim = change.similarity
@@ -393,7 +523,12 @@ def _show_verbose(response: Any) -> None:
 
 
 def display_contradictions(response: Any, verbose: bool = False) -> None:
-    """Display contradictions in a nice format."""
+    """Print contradictions as a table (ID/score/status/reviewer).
+
+    Args:
+        response: API contradiction-list response.
+        verbose: Also print per-row mode/nli_status/as_of/signals.
+    """
     console.print(f"\n[bold]Found {response.total} contradictions[/bold]")
 
     if not response.contradictions:
@@ -426,15 +561,26 @@ def display_contradictions(response: Any, verbose: bool = False) -> None:
             )
 
 
-
-
 # --- Data lifecycle (export / erase / retention) -------------------------
 data_app = typer.Typer(help="Ciclo de vida dos dados: exportar, eliminar, retenção")
 app.add_typer(data_app, name="data")
 
 
 def _run_lifecycle(coro_fn: Any) -> Any:
-    """Run a lifecycle coroutine, mapping ValueError to a clean CLI error."""
+    """Run a lifecycle coroutine, mapping `ValueError` to a clean exit 1.
+
+    Args:
+        coro_fn: Zero-arg callable returning the coroutine to run
+            (the tenant-scoped session is opened inside it).
+
+    Returns:
+        Whatever the coroutine returns (a manifest/counts dict).
+
+    Raises:
+        typer.Exit: Code 1 when the lifecycle layer raises
+            `ValueError` (e.g. a missing/wrong `--confirm` token) —
+            the message is printed first. Other exceptions propagate.
+    """
 
     async def _wrap() -> Any:
         """Await the lifecycle coroutine."""
@@ -452,7 +598,15 @@ def data_export(
     tenant: str = typer.Option(..., "--tenant", help="Tenant to export"),
     out: Path = typer.Option(..., "--out", help="JSONL output file"),
 ) -> None:
-    """Export a tenant's data as JSONL and print its manifest."""
+    """Export a tenant's data as JSONL and print its manifest as JSON.
+
+    Runs in a session scoped to `--tenant`; the JSONL file is opened
+    (created/truncated) before the export streams into it.
+
+    Args:
+        tenant: Tenant to export (required).
+        out: JSONL output file path (required).
+    """
     from palimpsesto.data_lifecycle import export_tenant
 
     async def _go() -> dict[str, Any]:
@@ -472,7 +626,20 @@ def data_erase(
     confirm: str | None = typer.Option(None, "--confirm", help="Confirmation token"),
     apply: bool = typer.Option(False, "--apply", help="Apply (default: dry-run)"),
 ) -> None:
-    """Erase a tenant or document (dry-run unless --apply + --confirm)."""
+    """Erase a tenant (or one document) — dry-run unless `--apply` + `--confirm`.
+
+    DRY-RUN BY DEFAULT: without `--apply` nothing is deleted and the
+    printed JSON reports counts only. Applying requires `--confirm`
+    exactly `ERASE <tenant>` (tenant erase) or
+    `ERASE <tenant> <document_id>` (document erase); a wrong token
+    exits 1 via `_run_lifecycle` and deletes nothing.
+
+    Args:
+        tenant: Tenant to erase from (required).
+        document_id: When given, erase only this document.
+        confirm: Confirmation token (see above).
+        apply: Actually erase; default False (dry-run).
+    """
     from palimpsesto.data_lifecycle import erase_document, erase_tenant
 
     async def _go() -> dict[str, Any]:
@@ -482,7 +649,9 @@ def data_erase(
                 return await erase_document(
                     session, tenant, document_id, actor="cli", dry_run=not apply, confirm=confirm
                 )
-            return await erase_tenant(session, tenant, actor="cli", dry_run=not apply, confirm=confirm)
+            return await erase_tenant(
+                session, tenant, actor="cli", dry_run=not apply, confirm=confirm
+            )
 
     console.print_json(data=_run_lifecycle(_go))
 
@@ -494,7 +663,19 @@ def data_retention(
     confirm: str | None = typer.Option(None, "--confirm"),
     apply: bool = typer.Option(False, "--apply", help="Apply (default: dry-run)"),
 ) -> None:
-    """Retire fully expired documents beyond the retention window."""
+    """Retire fully expired documents beyond the retention window.
+
+    DRY-RUN BY DEFAULT: without `--apply` the command only reports
+    candidates. Applying requires `--confirm` exactly
+    `RETENTION <tenant> <older-than-days>`; a wrong token exits 1
+    and retires nothing.
+
+    Args:
+        tenant: Tenant to apply retention to (required).
+        older_than_days: Retention window in days (default 365).
+        confirm: Confirmation token (see above).
+        apply: Actually retire; default False (dry-run).
+    """
     from palimpsesto.data_lifecycle import apply_retention
 
     async def _go() -> dict[str, Any]:
@@ -505,6 +686,7 @@ def data_retention(
             )
 
     console.print_json(data=_run_lifecycle(_go))
+
 
 # --- External source sync (SharePoint/Graph) -----------------------------
 sync_app = typer.Typer(help="Sincronização de fontes externas (SharePoint/Graph)")
@@ -518,12 +700,33 @@ def sync_sharepoint_cmd(
     tenant: str = typer.Option("default", "--tenant", envvar="PALIMPSESTO_TENANT_ID"),
     dry_run: bool = typer.Option(False, "--dry-run", help="Listar sem escrever"),
 ) -> None:
-    """Sincroniza uma biblioteca SharePoint via Graph para a ingestão normal."""
+    """Sincroniza uma biblioteca SharePoint via Graph para a ingestão normal.
+
+    NOTE the inverted default vs. the `data` commands: this sync
+    APPLIES by default (delta state is persisted and content
+    ingested); pass `--dry-run` to list what would happen without
+    writing. Requires `PALIMPSESTO_GRAPH_TOKEN` in the environment —
+    without it the command prints where to find it, does nothing,
+    and exits 2. Site/drive IDs and the tenant may come from options
+    or the `PALIMPSESTO_GRAPH_SITE_ID` / `PALIMPSESTO_GRAPH_DRIVE_ID`
+    / `PALIMPSESTO_TENANT_ID` environment variables.
+
+    Args:
+        site_id: SharePoint site ID (option or env var).
+        drive_id: Document library (drive) ID (option or env var).
+        tenant: Tenant scope for the sync session (default
+            `"default"`, or `PALIMPSESTO_TENANT_ID`).
+        dry_run: List without writing (default False — applies).
+
+    Raises:
+        typer.Exit: Code 2 when `PALIMPSESTO_GRAPH_TOKEN` is unset
+            (message printed first; nothing is attempted).
+    """
     import os
 
-    from palimpsesto.connectors.graph import GraphClient
+    from palimpsesto.connectors.graph import GraphClient, GraphError
     from palimpsesto.connectors.sharepoint import DbSyncState, SharePointDeltaSource
-    from palimpsesto.ingest.pipeline import IngestionPipeline
+    from palimpsesto.ingest.pipeline import IngestionError, IngestionPipeline
     from palimpsesto.ingest.sharepoint_sync import sync_sharepoint
 
     token = os.environ.get("PALIMPSESTO_GRAPH_TOKEN")
@@ -545,10 +748,12 @@ def sync_sharepoint_cmd(
                 pipeline = IngestionPipeline(session)
 
                 async def fetch(item: Any, version: Any) -> bytes:
-                    """Download one item version's content from Graph."""
+                    """Download one item version's content bytes from Graph."""
+                    from urllib.parse import quote
+
                     url = (
-                        f"{source.base_url}/items/{item.item_id}"
-                        f"/versions/{version.version_id}/content"
+                        f"{source.base_url}/items/{quote(item.item_id, safe='')}"
+                        f"/versions/{quote(version.version_id, safe='')}/content"
                     )
                     return await client.get_bytes(url)
 
@@ -556,7 +761,11 @@ def sync_sharepoint_cmd(
                 await session.commit()
                 return report
 
-    console.print(asyncio.run(_go()))
+    try:
+        console.print(asyncio.run(_go()))
+    except (GraphError, IngestionError) as exc:
+        console.print(f"[red]✗[/red] SharePoint sync failed: {exc}")
+        raise typer.Exit(1) from exc
 
 
 if __name__ == "__main__":

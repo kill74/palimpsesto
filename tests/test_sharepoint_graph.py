@@ -211,7 +211,9 @@ async def test_db_sync_state_roundtrip_and_tenant_scope() -> None:
             await conn.execute(text("SELECT 1"))
     except Exception:  # noqa: BLE001
         pytest.skip("no real database available")
-    engine = create_async_engine("postgresql+asyncpg://migrator:migrator_dev@localhost:5432/palimpsesto")
+    engine = create_async_engine(
+        "postgresql+asyncpg://migrator:migrator_dev@localhost:5432/palimpsesto"
+    )
     try:
         async with engine.begin() as conn:
             await conn.execute(text("TRUNCATE sharepoint_sync_state RESTART IDENTITY CASCADE"))

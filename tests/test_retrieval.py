@@ -267,8 +267,10 @@ class TestTemporalRetriever:
         assert result[0][6] == "Doc 1"  # document_title
 
     @pytest.mark.asyncio
-    async def test_get_embedding_success(self) -> None:
+    async def test_get_embedding_success(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Test getting embedding successfully."""
+        # Fixture vector is 5-dim; align the configured dimension with it.
+        monkeypatch.setattr("palimpsesto.config.settings.embedding_dim", 5)
         with patch("httpx.AsyncClient.post") as mock_post:
             mock_response = MagicMock()
             mock_response.status_code = 200
@@ -276,6 +278,24 @@ class TestTemporalRetriever:
             mock_post.return_value = mock_response
 
             retriever = TemporalRetriever(session=AsyncMock())
+            result = await retriever._get_embedding("test text")
+
+            assert result == [0.1, 0.2, 0.3, 0.4, 0.5]
+
+    @pytest.mark.asyncio
+    async def test_get_embedding_uses_constructor_dim(self) -> None:
+        """Explicit constructor dim wins over settings (discriminating).
+
+        Settings dim stays at the 1024 default here: only the instance
+        dim (5) can accept the 5-dim fixture vector.
+        """
+        with patch("httpx.AsyncClient.post") as mock_post:
+            mock_response = MagicMock()
+            mock_response.status_code = 200
+            mock_response.json.return_value = {"embedding": [0.1, 0.2, 0.3, 0.4, 0.5]}
+            mock_post.return_value = mock_response
+
+            retriever = TemporalRetriever(session=AsyncMock(), embedding_dim=5)
             result = await retriever._get_embedding("test text")
 
             assert result == [0.1, 0.2, 0.3, 0.4, 0.5]

@@ -1,4 +1,32 @@
-"""FastAPI application for Palimpsesto."""
+"""FastAPI application assembly for Palimpsesto.
+
+Responsibilities kept here, deliberately separate from the route modules:
+
+- Lifespan/startup: configure logging and tracing, prove the database is
+  reachable, optionally (``PALIMPSESTO_REQUIRE_RLS=true``) prove row-level
+  security actually binds this role, and fail fast on insecure production
+  configuration. Any startup failure aborts boot; the engine is disposed in
+  a ``finally`` block so startup failures and shutdown cancellation cannot
+  leak the connection pool.
+- Middleware: tracing, metrics recording, rate limiting, and CORS.
+  Recording/exposition and rate limiting are config-gated (default off), so
+  importing this module is safe in tests and development.
+- Routing: the versioned resource/cacheable API lives on ``api_router`` and
+  is mounted behind ``enforce_endpoint_role`` -- an authentication (via
+  ``auth_context``) then per-endpoint minimum-role check that is
+  fail-closed for unregistered endpoints (see ``palimpsesto.api.rbac``).
+  Authentication runs before route dependencies such as ``get_db``, so the
+  tenant-scoped session layer can read ``request.state.principal``.
+- Unauthenticated infrastructure endpoints defined directly on the app:
+  ``/``, ``/health``, ``/ready`` and ``/metrics``. They are intentionally
+  outside ``api_router`` (load-balancer probes and Prometheus scraping
+  carry no tenant credentials); ``/metrics`` additionally stays 404 unless
+  ``PALIMPSESTO_METRICS_ENABLED=true`` and must only be enabled on a
+  trusted/internal network.
+
+Interactive docs and the OpenAPI schema are disabled when the settings
+snapshot taken at import time reports ``environment="production"``.
+"""
 
 from __future__ import annotations
 
@@ -26,37 +54,60 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
-    """Application lifespan manager."""
+    """Run startup checks, serve, then always dispose the engine pool.
+
+    Args:
+        _app: FastAPI application instance supplied by the lifespan
+            protocol; unused because all state lives in module-level
+            singletons (``db``, ``settings``).
+
+    Yields:
+        None: Once, after logging/tracing are configured, the database
+            answers ``SELECT 1``, mandatory RLS binding has been verified,
+            and the production configuration has passed validation.
+
+    Raises:
+        Exception: Whatever the database probe or
+            ``fail_fast_if_insecure_production`` raises. Startup is
+            all-or-nothing: there is no degraded "serve without a
+            database" mode, because every tenant-scoped route needs it.
+
+    Notes:
+        Disposal (``db.close()``) runs in ``finally`` and therefore also
+        covers the startup-failure path and cancellation during
+        shutdown; previously the engine leaked whenever a startup check
+        raised.
+    """
     from palimpsesto.log_config import configure_logging
 
     configure_logging()
     configure_tracing()
     logger.info("Starting Palimpsesto API")
     try:
-        # Test database connection
-        async with db.session() as session:
-            await session.execute(text("SELECT 1"))
-            if settings.require_rls:
-                # Fail fast if RLS would be inert (superuser role) or the
-                # policies were never applied — never log and continue.
-                await verify_rls_binding(session)
-        logger.info("Database connection established")
-        from palimpsesto.api.auth import fail_fast_if_insecure_production
+        try:
+            async with db.session() as session:
+                await session.execute(text("SELECT 1"))
+                if settings.require_rls:
+                    # Fail fast if RLS would be inert (superuser role) or the
+                    # policies were never applied — never log and continue.
+                    await verify_rls_binding(session)
+            logger.info("Database connection established")
+            from palimpsesto.api.auth import fail_fast_if_insecure_production
 
-        fail_fast_if_insecure_production()
-    except Exception:
-        logger.exception("Failed to connect to database")
-        raise
-
-    try:
+            fail_fast_if_insecure_production()
+        except Exception:
+            logger.exception("Failed to connect to database")
+            raise
         yield
     finally:
-        # Runs even if the app is cancelled during shutdown.
+        # Disposal covers startup failure too (previously the engine leaked
+        # whenever the startup checks above raised), and runs even if the
+        # app is cancelled during shutdown.
         logger.info("Shutting down Palimpsesto API")
         await db.close()
 
 
-# Create FastAPI app
+# Read once at import: toggling docs at runtime is not a supported mode.
 _is_production = settings.environment.lower() == "production"
 
 app = FastAPI(
@@ -70,16 +121,14 @@ app = FastAPI(
     openapi_url=None if _is_production else "/openapi.json",
 )
 
-# Tracing (no-op unless PALIMPSESTO_OTEL_ENABLED and the [otel] extra)
+# Tracing is a no-op unless PALIMPSESTO_OTEL_ENABLED and the [otel] extra.
 app.add_middleware(TracingMiddleware)
 
-# Metrics recording (exposition gated by PALIMPSESTO_METRICS_ENABLED; default off)
+# Recording is always on; only the /metrics exposition endpoint is gated.
 app.add_middleware(MetricsMiddleware)
 
-# WP2.2 rate limiting (config-gated PALIMPSESTO_RATE_LIMIT_ENABLED; default off)
+# Per-client limiting; passes through untouched while disabled (default).
 app.add_middleware(RateLimitMiddleware)
-
-# Add CORS middleware
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,  # `PALIMPSESTO_CORS_ORIGINS`; restrict in production
@@ -88,14 +137,24 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Include API routes: authenticate then enforce the endpoint's minimum role
-# (fail-closed — see palimpsesto.api.rbac). /health and / stay unauthenticated.
+# Resource routes only: authenticate, then enforce the endpoint's minimum
+# role (fail-closed -- see palimpsesto.api.rbac). The infra endpoints below
+# are defined directly on the app and stay unauthenticated by design.
 app.include_router(api_router, dependencies=[Depends(enforce_endpoint_role)])
 
 
 @app.get("/health")
 async def health_check() -> dict[str, Any]:
-    """Liveness endpoint (always answers; DB status reported, never 5xx)."""
+    """Report liveness, probing the database without ever failing the probe.
+
+    Returns:
+        HTTP 200 always, with ``database="connected"`` when ``SELECT 1``
+        succeeds and ``database="unavailable"`` (still 200) when it does
+        not. Liveness answers "is the process up", so a database outage
+        must not make orchestrators kill an otherwise healthy process;
+        readiness (below) carries the fail-traffic signal instead.
+        Connection details are logged server-side only.
+    """
     try:
         async with db.session() as session:
             await session.execute(text("SELECT 1"))
@@ -116,7 +175,15 @@ async def health_check() -> dict[str, Any]:
 
 @app.get("/ready")
 async def readiness_check() -> Response:
-    """Readiness endpoint: 200 when the DB is reachable, 503 otherwise."""
+    """Report readiness for traffic (200) or its absence (503).
+
+    Returns:
+        ``200 {"status": "ready", "database": "connected"}`` when the
+        database probe succeeds, otherwise
+        ``503 {"status": "not_ready", "database": "unavailable"}``.
+        Like ``/health`` this route is unauthenticated and exempt from
+        rate limiting, so probes work during dependency outages.
+    """
     try:
         async with db.session() as session:
             await session.execute(text("SELECT 1"))
@@ -130,7 +197,19 @@ async def readiness_check() -> Response:
 
 @app.get("/metrics")
 async def metrics_endpoint() -> Response:
-    """Prometheus text exposition; 404 unless `PALIMPSESTO_METRICS_ENABLED=true`."""
+    """Expose Prometheus text metrics, or hide the route entirely.
+
+    Returns:
+        The rendered text exposition when
+        ``PALIMPSESTO_METRICS_ENABLED=true``; otherwise 404, so the
+        endpoint is indistinguishable from an unknown route. This route
+        is unauthenticated by design (scrapers carry no tenant
+        credentials): enabling it publishes traffic patterns, so it
+        belongs on a trusted/internal network only.
+
+    Raises:
+        HTTPException: 404 when metrics exposition is disabled.
+    """
     if not settings.metrics_enabled:
         raise HTTPException(status_code=404, detail="Not Found")
     return Response(content=render(), media_type="text/plain; version=0.0.4")
@@ -138,7 +217,13 @@ async def metrics_endpoint() -> Response:
 
 @app.get("/")
 async def root() -> dict[str, str]:
-    """Root endpoint."""
+    """Return service identity (name, version, docs pointer).
+
+    Returns:
+        A static metadata payload; no database access and no
+        authentication, so it also serves as a bare "process is up"
+        signal outside the API router.
+    """
     return {
         "name": "Palimpsesto",
         "version": __version__,

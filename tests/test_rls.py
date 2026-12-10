@@ -89,7 +89,10 @@ async def test_verify_rls_binding_rejects_missing_rls_bypass_role() -> None:
 async def test_verify_rls_binding_rejects_bypass_role() -> None:
     session = _pg_session(
         dialect="postgresql",
-        execute_results=[_scalar_result(True), _scalar_result(True)],  # role exists; this role bypasses
+        execute_results=[
+            _scalar_result(True),
+            _scalar_result(True),
+        ],  # role exists; this role bypasses
     )
     with pytest.raises(RuntimeError, match="bypasses row-level security"):
         await verify_rls_binding(session)
@@ -117,7 +120,9 @@ async def test_verify_rls_binding_passes_when_bound() -> None:
     assert await verify_rls_binding(session) is None
     # every tenant-scoped table is checked (from the ORM metadata, no hardcoded list)
     assert tables == sorted(_tenant_tables())
-    assert {"chunks", "contradictions", "document_versions", "documents", "audit_log"} <= set(tables)
+    assert {"chunks", "contradictions", "document_versions", "documents", "audit_log"} <= set(
+        tables
+    )
 
 
 def test_require_rls_config_gated_default_off() -> None:
@@ -126,7 +131,9 @@ def test_require_rls_config_gated_default_off() -> None:
     assert Settings(_env_file=None, require_rls=True).require_rls is True
 
 
-async def test_set_rls_bypass_audits_member_and_refuses_non_member(caplog: pytest.LogCaptureFixture) -> None:
+async def test_set_rls_bypass_audits_member_and_refuses_non_member(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     """Explicit + audited bypass; refuses roles outside `rls_bypass`."""
     ok = _pg_session(dialect="postgresql", execute_results=[_scalar_result(True)])
     with caplog.at_level("WARNING", logger="palimpsesto.audit"):

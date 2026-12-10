@@ -1,23 +1,47 @@
 """Classification of section changes between document versions.
 
-ChangeType (output strings are PT-PT per PALIMPSESTO.md §F4):
-  inalterada | adicionada | removida | alterada_no_significado |
-  reformulada_mesmo_significado
+Taxonomy (`ChangeType`; output strings are PT-PT per PALIMPSESTO.md §F4):
+`inalterada` (unchanged) | `adicionada` (added) | `removida` (removed)
+| `alterada_no_significado` (meaning changed) |
+`reformulada_mesmo_significado` (reworded, same meaning).
 
-Rules (in precedence order):
-1. old is None -> adicionada; new is None -> removida.
-2. normalized sha256 identical -> inalterada.
-3. DETERMINISTIC regex: if numbers, dates, or negations differ between
-   old and new -> always alterada_no_significado (never rely on NLI).
-4. NLI BIDIRECTIONAL: nli_ab = NLI(old -> new), nli_ba = NLI(new -> old).
-   entailment in BOTH directions -> reformulada_mesmo_significado;
-   otherwise -> alterada_no_significado (conservative default).
+Rules, in precedence order (`classify_change`):
+
+1. One-sided input -> `adicionada`/`removida` (both `None` ->
+   `inalterada`); identical raw text -> `inalterada`.
+2. Normalized-text sha256 identical -> `inalterada` (kind `cosmetic`:
+   whitespace/markdown/case-only edits never count as semantic).
+3. DETERMINISTIC signature rule: if the canonical numbers/dates
+   (including number-words), the negation markers, or a distinguishing
+   keyword pair (e.g. *úteis* vs *corridos*) differ between old and new,
+   the change is ALWAYS `alterada_no_significado` — NLI is never
+   consulted, because a flipped number/negation is decisive evidence
+   that a model vote should not override.
+4. Bidirectional NLI: `nli_ab = NLI(old -> new)`,
+   `nli_ba = NLI(new -> old)`. Entailment in BOTH directions ->
+   `reformulada_mesmo_significado`; anything else — including NLI
+   unavailable (labels/scores then reported as `None` with
+   `nli_status="unavailable"`) — falls back to the conservative
+   `alterada_no_significado`.
+
+Separately, `change_kind` (`identical`/`cosmetic`/`modified`/
+`semantic_risk`/`added`/`removed`) flags risk independently of the
+NLI outcome: a near-identical pair whose numbers/dates/negations,
+modality (*pode* vs *não pode*), or capitalized entities changed is
+`semantic_risk` even if NLI accepts it as a reformulation. Note the
+asymmetry: modality/entity flips affect `change_kind` only, while
+number/date/negation flips (rule 3) force the change type itself.
+
+Performance invariant: `classify_change` computes each hash/signature
+scan once and shares it across the identical/cosmetic/risk checks
+(the standalone `change_kind()` helper recomputes its own scans).
 """
 
 from __future__ import annotations
 
 import hashlib
 import re
+import unicodedata
 from dataclasses import dataclass
 from enum import Enum
 
@@ -27,7 +51,12 @@ from palimpsesto.llm.nli import NLIClassifier
 
 
 class ChangeType(str, Enum):
-    """Canonical change types; `.value` is the PT-PT output string."""
+    """Canonical change types; `.value` is the PT-PT output string.
+
+    Members: `INALTERADA`, `ADICIONADA`, `REMOVIDA`,
+    `ALTERADA_NO_SIGNIFICADO`, `REFORMULADA_MESMO_SIGNIFICADO` — see the
+    module docstring for the precedence rules that select each value.
+    """
 
     INALTERADA = "inalterada"
     ADICIONADA = "adicionada"
@@ -38,7 +67,15 @@ class ChangeType(str, Enum):
 
 @dataclass
 class ChangeClassification:
-    """Result of classifying one section change."""
+    """Result of classifying one section change.
+
+    `nli_ab`/`nli_ba` (and their scores) are the raw directional NLI
+    labels/scores (old->new, new->old); they are `None` whenever NLI
+    was unavailable or not consulted (added/removed/identical/
+    signature-forced cases), with `nli_available`/`nli_status`
+    recording which. `change_kind` is the similarity-independent risk
+    grade described in the module docstring.
+    """
 
     change_type: ChangeType
     nli_ab: str | None = None  # old -> new label
@@ -52,13 +89,16 @@ class ChangeClassification:
 
     @property
     def output(self) -> str:
-        """Human-readable classification output string."""
+        """Return the PT-PT output string for this classification."""
         return self.change_type.value
 
 
 # --- Regexes ------------------------------------------------------------
 
-# Numbers: integers + decimals (PT comma or EN dot) + optional %.
+# Numbers: integers + decimals (PT comma or EN dot) + optional ordinal
+# suffix (º/ª/°) + optional %. Number-words (PT) map to the same canonical
+# digit strings (see `_NUMBER_WORDS`), so "dois dias" vs "2 dias" does not
+# differ by signature.
 _NUMBER_RE = re.compile(r"\d+(?:[.,]\d+)?[ºª°]?%?")
 
 _NUMBER_WORDS = {
@@ -115,33 +155,63 @@ _MD_FMT_RE = re.compile(r"[*_`#]+")
 
 
 def normalize_text(text: str) -> str:
-    """Normalize for hashing/comparison: trim, collapse whitespace, lower.
+    """Normalize text for hashing/comparison: trim, collapse, lower, de-format.
+
+    NFC-normalizes first (so visually identical NFD text hashes equal),
+    strips markdown emphasis/heading/code characters (`*`, `_`, backtick,
+    `#`) anywhere in the text, collapses whitespace runs to single
+    spaces, and lowercases — so purely cosmetic edits hash equal.
 
     Args:
         text: Input string.
 
     Returns:
-        Normalized string.
+        The normalized string.
 
     Example:
         >>> normalize_text("  Regulamento   de  *Férias* 22 dias ")
         'regulamento de férias 22 dias'
     """
+    text = unicodedata.normalize("NFC", text)
     return _WS_RE.sub(" ", _MD_FMT_RE.sub("", text).strip()).lower()
 
 
 def normalized_hash(text: str) -> str:
-    """SHA-256 of normalized text (used to detect `inalterada`)."""
+    """Return the SHA-256 hex digest of `normalize_text(text)`.
+
+    Equal hashes are the `inalterada` test in `classify_change`: two
+    sections whose normalized forms match differ at most cosmetically.
+
+    Args:
+        text: Raw section text.
+
+    Returns:
+        64-character lowercase hex digest of the UTF-8 normalized text.
+    """
     return hashlib.sha256(normalize_text(text).encode("utf-8")).hexdigest()
 
 
 def extract_numbers_and_dates(text: str) -> list[str]:
-    """Extract numeric + date tokens (for change detection & grounding check).
+    """Extract numeric and date tokens for signature/grounding checks.
 
-    Returns canonical strings; order preserved, duplicates removed.
-    Numbers with PT comma are normalized to keep original form for
-    literal checks; we return the literal token as found.
+    Args:
+        text: Raw text to scan.
+
+    Returns:
+        Tokens with duplicates removed (first occurrence kept), in
+        *grouped* order — ISO dates, then DMY dates, then bare numbers,
+        then number-words — NOT textual order. Dates are extracted
+        first and scrubbed before the bare-number scan so their digits
+        are not double-counted as plain numbers. Bare numbers keep
+        their literal form (PT comma preserved); number-words are
+        replaced by their canonical digit string (e.g. `dois` -> `"2"`).
+        Callers comparing token sets should canonicalize via
+        `_numeric_key`; callers checking literal grounding (see
+        `summarize.verify_summary_grounded`) rely on the literal forms.
+        Input is NFC-normalized first so accented tokens compare equal
+        regardless of the source file's encoding form.
     """
+    text = unicodedata.normalize("NFC", text)
     tokens: list[str] = []
 
     # Dates first (so date digits aren't double counted as plain numbers).
@@ -171,22 +241,65 @@ def extract_numbers_and_dates(text: str) -> list[str]:
 
 
 def extract_negations(text: str) -> list[str]:
-    """Extract negation markers (lowercased)."""
+    """Extract negation markers from text, lowercased, in textual order.
+
+    Args:
+        text: Raw text to scan.
+
+    Returns:
+        One entry per match (duplicates kept — `signatures_differ`
+        compares the sorted list, so both identity and count matter).
+        Markers are PT-PT + EN (`não`, `nunca`, `sem`, `nenhum`, `not`,
+        `never`, ...) matched on word boundaries; note the bare marker
+        `no` also matches the Portuguese contraction *no* ("in the"),
+        a known false-positive source accepted by the signature rule.
+    """
+    text = unicodedata.normalize("NFC", text)
     return [m.group(0).lower() for m in _NEGATION_RE.finditer(text)]
 
 
 def _canonical_number(token: str) -> str:
-    """Canonical string form of a numeric token for comparison."""
+    """Canonicalize a numeric token for equality comparison.
+
+    Lowercases and maps the PT decimal comma to a dot, then strips a
+    trailing ordinal/percent suffix — so `"22,5%"`, `"22.5"` and
+    `"22,5º"` canonicalize identically. By design this also makes
+    `"50%"` equal to `"50"`; the percent sign is not part of the
+    signature.
+    """
     return token.strip().lower().replace(",", ".").rstrip("ºª°%")
 
 
 def _numeric_key(tokens: list[str]) -> list[str]:
-    """Sorted canonical numeric tokens for equality comparison."""
+    """Sorted canonical numeric tokens, for order-insensitive equality.
+
+    Args:
+        tokens: Raw tokens from `extract_numbers_and_dates`.
+
+    Returns:
+        Sorted list of `_canonical_number` forms; two texts have the
+        same numeric signature iff their keys are equal lists.
+    """
     return sorted(_canonical_number(t) for t in tokens)
 
 
 def signatures_differ(old: str, new: str) -> bool:
-    """True if numbers, dates, or negations differ between old and new."""
+    """Return True iff the deterministic signature differs between texts.
+
+    The signature is: canonical numbers/dates (sorted `_numeric_key`
+    over `extract_numbers_and_dates`, so PT comma vs EN dot and
+    digit vs number-word forms compare equal), the sorted negation
+    markers (identity *and* count), and the distinguishing keyword
+    pairs. Any difference forces `alterada_no_significado` in
+    `classify_change` without consulting NLI.
+
+    Args:
+        old: Old section text.
+        new: New section text.
+
+    Returns:
+        True if any signature component differs.
+    """
     old_nums = _numeric_key(extract_numbers_and_dates(old))
     new_nums = _numeric_key(extract_numbers_and_dates(new))
     if old_nums != new_nums:
@@ -202,9 +315,20 @@ def signatures_differ(old: str, new: str) -> bool:
 
 
 def _distinguishing_keywords_differ(old: str, new: str) -> bool:
-    """Semantic distinction when numbers match (e.g. úteis vs corridos)."""
-    old_l = old.lower()
-    new_l = new.lower()
+    """Detect a meaning flip between paired keywords when numbers match.
+
+    Args:
+        old: Old section text (lowercased internally).
+        new: New section text (lowercased internally).
+
+    Returns:
+        True when one text uses one side of a `_DISTINGUISHING_PAIRS`
+        pair (e.g. *úteis* "working days") and the other uses the
+        opposite side (*corridos* "calendar days") — a case where the
+        numeric signature is unchanged yet the meaning flips.
+    """
+    old_l = unicodedata.normalize("NFC", old).lower()
+    new_l = unicodedata.normalize("NFC", new).lower()
     for group_x, group_y in _DISTINGUISHING_PAIRS:
         if (any(k in old_l for k in group_x) and any(k in new_l for k in group_y)) or (
             any(k in old_l for k in group_y) and any(k in new_l for k in group_x)
@@ -213,7 +337,11 @@ def _distinguishing_keywords_differ(old: str, new: str) -> bool:
     return False
 
 
-# Modality vocabulary (PT-PT): a flip is a semantic risk even at high similarity.
+# Modality vocabulary (PT-PT): permission/obligation flips (*pode* vs
+# *não pode*, *é permitido* vs *é proibido*) are semantic risks even at
+# high similarity — they grade `change_kind` but do not by themselves
+# force `alterada_no_significado` (only the number/date/negation
+# signature does).
 _MODALITY_RE = re.compile(
     r"\b(não pode|não deve|pode|podem|deve|devem|é proibido|é permitido|é obrigatório|"
     r"é opcional|proibido|permitido|obrigatório|opcional)\b",
@@ -221,14 +349,55 @@ _MODALITY_RE = re.compile(
 )
 # Capitalized tokens that are not entities (sentence starters / function words).
 _ENTITY_STOP = {
-    "o", "a", "os", "as", "um", "uma", "de", "da", "do", "das", "dos", "em", "no",
-    "na", "nos", "nas", "este", "esta", "esse", "essa", "qual", "quais", "segundo",
-    "se", "não", "e", "ou", "para", "por", "com", "que", "artigo", "secção", "versão",
+    "o",
+    "a",
+    "os",
+    "as",
+    "um",
+    "uma",
+    "de",
+    "da",
+    "do",
+    "das",
+    "dos",
+    "em",
+    "no",
+    "na",
+    "nos",
+    "nas",
+    "este",
+    "esta",
+    "esse",
+    "essa",
+    "qual",
+    "quais",
+    "segundo",
+    "se",
+    "não",
+    "e",
+    "ou",
+    "para",
+    "por",
+    "com",
+    "que",
+    "artigo",
+    "secção",
+    "versão",
 }
 
 
 def extract_modalities(text: str) -> list[str]:
-    """Modality markers (lowercased) present in `text`."""
+    """Return the distinct modality markers present in `text`, sorted.
+
+    Args:
+        text: Raw text to scan.
+
+    Returns:
+        Sorted lowercased set of matched markers (*pode*, *não deve*,
+        *é proibido*, ...). Comparing these sets between old and new
+        grades `change_kind` as `semantic_risk`.
+    """
+    text = unicodedata.normalize("NFC", text)
     return sorted({m.group(0).lower() for m in _MODALITY_RE.finditer(text)})
 
 
@@ -238,9 +407,17 @@ _ENTITY_WORD = re.compile(r"[A-ZÀ-Ý][\wÀ-ÿ]+")
 def _entity_tokens(text: str) -> set[str]:
     """Capitalized non-stopword tokens (a coarse named-entity signal).
 
-    Single regex pass; a token right after start/`.!?` is sentence-initial and
-    skipped (same rule as before, without building every sentence string).
+    Args:
+        text: Raw text to scan.
+
+    Returns:
+        Set of capitalized tokens not in `_ENTITY_STOP`. A token
+        immediately following start-of-text or `.!?` is treated as
+        sentence-initial capitalization and skipped, so ordinary
+        sentence starts do not register as entities. Any change in
+        this set between old and new grades `semantic_risk`.
     """
+    text = unicodedata.normalize("NFC", text)
     tokens: set[str] = set()
     for match in _ENTITY_WORD.finditer(text):
         j = match.start() - 1
@@ -255,7 +432,21 @@ def _entity_tokens(text: str) -> set[str]:
 
 
 def _semantic_risk(old: str, new: str) -> bool:
-    """True if numbers/dates/negations/modality/entities changed."""
+    """Return True iff any risk-bearing signature changed between texts.
+
+    Combines the deterministic signature (`signatures_differ`:
+    numbers/dates/negations/keyword pairs) with modality flips and
+    capitalized-entity changes. Used by the standalone `change_kind()`
+    helper; `classify_change` inlines the same checks over its
+    single-computed scans.
+
+    Args:
+        old: Old section text.
+        new: New section text.
+
+    Returns:
+        True when the pair is at semantic risk (grade `semantic_risk`).
+    """
     if signatures_differ(old, new):
         return True
     if extract_modalities(old) != extract_modalities(new):
@@ -264,11 +455,21 @@ def _semantic_risk(old: str, new: str) -> bool:
 
 
 def change_kind(old: str | None, new: str | None) -> str:
-    """Kind of change independent of similarity: identical|cosmetic|modified|semantic_risk.
+    """Grade a change independently of similarity/NLI outcome.
 
-    `added`/`removed` are returned for one-sided changes. A near-identical pair
-    with a changed number, negation, date, entity or modality is `semantic_risk`,
-    never `identical`/`cosmetic`.
+    Args:
+        old: Old section text, or `None` if the section is new.
+        new: New section text, or `None` if the section disappeared.
+
+    Returns:
+        One of `added`/`removed` (one-sided), `identical` (raw-equal,
+        or both `None`), `cosmetic` (normalized-hash equal),
+        `semantic_risk` (numbers/dates/negations, modality, or
+        entities changed), or `modified` (anything else). A
+        near-identical pair with a changed number, negation, date,
+        entity or modality is `semantic_risk`, never
+        `identical`/`cosmetic` — the grade is deliberately stricter
+        than textual similarity.
     """
     if old is None and new is not None:
         return "added"
@@ -291,8 +492,31 @@ async def classify_change(
     new_text: str | None,
     nli: NLIClassifier,
 ) -> ChangeClassification:
-    """Classify a single aligned (or added/removed) section change."""
-    # 1. Added / removed.
+    """Classify one aligned (or added/removed) section change.
+
+    Applies the precedence rules in the module docstring: one-sided
+    and identical/cosmetic cases short-circuit; a differing
+    deterministic signature forces `alterada_no_significado` without
+    NLI; otherwise bidirectional NLI decides, with entailment in both
+    directions required for `reformulada_mesmo_significado` and any
+    other outcome (including NLI unavailable, reported via
+    `nli_available=False`/`nli_status="unavailable"` with labels and
+    scores nulled) conservatively yielding
+    `alterada_no_significado`. Hash and signature scans are computed
+    once here and shared by the cosmetic and risk checks.
+
+    Args:
+        old_text: Old section text, or `None` if added.
+        new_text: New section text, or `None` if removed.
+        nli: NLI classifier used only on the non-signature path
+            (two `predict` calls: old->new and new->old).
+
+    Returns:
+        `ChangeClassification` with the PT-PT change type, the
+        similarity-independent `change_kind` grade, and (only when NLI
+        ran and was available) the directional labels/scores.
+    """
+    # 1. Added / removed (both-None is the degenerate identical case).
     if old_text is None and new_text is not None:
         return ChangeClassification(ChangeType.ADICIONADA, change_kind="added")
     if new_text is None and old_text is not None:
@@ -303,13 +527,25 @@ async def classify_change(
     old = old_text or ""
     new = new_text or ""
 
+    # Hash + signature scans are computed once and shared by the identical,
+    # cosmetic and semantic-risk checks below (previously each helper
+    # recomputed them, costing 2-3 full-text regex passes per section).
     # 2. Identical normalized content (same hash) -> inalterada.
-    kind = change_kind(old, new)
+    if old == new:
+        return ChangeClassification(ChangeType.INALTERADA, change_kind="identical")
     if normalized_hash(old) == normalized_hash(new):
-        return ChangeClassification(ChangeType.INALTERADA, change_kind=kind)
+        return ChangeClassification(ChangeType.INALTERADA, change_kind="cosmetic")
+    sig_differ = signatures_differ(old, new)
+    kind = (
+        "semantic_risk"
+        if sig_differ
+        or extract_modalities(old) != extract_modalities(new)
+        or _entity_tokens(old) != _entity_tokens(new)
+        else "modified"
+    )
 
     # 3. Deterministic regex signatures -> always alterada_no_significado.
-    if signatures_differ(old, new):
+    if sig_differ:
         return ChangeClassification(ChangeType.ALTERADA_NO_SIGNIFICADO, change_kind=kind)
 
     # 4. NLI bidirectional.

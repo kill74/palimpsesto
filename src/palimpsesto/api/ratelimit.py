@@ -1,20 +1,40 @@
-"""In-memory per-client rate limiting (WP2.2).
+"""Per-client sliding-window rate limiting (two tiers, 429 on excess).
 
-No external store: a per-process sliding-window limiter. Production with
-multiple workers should use a shared store (Redis); documented. Two
-tiers keyed by client IP:
+Keying and tiers:
 
-- general: `PALIMPSESTO_RATE_LIMIT_REQUESTS` per `..._WINDOW_SECONDS`;
-- stricter ("auth"): `PALIMPSESTO_RATE_LIMIT_AUTH_REQUESTS` per window
-  for unauthenticated requests (no `Authorization`/`X-API-Key` header).
+- The bucket key is the client IP (``request.client.host``, with a shared
+  ``unknown`` bucket when the transport provides no peer). It is *not*
+  the principal, tenant, or path: limiting is per network client, so a
+  shared NAT address shares one budget, and one client probing many
+  endpoints shares one budget across endpoints.
+- General tier: ``PALIMPSESTO_RATE_LIMIT_REQUESTS`` hits per
+  ``PALIMPSESTO_RATE_LIMIT_WINDOW_SECONDS`` for requests carrying a
+  credential header.
+- Auth tier (stricter): ``PALIMPSESTO_RATE_LIMIT_AUTH_REQUESTS`` per
+  window for requests with *no* ``Authorization`` and *no* ``X-API-Key``
+  header. Tier selection looks only at header *presence* -- rate
+  limiting runs before authentication and never validates the
+  credential -- so a present-but-invalid header lands in the general
+  tier and is then rejected by authN with 401.
 
-Infra routes `/` and `/health` are exempt. Exceeded -> 429 + `Retry-After`.
-Config-gated `PALIMPSESTO_RATE_LIMIT_ENABLED` (default false;
-production profile sets true).
+Backends: by default each process keeps its own in-memory sliding
+window, which means the effective limit multiplies with the worker
+count. Setting ``PALIMPSESTO_RATE_LIMIT_REDIS_URL`` switches both tiers
+to a shared Redis sorted-set store whose prune/count/admit step is a
+single atomic Lua script, making the limit exact across workers.
+
+Gating and exemptions: the middleware passes requests through uncounted
+while ``PALIMPSESTO_RATE_LIMIT_ENABLED`` is false (default). The infra
+routes ``/``, ``/health``, and ``/ready`` are always exempt, so probes
+keep working during an attack or an outage. Exceeding a tier returns
+``429`` with a ``Retry-After`` header (seconds until the oldest
+in-window hit expires); rejected hits are not recorded, so hammering
+does not extend its own penalty window.
 """
 
 from __future__ import annotations
 
+import logging
 import time
 from collections import defaultdict, deque
 from collections.abc import Awaitable, Callable
@@ -28,23 +48,46 @@ from starlette.types import ASGIApp
 
 from palimpsesto.config import settings
 
-EXEMPT_PATHS = frozenset({"/", "/health"})
+logger = logging.getLogger(__name__)
+
+# Exact path matches only (no prefixes): a future ``/healthz`` route
+# would be limited unless added here deliberately.
+EXEMPT_PATHS = frozenset({"/", "/health", "/ready"})
 
 
 class RateLimiter:
-    """Sliding-window in-memory rate limiter (per key)."""
+    """Sliding-window limiter over per-key hit timestamps.
+
+    Not internally locked: callers in this codebase invoke it from a
+    single event loop (``InMemoryStore.check`` performs no await between
+    prune/count/admit), so the sequence is atomic per process. Do not
+    share one limiter across threads without external synchronization.
+    """
 
     def __init__(self, max_requests: int, window_seconds: int) -> None:
-        """Set the per-window request limit and window length in seconds."""
+        """Initialize the window budget for every key.
+
+        Args:
+            max_requests: Hits admitted per key per window. A key at
+                exactly this many in-window hits is rejected.
+            window_seconds: Sliding window length in seconds; a hit
+                stops counting once its age reaches this.
+        """
         self.max_requests = max_requests
         self.window_seconds = window_seconds
         self._hits: dict[str, deque[float]] = defaultdict(deque)
+        self._last_full_prune: float | None = None
 
     def _prune(self, key: str, now: float) -> None:
-        """Drop hits older than the sliding window; evict empty buckets.
+        """Drop expired hits for ``key`` and evict its bucket if empty.
 
-        Evicting idle keys bounds memory: without it `_hits` grows for every
-        distinct client key ever seen.
+        Args:
+            key: Bucket to prune.
+            now: Current monotonic timestamp (same clock as ``check``).
+
+        Evicting empty buckets bounds memory: without it ``_hits`` grows
+        for every distinct client key ever seen, including one-shot
+        scanners.
         """
         bucket = self._hits.get(key)
         if bucket is None:
@@ -55,9 +98,41 @@ class RateLimiter:
         if not bucket:
             del self._hits[key]
 
+    def _prune_all(self, now: float) -> None:
+        """Evict every idle bucket, recording the sweep time.
+
+        Args:
+            now: Current monotonic timestamp.
+
+        Keys that never return must still be reclaimed: ``_prune`` alone
+        only runs for the key being checked, so without this sweep stale
+        buckets accumulate under key rotation.
+        """
+        for stale in list(self._hits):
+            self._prune(stale, now)
+        self._last_full_prune = now
+
     def check(self, key: str, now: float | None = None) -> bool:
-        """Record a hit; return True if within limit, False if exceeded."""
+        """Record one hit for ``key`` if the window still has budget.
+
+        Args:
+            key: Bucket key (client IP in the middleware).
+            now: Monotonic timestamp; injectable for tests. Defaults
+                to ``time.monotonic()``.
+
+        Returns:
+            True and records the hit when fewer than ``max_requests``
+            hits are in-window; False -- recording nothing -- when the
+            budget is exhausted. Not recording rejections is what lets
+            ``retry_after`` be computed from the oldest admitted hit.
+        """
         now = time.monotonic() if now is None else now
+        # Bound memory under key rotation: once many distinct keys are held,
+        # sweep all idle buckets at most once per window.
+        if len(self._hits) >= 1024 and (
+            self._last_full_prune is None or now - self._last_full_prune >= self.window_seconds
+        ):
+            self._prune_all(now)
         self._prune(key, now)
         bucket = self._hits.setdefault(key, deque())
         if len(bucket) >= self.max_requests:
@@ -66,7 +141,17 @@ class RateLimiter:
         return True
 
     def retry_after(self, key: str, now: float | None = None) -> int:
-        """Seconds until the oldest in-window hit expires (>= 1)."""
+        """Compute seconds until ``key`` may be admitted again.
+
+        Args:
+            key: Bucket key to inspect (expired hits are pruned first).
+            now: Monotonic timestamp; defaults to ``time.monotonic()``.
+
+        Returns:
+            Seconds until the oldest in-window hit ages out, rounded
+            up and clamped to at least 1; also 1 when the bucket is
+            empty (no penalty to wait out).
+        """
         now = time.monotonic() if now is None else now
         self._prune(key, now)
         bucket = self._hits.get(key)
@@ -75,37 +160,72 @@ class RateLimiter:
         return max(1, int(self.window_seconds - (now - bucket[0])) + 1)
 
     def reset(self) -> None:
-        """Clear all recorded hits."""
+        """Clear every recorded hit bucket (tests/ops helper)."""
         self._hits.clear()
 
 
 class RateLimitStore(Protocol):
-    """Shared rate-limit store (async so a Redis backend fits)."""
+    """Async store interface shared by the in-memory and Redis backends.
+
+    Async so the Redis backend fits without blocking the event loop;
+    the in-memory backend performs no I/O. Implementations must make
+    prune/count/admit atomic per key -- the middleware has no other
+    synchronization.
+    """
 
     async def check(self, key: str) -> tuple[bool, int]:
-        """Record a hit for `key`; return (allowed, retry_after_seconds)."""
+        """Record a hit for ``key`` and report the admission decision.
+
+        Args:
+            key: Bucket key (client IP in the middleware).
+
+        Returns:
+            ``(True, 0)`` when the hit was admitted and recorded, or
+            ``(False, retry_after_seconds)`` with a positive wait when
+            the window is full. Rejected hits must not be recorded.
+        """
         ...
 
     async def reset(self) -> None:
-        """Clear the store (tests/ops)."""
+        """Clear all recorded hits across every key (tests/ops)."""
         ...
 
 
 class InMemoryStore:
-    """Per-process store backed by `RateLimiter` (default)."""
+    """Per-process store backed by ``RateLimiter`` (the default backend).
+
+    Budgets are per worker process: with ``N`` uvicorn workers the
+    effective limit is ``N`` times the configured one. Correct for
+    single-process deployments and tests; use ``RedisStore`` for
+    multi-worker exactness.
+    """
 
     def __init__(self, max_requests: int, window_seconds: int) -> None:
-        """Wrap a sliding-window limiter."""
+        """Wrap a sliding-window limiter.
+
+        Args:
+            max_requests: Hits admitted per key per window.
+            window_seconds: Sliding window length in seconds.
+        """
         self._limiter = RateLimiter(max_requests, window_seconds)
 
     async def check(self, key: str) -> tuple[bool, int]:
-        """Record a hit using the monotonic clock."""
+        """Record a hit on the monotonic clock.
+
+        Args:
+            key: Bucket key (client IP in the middleware).
+
+        Returns:
+            ``(allowed, retry_after_seconds)``; the retry value is 0
+            exactly when the hit was admitted, and is sampled with the
+            same ``now`` as the admission check so the pair is coherent.
+        """
         now = time.monotonic()
         allowed = self._limiter.check(key, now)
         return allowed, 0 if allowed else self._limiter.retry_after(key, now)
 
     async def reset(self) -> None:
-        """Clear all keys."""
+        """Clear all recorded hits in this process only."""
         self._limiter.reset()
 
 
@@ -133,32 +253,76 @@ return {1, 0}
 class RedisStore:
     """Shared sliding-window store over Redis (multi-worker deployments).
 
-    Requires the optional `redis` package (`pip install -e ".[ratelimit]"`).
-    Uses a server-side wall clock so all workers share one time base.
+    Requires the optional ``redis`` package (``pip install -e ".[ratelimit]"``).
+    Each hit is one member of a per-key sorted set scored by timestamp;
+    prune, count, and admit run as a single atomic Lua script so the
+    limit stays exact under concurrency. Scores use the *application*
+    wall clock (``time.time()`` passed into the script), so workers must
+    have synchronized clocks for cross-worker fairness.
     """
 
     def __init__(self, *, url: str, max_requests: int, window_seconds: int) -> None:
-        """Configure the Redis URL and window; connects lazily."""
+        """Initialize the store without connecting (lazy client creation).
+
+        Args:
+            url: Redis connection URL (``PALIMPSESTO_RATE_LIMIT_REDIS_URL``).
+            max_requests: Hits admitted per key per window.
+            window_seconds: Sliding window length in seconds; also the
+                sorted-set key TTL refreshed on each admitted hit.
+
+        Note:
+            The missing-extra ``RuntimeError`` surfaces later, on first
+            use (see ``_client_or_raise``), not here. Deferring it keeps
+            import/startup usable in environments that never enable the
+            Redis backend.
+        """
         self.url = url
         self.max_requests = max_requests
         self.window_seconds = window_seconds
         self._client: Any = None
 
     def _client_or_raise(self) -> Any:
-        """Return the lazily-created Redis client (raises if the extra is missing)."""
+        """Return the cached Redis client, creating it on first use.
+
+        Returns:
+            A ``redis.asyncio`` client with decoded responses, reused
+            for the store's lifetime.
+
+        Raises:
+            RuntimeError: If the optional ``redis`` package is not
+                installed, with install instructions for the extra.
+        """
         if self._client is None:
             try:
                 import redis.asyncio as redis
             except ImportError as exc:  # pragma: no cover - needs optional extra
                 raise RuntimeError(
-                    'redis package required for PALIMPSESTO_RATE_LIMIT_REDIS_URL '
+                    "redis package required for PALIMPSESTO_RATE_LIMIT_REDIS_URL "
                     '(pip install -e ".[ratelimit]")'
                 ) from exc
-            self._client = redis.from_url(self.url, decode_responses=True)
+            # Bounded waits: a blackholed Redis must fail (and fail open in
+            # dispatch) quickly instead of hanging every request forever.
+            self._client = redis.from_url(
+                self.url,
+                decode_responses=True,
+                socket_connect_timeout=1.0,
+                socket_timeout=1.0,
+            )
         return self._client
 
     async def check(self, key: str) -> tuple[bool, int]:
-        """Atomically record a hit in a per-key sorted set."""
+        """Atomically record a hit in the per-key sorted set (Lua script).
+
+        Args:
+            key: Bucket key; stored under ``palimpsesto:ratelimit:<key>``.
+
+        Returns:
+            ``(allowed, retry_after_seconds)`` from the script; the
+            member name embeds a UUID so concurrent hits at the same
+            timestamp never collide in the sorted set. Raises
+            ``RuntimeError`` (via ``_client_or_raise``) when the
+            optional ``redis`` package is missing.
+        """
         client = self._client_or_raise()
         redis_key = f"palimpsesto:ratelimit:{key}"
         allowed, retry = await client.eval(
@@ -173,7 +337,11 @@ class RedisStore:
         return bool(int(allowed)), int(retry)
 
     async def reset(self) -> None:
-        """Delete all rate-limit keys (test/ops helper)."""
+        """Delete every ``palimpsesto:ratelimit:*`` key (tests/ops helper).
+
+        Raises ``RuntimeError`` (via ``_client_or_raise``) when the
+        optional ``redis`` package is missing.
+        """
         client = self._client_or_raise()
         keys = [k async for k in client.scan_iter(match="palimpsesto:ratelimit:*")]
         if keys:
@@ -181,18 +349,40 @@ class RedisStore:
 
 
 def _is_unauthenticated(request: Request) -> bool:
-    """No credential header present (stricter 'auth' tier keying)."""
+    """Select the stricter auth tier when no credential header is present.
+
+    Args:
+        request: Incoming request. Only header *presence* is inspected
+            (``Authorization`` or ``X-API-Key``); credentials are not
+            validated here, because rate limiting runs before authN.
+            A present-but-invalid credential therefore selects the
+            general tier and fails later with 401.
+
+    Returns:
+        True when neither credential header is present.
+    """
     return not (request.headers.get("authorization") or request.headers.get("x-api-key"))
 
 
 class RateLimitMiddleware(BaseHTTPMiddleware):
-    """Apply rate limiting; 429 + Retry-After when exceeded."""
+    """Reject over-budget clients with 429 before routing/authN run.
+
+    The two tiers are independent budgets keyed by client IP (see the
+    module docstring): unauthenticated requests draw from the stricter
+    auth tier, credentialed ones from the general tier.
+    """
 
     def __init__(self, app: ASGIApp) -> None:
-        """Build the general and stricter auth-tier stores from settings.
+        """Build the general and auth-tier stores from settings.
 
-        A shared Redis store is used only when `PALIMPSESTO_RATE_LIMIT_REDIS_URL`
-        is set (multi-worker); otherwise per-process in-memory stores.
+        Args:
+            app: Downstream ASGI application.
+
+        A shared Redis store pair is used only when
+        ``PALIMPSESTO_RATE_LIMIT_REDIS_URL`` is set (multi-worker);
+        otherwise two per-process in-memory stores are created. Limits
+        and window are snapshotted from settings at construction, so
+        changing settings afterwards requires rebuilding the middleware.
         """
         super().__init__(app)
         general, auth = self._store_factory()
@@ -201,7 +391,14 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
 
     @staticmethod
     def _store_factory() -> tuple[RateLimitStore, RateLimitStore]:
-        """Build (general, auth-tier) stores from settings."""
+        """Build the ``(general, auth-tier)`` store pair from settings.
+
+        Returns:
+            One store per tier; both share the configured window
+            length and differ only in budget (auth tier uses the
+            stricter ``rate_limit_auth_requests`` limit). The backend
+            (Redis vs in-memory) is the same for both tiers.
+        """
         if settings.rate_limit_redis_url:
             return (
                 RedisStore(
@@ -223,13 +420,34 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
     async def dispatch(
         self, request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
-        """Rate-limit the request; 429 + Retry-After when exceeded."""
+        """Admit the request to the downstream app or reject it with 429.
+
+        Args:
+            request: Incoming request; its path decides exemption and
+                its peer address is the bucket key.
+            call_next: Downstream handler, invoked only on admission
+                (or immediately, uncounted, when limiting is disabled
+                or the path is an exempt infra route).
+
+        Returns:
+            The downstream response when admitted, otherwise a plain-text
+            ``429 Too Many Requests`` carrying ``Retry-After`` with the
+            seconds until the client's oldest in-window hit expires.
+        """
         if not settings.rate_limit_enabled or request.url.path in EXEMPT_PATHS:
             return await call_next(request)
 
         key = request.client.host if request.client else "unknown"
         store = self._auth if _is_unauthenticated(request) else self._general
-        allowed, retry_after = await store.check(key)
+        try:
+            allowed, retry_after = await store.check(key)
+        except Exception:
+            # A broken store (e.g. Redis down, missing extra) must never
+            # take the whole API down as unhandled 500s: fail OPEN loudly.
+            # Availability wins over limiting; the exception is logged for
+            # operators and limiting resumes when the store recovers.
+            logger.exception("rate limit store check failed; failing open")
+            return await call_next(request)
         if not allowed:
             return PlainTextResponse(
                 "Too Many Requests",

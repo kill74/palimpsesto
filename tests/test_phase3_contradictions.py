@@ -217,7 +217,9 @@ def test_cache_key_includes_every_result_affecting_input() -> None:
 
     c = _SimpleCache()
     base = c.key("a", "b", "m", "nli_only", 0.7, 0.9)
-    assert c.key("b", "a", "m", "nli_only", 0.7, 0.9) == base  # symmetric
+    # Directional by design: a reversed pair must not inherit transposed
+    # nli_ab/nli_ba scores from a symmetric cache entry.
+    assert c.key("b", "a", "m", "nli_only", 0.7, 0.9) != base
     assert c.key("a", "b", "m", "nli_only", 0.3, 0.9) != base  # threshold
     assert c.key("a", "b", "m", "hybrid", 0.7, 0.9) != base  # mode
     assert c.key("a", "b", "m", "nli_only", 0.7, 0.5) != base  # similarity

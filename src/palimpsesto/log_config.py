@@ -1,8 +1,14 @@
 """Logging configuration (text or structured JSON).
 
-`PALIMPSESTO_LOG_FORMAT=json` emits one JSON object per line with stable
-fields (timestamp, level, logger, message, plus exception info), suitable
-for log aggregation. Default `text` preserves uvicorn/typer output.
+``PALIMPSESTO_LOG_FORMAT=json`` emits one JSON object per line with
+stable fields (timestamp, level, logger, message, plus exception info
+and any non-reserved ``extra`` fields), suitable for log aggregation.
+Default ``text`` preserves uvicorn/typer output untouched.
+
+Scope note: ``configure_logging`` operates on the *root* logger's
+handlers only. Loggers with their own handlers (e.g. uvicorn's, once
+uvicorn has configured them) keep their own formatting — call this
+before/without such per-logger setup if JSON for everything is wanted.
 """
 
 from __future__ import annotations
@@ -12,6 +18,8 @@ import logging
 from datetime import UTC, datetime
 from typing import Any
 
+# Standard LogRecord attributes: consumed (or deliberately dropped) by
+# JsonFormatter instead of being copied verbatim into the payload.
 _RESERVED = {
     "name",
     "msg",
@@ -40,10 +48,30 @@ _RESERVED = {
 
 
 class JsonFormatter(logging.Formatter):
-    """Format log records as single-line JSON."""
+    """Format log records as single-line JSON objects.
+
+    Reserved ``LogRecord`` attributes are consumed into the stable
+    fields (``timestamp``/``level``/``logger``/``message``/
+    ``exception``); every remaining non-private attribute (typically
+    caller-supplied ``extra={"request_id": ...}``) is copied through,
+    falling back to ``repr`` for values JSON cannot serialize and to
+    ``str`` via ``default=`` as a final safety net — formatting a log
+    line must never raise into application code.
+    """
 
     def format(self, record: logging.LogRecord) -> str:
-        """Serialize a log record to JSON (never raises on odd payloads)."""
+        """Serialize a log record to a single-line JSON string.
+
+        Sets ``record.message`` first for parity with
+        ``logging.Formatter`` (caplog and other handlers read the
+        rendered message back off the record).
+
+        Args:
+            record: The log record to serialize.
+
+        Returns:
+            One line of JSON.
+        """
         record.message = record.getMessage()  # parity with logging.Formatter (caplog etc.)
         payload: dict[str, Any] = {
             "timestamp": datetime.fromtimestamp(record.created, tz=UTC).isoformat(),
@@ -64,11 +92,24 @@ class JsonFormatter(logging.Formatter):
 
 
 def configure_logging(level: str | None = None, log_format: str | None = None) -> None:
-    """Configure the root handler once (idempotent) for text or JSON output.
+    """Apply level (and, for JSON, formatter) to the root logger's handlers.
+
+    The level is (re)applied on every call. Format handling is
+    asymmetric by design: ``json`` swaps a ``JsonFormatter`` onto every
+    existing root handler (adding a ``StreamHandler`` if the root has
+    none), while any other value returns after setting the level only —
+    so JSON handlers installed by an earlier call are *not* reverted by
+    a later text call, and unrecognized format strings silently behave
+    as text. Repeated JSON calls are idempotent (same formatter type
+    replaced with an equivalent instance); switching formats requires
+    a process restart or manual handler surgery.
 
     Args:
-        level: Log level name; defaults to `settings.log_level`.
-        log_format: `text` or `json`; defaults to `settings.log_format`.
+        level: Log level name; defaults to ``settings.log_level``.
+            Normalized to upper case before ``setLevel``; an unknown
+            level name surfaces as ``ValueError`` from ``logging``.
+        log_format: ``"json"`` for structured output, anything else for
+            text; defaults to ``settings.log_format``. Case-insensitive.
     """
     from palimpsesto.config import settings
 

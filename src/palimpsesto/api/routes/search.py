@@ -1,4 +1,11 @@
-"""Search routes."""
+"""Temporal hybrid search endpoint (``GET /search``, reader role).
+
+Parameters arrive as query arguments (not the ``SearchRequest`` body
+schema, which mirrors the same validation), so the knowledge-time
+rules are re-checked here and surface as explicit 422s. Retrieval runs
+on the caller's tenant-scoped session; results are already filtered
+by validity at ``as_of`` and by what was known at ``known_as_of``.
+"""
 
 from __future__ import annotations
 
@@ -22,7 +29,7 @@ router = APIRouter(prefix="/search", tags=["search"])
 
 @router.get("", response_model=SearchResponse)
 async def search(
-    q: str = Query(..., min_length=1, description="Search query"),
+    q: str = Query(..., min_length=1, max_length=4000, description="Search query"),
     as_of: date | None = Query(None, description="Date for temporal filtering"),
     top_k: int = Query(10, ge=1, le=100, description="Number of results"),
     min_score: float = Query(0.3, ge=0.0, le=1.0, description="Minimum score"),
@@ -32,7 +39,29 @@ async def search(
     ),
     db: AsyncSession = Depends(get_db),
 ) -> SearchResponse:
-    """Search for relevant chunks with temporal filtering."""
+    """Search chunks valid at ``as_of`` and known at ``known_as_of``.
+
+    Args:
+        q: Free-text query, 1..4000 chars.
+        as_of: Valid-time date filter; defaults to today when omitted.
+        top_k: Maximum results, 1..100 (default 10).
+        min_score: Minimum hybrid score, 0..1 (default 0.3).
+        hybrid_alpha: Dense/sparse blend weight, 0..1 (default 0.5);
+            forwarded to the retriever both at construction and per call.
+        known_as_of: Knowledge-time instant (UTC); omitted means "now".
+            Must be timezone-aware and not in the future.
+        db: Tenant-scoped session.
+
+    Returns:
+        Envelope echoing ``q`` and the *effective* ``as_of``, with
+        ``total`` equal to the number of results returned (bounded by
+        ``top_k``; not a corpus match count) -- see ``SearchResponse``.
+
+    Raises:
+        HTTPException: 422 when ``known_as_of`` is naive or future.
+            Retrieval failures are not sanitized here and propagate as
+            500s via FastAPI's exception handling.
+    """
     as_of = as_of or date.today()
     if known_as_of is not None and known_as_of.tzinfo is None:
         raise HTTPException(status_code=422, detail="known_as_of must be timezone-aware (UTC)")
@@ -55,7 +84,6 @@ async def search(
         hybrid_alpha=hybrid_alpha,
     )
 
-    # Convert to response schema
     response_results = [
         SearchResultResponse(
             chunk_id=r.chunk_id,

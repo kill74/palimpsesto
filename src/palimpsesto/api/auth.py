@@ -1,20 +1,43 @@
-"""Authentication (none | api_key | oidc), principal model and production config validation.
+"""Authentication (none | api_key | oidc), principal model, and prod checks.
 
-- `auth_mode=none` (default, development): every request is an anonymous
-  admin principal in `settings.default_tenant` — backwards compatible with
-  pre-WP1 behaviour. Production refuses this mode (see below).
-- `auth_mode=api_key`: `Authorization: Bearer <key>` or `X-API-Key` must
-  match `PALIMPSESTO_API_KEY` (constant-time compare). Principal: service
-  account, admin role, default tenant.
-- `auth_mode=oidc`: JWT bearer validated against the configured JWKS
-  (cached with TTL + kid rotation), `iss`/`aud`/`exp`/`sub` required,
-  `nbf` checked when present, algorithm allow-list (`none` never allowed).
+Three mutually exclusive modes, resolved by ``settings.effective_auth_mode``
+(the legacy ``require_auth`` flag maps to ``api_key``):
 
-`validate_production_config` fails fast at startup in production when the
-resolved mode is `none`, or when CORS is `*` or the DB password is a known
-insecure dev default.
+- ``none`` (default, development only): every request becomes an anonymous
+  admin principal in ``settings.default_tenant``. This preserves pre-auth
+  behaviour for local development and tests, and is refused at startup in
+  production (see ``validate_production_config``) because tenant isolation
+  and RBAC are meaningless without an identity.
+- ``api_key``: ``Authorization: Bearer <key>`` or ``X-API-Key`` must match
+  ``PALIMPSESTO_API_KEY`` under a constant-time comparison. The resulting
+  principal is a shared service account (admin, default tenant): there is
+  no per-caller attribution, by construction of the mode.
+- ``oidc``: a JWT bearer token is validated against the configured JWKS
+  (cached with a TTL, refreshed on unknown ``kid`` for rotation), requiring
+  ``iss``/``aud``/``exp``/``sub`` and checking ``nbf`` when present, under
+  an algorithm allow-list that never accepts ``none``. The tenant claim
+  (``settings.oidc_tenant_claim``, default ``tenant_id``) is mandatory:
+  a token without a tenant is rejected rather than defaulted, so a
+  misconfigured identity provider cannot silently collapse tenants into
+  the default tenant.
 
-NEVER log tokens, API keys or full claims — only fixed reason codes.
+Principal lifecycle: ``auth_context`` is the single authentication
+dependency. It runs as a router-level dependency (via
+``enforce_endpoint_role`` in ``palimpsesto.api.rbac``) *before* route
+dependencies such as ``get_db``, stores the resolved ``Principal`` on
+``request.state.principal``, and returns it. Tenant-scoped sessions,
+admin-data tenant binding, and RBAC all read that attribute; nobody else
+may construct a principal per-request. Role *authorization* is separate
+and lives in ``rbac.py``.
+
+Failure semantics: every authentication failure is a generic
+``401 {"detail": "unauthorized"}`` with a ``WWW-Authenticate: Bearer``
+header -- the response never reveals which check failed (no oracle for
+probing keys, issuers, or kid values). Internally, ``AuthError`` carries
+a fixed reason code suitable for logs.
+
+SECURITY INVARIANT: never log tokens, API keys, or full claims -- only
+fixed reason codes and, in the RBAC layer, the principal subject.
 """
 
 from __future__ import annotations
@@ -42,7 +65,8 @@ from palimpsesto.config import settings
 
 logger = logging.getLogger(__name__)
 
-# Never return these in HTTP responses; log them as fixed reason codes only.
+# The only challenge header ever sent. Fixed by design: echoing the
+# internal AuthError reason in a response would turn 401s into an oracle.
 UNAUTHORIZED_HEADERS = {"WWW-Authenticate": "Bearer"}
 
 # Rate-limit for forced JWKS refresh on unknown `kid` (rotation vs. DoS).
@@ -51,7 +75,13 @@ _JWKS_FETCH_TIMEOUT_S = 10.0
 
 
 class Role(str, Enum):
-    """RBAC role (ordered: reader < editor < admin)."""
+    """RBAC role, ordered reader < editor < admin.
+
+    Ordering is semantic, not just declaration order:
+    ``Principal.has_role`` compares ranks, so holding ``admin`` satisfies
+    editor and reader requirements, and unknown role strings from tokens
+    are never coerced into a role (see ``_principal_from_claims``).
+    """
 
     READER = "reader"
     EDITOR = "editor"
@@ -63,7 +93,24 @@ _ROLE_RANK: dict[Role, int] = {Role.READER: 1, Role.EDITOR: 2, Role.ADMIN: 3}
 
 @dataclass(frozen=True)
 class Principal:
-    """Authenticated identity: who, which tenant, which roles."""
+    """Authenticated identity for one request: who, which tenant, what role.
+
+    Instances are created only by ``auth_context`` (or its test/``none``
+    helpers) and travel on ``request.state.principal`` for the lifetime
+    of the request. Frozen so downstream code can trust that the identity
+    checked by RBAC is the identity the tenant-scoped session binds to.
+
+    Attributes:
+        subject: Stable caller identity (OIDC ``sub``, or ``anonymous`` /
+            ``api-key`` for the non-OIDC modes). Safe to log; it is the
+            only identity field the RBAC layer logs.
+        tenant_id: Tenant the session and RLS policy are bound to. In
+            OIDC mode this comes from the mandatory tenant claim.
+        roles: Granted roles; may be empty for a validly authenticated
+            but unprivileged token, which then fails closed at RBAC.
+        scopes: OAuth scopes from the token, carried for future
+            fine-grained checks; not consulted by current enforcement.
+    """
 
     subject: str
     tenant_id: str
@@ -71,12 +118,30 @@ class Principal:
     scopes: tuple[str, ...] = ()
 
     def has_role(self, required: Role) -> bool:
-        """True if any held role is at least `required` (admin > editor > reader)."""
+        """Check whether any held role ranks at or above ``required``.
+
+        Args:
+            required: Minimum role the endpoint demands (admin > editor
+                > reader).
+
+        Returns:
+            True if at least one held role satisfies the requirement.
+            A principal with no roles always returns False (fail closed),
+            and an unrecognized stored role cannot occur because unknown
+            token roles are dropped at construction time.
+        """
         return any(_ROLE_RANK[r] >= _ROLE_RANK[required] for r in self.roles)
 
     @classmethod
     def anonymous(cls) -> Principal:
-        """No-auth principal: default tenant, full rights (dev/back-compat only)."""
+        """Build the ``none``-mode principal: default tenant, admin role.
+
+        Returns:
+            An ``anonymous`` principal. Production startup refuses
+            ``none`` mode, so reaching this in production means the
+            startup check was bypassed (e.g. by mounting the app without
+            lifespan) -- callers must not treat it as authenticated.
+        """
         return cls(
             subject="anonymous",
             tenant_id=settings.default_tenant,
@@ -85,7 +150,14 @@ class Principal:
 
     @classmethod
     def api_key_service(cls) -> Principal:
-        """api_key-mode principal: shared service key, default tenant."""
+        """Build the shared-service principal for ``api_key`` mode.
+
+        Returns:
+            An ``api-key`` principal with admin role in the default
+            tenant. Every holder of the one shared key maps to this same
+            identity, so audit trails in this mode attribute actions to
+            the deployment, not to an individual caller.
+        """
         return cls(
             subject="api-key",
             tenant_id=settings.default_tenant,
@@ -94,7 +166,14 @@ class Principal:
 
 
 class AuthError(Exception):
-    """Authentication failure carrying a safe, non-secret reason code."""
+    """Authentication failure carrying a safe, non-secret reason code.
+
+    The message is a fixed reason string (``token expired``, ``malformed
+    token``, ``jwks_unreachable``, ...) that may be logged but is never
+    returned to the client: ``auth_context`` collapses every ``AuthError``
+    into the same generic 401. Messages must therefore never embed token,
+    key, or claim values.
+    """
 
 
 # ---------------------------------------------------------------------------
@@ -103,10 +182,26 @@ class AuthError(Exception):
 
 
 class JwksCache:
-    """JWKS holder: fetch on demand, cache for TTL, refresh on unknown kid."""
+    """Cache JWKS keys per ``kid`` with TTL expiry and rotation handling.
+
+    The cache trades freshness for availability deliberately: an
+    unreachable identity provider degrades to serving previously fetched
+    keys (once any exist) instead of failing every request, while a
+    never-populated cache fails closed. All refresh paths are serialized
+    by an ``asyncio.Lock``, so concurrent requests share one fetch and
+    cannot interleave cache replacements.
+    """
 
     def __init__(self, url: str, ttl_seconds: int) -> None:
-        """Configure the JWKS endpoint URL and cache TTL in seconds."""
+        """Initialize the cache for one JWKS endpoint.
+
+        Args:
+            url: JWKS document URL. May be empty in misconfigured
+                deployments; the first fetch then fails as unreachable
+                rather than at construction time.
+            ttl_seconds: Seconds a fetched key set stays fresh. Zero
+                means every lookup is stale and refetches.
+        """
         self.url = url
         self.ttl_seconds = ttl_seconds
         self._keys: dict[str, PyJWK] = {}
@@ -115,11 +210,36 @@ class JwksCache:
         self._lock = asyncio.Lock()
 
     def _is_stale(self) -> bool:
-        """True if the JWKS cache is older than TTL."""
+        """Check whether no fetch has happened or the TTL has elapsed.
+
+        Returns:
+            True when the cache was never populated, or its last fetch
+            (successful or failed -- see ``_refresh``) is at least
+            ``ttl_seconds`` old on the monotonic clock.
+        """
         return self._fetched_at is None or (time.monotonic() - self._fetched_at) >= self.ttl_seconds
 
     async def get_verification_key(self, kid: str | None) -> PyJWK:
-        """Return the verification key for `kid`, refreshing as needed."""
+        """Return the verification key for ``kid``, refreshing as needed.
+
+        Args:
+            kid: Key id from the unverified JWT header. Required: tokens
+                without one are rejected before any cache access, because
+                guessing a key would weaken algorithm/key binding.
+
+        Returns:
+            The ``PyJWK`` for ``kid``. A fresh-cache miss triggers at
+            most one forced refresh per
+            ``_UNKNOWN_KID_MIN_INTERVAL_S`` so random kids from an
+            attacker cannot turn key rotation handling into an IdP
+            amplification loop.
+
+        Raises:
+            AuthError: ``token header missing kid`` if ``kid`` is empty,
+                ``unknown signing key (kid)`` if it is still unknown
+                after any permitted refresh, or a refresh failure when
+                the cache has never been populated.
+        """
         if not kid:
             raise AuthError("token header missing kid")
 
@@ -144,11 +264,18 @@ class JwksCache:
             return key
 
     async def _refresh(self) -> None:
-        """Fetch the JWKS. Keep serving cached keys if the IdP is unreachable.
+        """Fetch the JWKS document and atomically replace the cached keys.
 
-        On failure, the fetch timestamp is advanced anyway so the next
-        attempt waits for the TTL (or the unknown-kid rate limit) instead of
-        re-blocking every request on a dead IdP.
+        Failure mode is availability-first once keys exist: on transport,
+        parse, or empty-document failure the previous keys keep serving
+        and the fetch timestamp is advanced anyway, so the next attempt
+        waits for the TTL (or the unknown-kid rate limit) instead of
+        re-blocking every request on a dead IdP. With an empty cache the
+        same failures raise ``AuthError`` (fail closed: there is nothing
+        trustworthy to verify with).
+
+        Raises:
+            AuthError: When the refresh fails and no cached keys exist.
         """
         try:
             payload = await _fetch_jwks(self.url)
@@ -158,13 +285,13 @@ class JwksCache:
             self._fetched_at = time.monotonic()
             if not self._keys:
                 raise
-            logger.warning("JWKS refresh failed; serving previously cached keys")
+            logger.warning("JWKS refresh failed; serving previously cached keys", exc_info=True)
             return
         except Exception as exc:  # noqa: BLE001 - any parse error degrades to AuthError
             self._fetched_at = time.monotonic()
             if not self._keys:
                 raise AuthError("jwks_unreachable") from exc
-            logger.warning("JWKS refresh failed; serving previously cached keys")
+            logger.warning("JWKS refresh failed; serving previously cached keys", exc_info=True)
             return
 
         if not new_keys:
@@ -179,7 +306,22 @@ class JwksCache:
 
 
 async def _fetch_jwks(url: str) -> dict[str, Any]:
-    """GET a JWKS document; raise AuthError on any transport/shape problem."""
+    """Fetch and JSON-decode one JWKS document from ``url``.
+
+    Args:
+        url: JWKS endpoint URL from settings.
+
+    Returns:
+        The decoded JSON object. Shape validation beyond "is an object"
+        is left to ``PyJWKSet.from_dict`` in the caller, so unusable
+        payloads degrade there rather than here.
+
+    Raises:
+        AuthError: ``jwks_unreachable`` on any transport or HTTP-status
+            error (bounded by ``_JWKS_FETCH_TIMEOUT_S``), ``jwks invalid
+            JSON`` on a decode failure, or ``jwks invalid shape`` when
+            the top-level value is not an object.
+    """
     try:
         async with httpx.AsyncClient(timeout=_JWKS_FETCH_TIMEOUT_S) as client:
             response = await client.get(url, headers={"Accept": "application/json"})
@@ -198,7 +340,14 @@ _jwks_caches: dict[str, JwksCache] = {}
 
 
 def _get_jwks_cache() -> JwksCache:
-    """JWKS cache keyed by URL (tests call `reset_jwks_caches()`)."""
+    """Return the process-wide JWKS cache for the configured URL.
+
+    Returns:
+        The cache keyed by ``settings.oidc_jwks_url`` (empty string when
+        unset), created on first use with ``oidc_jwks_cache_ttl``. Keying
+        by URL keeps successive configurations in tests from serving each
+        other's keys; ``reset_jwks_caches`` clears the registry.
+    """
     url = settings.oidc_jwks_url or ""
     cache = _jwks_caches.get(url)
     if cache is None:
@@ -208,7 +357,13 @@ def _get_jwks_cache() -> JwksCache:
 
 
 def reset_jwks_caches() -> None:
-    """Drop all cached JWKS entries (test helper)."""
+    """Drop every cached JWKS entry.
+
+    Test helper: forces the next validation to refetch, which is how
+    tests simulate rotation and IdP outages without restarting the
+    process. Production code must not call this (it would defeat the
+    availability fallback described on ``JwksCache``).
+    """
     _jwks_caches.clear()
 
 
@@ -218,7 +373,18 @@ def reset_jwks_caches() -> None:
 
 
 def _bearer_token(authorization: str | None) -> str | None:
-    """Extract the bearer token from an Authorization header."""
+    """Extract the token from a ``Bearer`` Authorization header.
+
+    Args:
+        authorization: Raw header value, or None when absent.
+
+    Returns:
+        The stripped token, or None when the header is missing, uses a
+        different scheme, or carries an empty credential. Scheme matching
+        is case-insensitive, per RFC 7235. No validation happens here:
+        an extracted token is still unverified until
+        ``validate_oidc_token`` succeeds.
+    """
     if authorization and authorization.lower().startswith("bearer "):
         token = authorization[7:].strip()
         return token or None
@@ -226,7 +392,28 @@ def _bearer_token(authorization: str | None) -> str | None:
 
 
 def _principal_from_claims(claims: dict[str, Any]) -> Principal:
-    """Build a Principal from validated claims; fail closed on missing tenant."""
+    """Build a ``Principal`` from already signature-validated claims.
+
+    Args:
+        claims: Decoded JWT claims. Callers must have verified the
+            signature first (``validate_oidc_token`` does); this helper
+            performs only shape/presence checks.
+
+    Returns:
+        A principal whose tenant and subject came from the configured
+        tenant claim and ``sub``. Role names are lowercased and matched
+        against ``Role``; unknown roles are logged and dropped -- never
+        granted -- so a typo or a future role in the IdP fails closed
+        instead of being coerced. Scopes accept either a
+        space-delimited string or a list, mirroring common IdP shapes.
+
+    Raises:
+        AuthError: ``token missing tenant claim`` or
+            ``token missing sub claim`` when either value is absent,
+            empty, or not a string. There is deliberately no fallback
+            to ``settings.default_tenant``: silently defaulting would
+            merge a misconfigured tenant into the default tenant.
+    """
     tenant = claims.get(settings.oidc_tenant_claim)
     if not isinstance(tenant, str) or not tenant:
         raise AuthError("token missing tenant claim")
@@ -258,7 +445,25 @@ def _principal_from_claims(claims: dict[str, Any]) -> Principal:
 
 
 async def validate_oidc_token(token: str) -> Principal:
-    """Validate a JWT against the configured JWKS/claims. Raises AuthError."""
+    """Validate a JWT against the configured JWKS and required claims.
+
+    Args:
+        token: Compact JWT from the ``Authorization: Bearer`` header.
+
+    Returns:
+        The principal built from the verified claims (see
+        ``_principal_from_claims`` for claim requirements).
+
+    Raises:
+        AuthError: With a fixed reason code -- ``malformed token``,
+            ``algorithm not allowed`` (including ``none``, which is
+            rejected even if misconfigured into the allow-list),
+            ``token expired``, ``invalid audience``, ``invalid issuer``,
+            or ``invalid token`` (signature failure, missing required
+            claim, or not-yet-valid ``nbf``/``iat``). Key-resolution
+            failures propagate from ``JwksCache.get_verification_key``.
+            The caller must collapse all of these into one generic 401.
+    """
     try:
         header = jwt.get_unverified_header(token)
     except PyJWTError as exc:
@@ -298,13 +503,30 @@ async def validate_oidc_token(token: str) -> Principal:
 
 
 def _check_api_key(authorization: str | None, x_api_key: str | None) -> None:
-    """Constant-time API key comparison; reject empty. Raises 401."""
+    """Verify the presented API key against settings, failing closed.
+
+    Args:
+        authorization: Raw ``Authorization`` header; a non-empty
+            ``Bearer`` credential takes precedence over ``X-API-Key``.
+        x_api_key: Raw ``X-API-Key`` header.
+
+    Raises:
+        HTTPException: 401 ``unauthorized`` when no credential is
+            presented, when it does not match ``settings.api_key``, or
+            when no key is configured at all. Comparison is
+            constant-time (``secrets.compare_digest``) and an empty
+            expected key never matches, so a misconfigured deployment
+            rejects instead of accepting an empty credential.
+    """
     expected = settings.api_key or ""
     provided = x_api_key or ""
     if authorization and authorization.lower().startswith("bearer "):
         provided = authorization[7:].strip() or provided
 
     if not provided or not secrets.compare_digest(provided, expected) or not expected:
+        # Reason-code only (never credential material): key guessing must
+        # be visible in logs/operators' dashboards.
+        logger.warning("api-key authentication rejected")
         raise HTTPException(status_code=401, detail="unauthorized", headers=UNAUTHORIZED_HEADERS)
 
 
@@ -318,11 +540,31 @@ async def auth_context(
     authorization: Annotated[str | None, Header()] = None,
     x_api_key: Annotated[str | None, Header()] = None,
 ) -> Principal:
-    """Resolve the request Principal (authN) and expose it on `request.state`.
+    """Resolve the request principal (authentication) for this request.
 
-    Runs as a router-level dependency, i.e. BEFORE route dependencies such as
-    `get_db` (verified), so the session layer can read `request.state.principal`.
-    Role enforcement (authZ) is applied in `enforce_endpoint_role` (rbac).
+    Runs as a router-level dependency (through ``enforce_endpoint_role``),
+    i.e. *before* route dependencies such as ``get_db``, and stores the
+    result on ``request.state.principal`` so the tenant-scoped session
+    layer can bind the session's tenant. Role authorization is a separate
+    step in ``enforce_endpoint_role`` (``palimpsesto.api.rbac``); this
+    function answers only "who is calling, in which tenant".
+
+    Args:
+        request: Current request; mutated to carry ``state.principal``.
+        authorization: Raw ``Authorization`` header, if present.
+        x_api_key: Raw ``X-API-Key`` header, if present (api_key mode).
+
+    Returns:
+        The authenticated principal, also stored on
+        ``request.state.principal``.
+
+    Raises:
+        HTTPException: Generic 401 ``unauthorized`` for every
+            authentication failure in ``api_key`` and ``oidc`` modes
+            (missing credential, bad key, bad token). The specific
+            ``AuthError`` reason is logged server-side only, never
+            returned, so 401 responses cannot be used as a probing
+            oracle. ``none`` mode never raises.
     """
     mode = settings.effective_auth_mode
 
@@ -354,11 +596,23 @@ async def auth_context(
 # Production configuration validation
 # ---------------------------------------------------------------------------
 
+# Known development passwords. Matched as substrings of the database URL
+# (see validate_production_config), so this is a heuristic tripwire for
+# shipped dev defaults, not a password-strength check.
 INSECURE_DEV_PASSWORDS = {"palimpsesto_dev", "postgres", "password", "secret", "changeme", "admin"}
 
 
 def validate_production_config() -> list[str]:
-    """Return list of production config problems; empty if OK. Fail fast at startup."""
+    """List insecure production settings; empty when safe to start.
+
+    Returns:
+        Human-readable problems: wildcard/empty CORS origins, a database
+        URL containing a known development password, resolved auth mode
+        ``none`` (tenant/RBAC depend on a real principal), or
+        ``api_key`` mode without a configured key. Outside production
+        this always returns an empty list. ``effective_auth_mode``
+        already maps the legacy ``require_auth`` flag to ``api_key``.
+    """
     problems: list[str] = []
     if settings.environment.lower() != "production":
         return problems
@@ -371,8 +625,10 @@ def validate_production_config() -> list[str]:
     if any(p in url for p in INSECURE_DEV_PASSWORDS):
         problems.append("PALIMPSESTO_DATABASE_URL uses insecure development password")
 
-    # WP1: production must authenticate principals (tenant/RBAC depend on it).
-    # `effective_auth_mode` already maps legacy `require_auth` to `api_key`.
+    # Tenant isolation and RBAC are only meaningful with a real
+    # principal, so production must authenticate. (The settings model
+    # validator additionally rejects `*` CORS and unusable OIDC config
+    # at load time; this pass re-checks at startup for a single report.)
     mode = settings.effective_auth_mode
     if mode == "none":
         problems.append(
@@ -385,7 +641,13 @@ def validate_production_config() -> list[str]:
 
 
 def fail_fast_if_insecure_production() -> None:
-    """Raise on insecure production configuration."""
+    """Abort startup when ``validate_production_config`` reports problems.
+
+    Raises:
+        RuntimeError: Listing every problem found, so one boot attempt
+            surfaces the full remediation list instead of one fix per
+            restart. Called from the lifespan after the database probe.
+    """
     problems = validate_production_config()
     if problems:
         raise RuntimeError("Insecure production configuration: " + "; ".join(problems))

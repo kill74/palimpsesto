@@ -19,7 +19,7 @@ from palimpsesto.db.models import (
     DocumentVersion,
 )
 from palimpsesto.db.session import get_db
-from palimpsesto.ingest.pipeline import IngestionError
+from palimpsesto.ingest.pipeline import IngestionError, VersionConflictError
 from palimpsesto.temporal.analyzer import TemporalError
 
 NOW = datetime(2025, 1, 1, tzinfo=UTC)
@@ -42,6 +42,14 @@ class _Res:
         return self.value if isinstance(self.value, list) else []
 
 
+class _SavepointCM:
+    async def __aenter__(self) -> None:
+        return None
+
+    async def __aexit__(self, *_exc: object) -> None:
+        return None
+
+
 class _FakeSession:
     def __init__(self, results: list[Any]) -> None:
         self.results = list(results)
@@ -51,6 +59,15 @@ class _FakeSession:
         return _Res(self.results.pop(0))
 
     def add(self, _obj: Any) -> None:
+        return None
+
+    def begin_nested(self) -> _SavepointCM:
+        return _SavepointCM()
+
+    async def commit(self) -> None:
+        return None
+
+    async def rollback(self) -> None:
         return None
 
     async def flush(self) -> None:
@@ -191,7 +208,27 @@ def test_create_version_ingestion_error(monkeypatch: pytest.MonkeyPatch) -> None
     payload = {"version_no": 1, "valid_from": "2024-01-01", "file_path": str(path)}
     response = client.post("/documents/1/versions", json=payload)
     assert response.status_code == 400
-    assert "bad parse" in response.json()["detail"]
+    # Sanitized fixed detail: internal error text never reaches the client.
+    assert response.json()["detail"] == "failed to ingest document"
+    assert "bad parse" not in response.text
+
+
+def test_create_version_conflict_is_409(monkeypatch: pytest.MonkeyPatch) -> None:
+    from palimpsesto.config import settings
+
+    path = Path(settings.data_dir) / "ingest-test.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("conteúdo", encoding="utf-8")
+
+    async def _boom(*_a: Any, **_k: Any) -> Any:
+        raise VersionConflictError("concurrent version change")
+
+    monkeypatch.setattr(documents_module.IngestionPipeline, "ingest_document", _boom)
+    client = _client(_FakeSession([_document(), None]))
+    payload = {"version_no": 1, "valid_from": "2024-01-01", "file_path": str(path)}
+    response = client.post("/documents/1/versions", json=payload)
+    assert response.status_code == 409
+    assert "retry" in response.json()["detail"]
 
 
 def test_delete_document_404() -> None:
@@ -352,7 +389,5 @@ def test_diff_success_and_post(monkeypatch: pytest.MonkeyPatch) -> None:
     assert response.json()["changes"][0]["change_type"] == "alterada_no_significado"
 
     post_client = _client(_FakeSession([_version(1, 1), _version(2, 2)]))
-    posted = post_client.post(
-        "/diff", json={"document_id": 1, "from_version": 1, "to_version": 2}
-    )
+    posted = post_client.post("/diff", json={"document_id": 1, "from_version": 1, "to_version": 2})
     assert posted.status_code == 200

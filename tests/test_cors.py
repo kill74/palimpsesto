@@ -1,4 +1,5 @@
 """WP2.1 CORS allowlist: production forbids `*` origins; default retrocompatível."""
+
 from __future__ import annotations
 
 import pytest

@@ -262,12 +262,24 @@ def test_sections_carry_ocr_provenance() -> None:
 
     chunks = [
         SimpleNamespace(
-            id=1, text="a", section="S", position=0, page=None, embedding=None,
-            text_source="ocr", ocr_confidence=0.4,
+            id=1,
+            text="a",
+            section="S",
+            position=0,
+            page=None,
+            embedding=None,
+            text_source="ocr",
+            ocr_confidence=0.4,
         ),
         SimpleNamespace(
-            id=2, text="b", section="S", position=1, page=None, embedding=None,
-            text_source="native", ocr_confidence=None,
+            id=2,
+            text="b",
+            section="S",
+            position=1,
+            page=None,
+            embedding=None,
+            text_source="native",
+            ocr_confidence=None,
         ),
     ]
     section = extract_sections(chunks)[0]
@@ -316,12 +328,20 @@ class TestHelperEdges:
     def test_annotate_nm_split_and_merge_scan_aligned(self) -> None:
         from palimpsesto.temporal.align import SectionMatch, _annotate_nm
 
-        parent_a = _sec("A", "primeira parte do texto completo. segunda parte do texto completo.", 0, None)
-        parent_b = _sec("A", "primeira parte do texto completo. segunda parte do texto completo.", 0, None)
+        parent_a = _sec(
+            "A", "primeira parte do texto completo. segunda parte do texto completo.", 0, None
+        )
+        parent_b = _sec(
+            "A", "primeira parte do texto completo. segunda parte do texto completo.", 0, None
+        )
         other_a = _sec("Z", "texto independente", 1, None)
         other_b = _sec("Z", "texto independente", 1, None)
-        added = SectionMatch(None, _sec("N", "segunda parte do texto completo.", 2, None), None, "added")
-        removed = SectionMatch(_sec("R", "primeira parte do texto completo.", 3, None), None, None, "removed")
+        added = SectionMatch(
+            None, _sec("N", "segunda parte do texto completo.", 2, None), None, "added"
+        )
+        removed = SectionMatch(
+            _sec("R", "primeira parte do texto completo.", 3, None), None, None, "removed"
+        )
         aligned = [
             SectionMatch(other_a, other_b, 0.9, "aligned"),
             SectionMatch(parent_a, parent_b, 0.9, "aligned"),

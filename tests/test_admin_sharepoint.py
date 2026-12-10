@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -22,6 +23,10 @@ class _FakeDB:
         self.committed += 1
 
 
+def _http_request() -> Any:
+    return SimpleNamespace(state=SimpleNamespace(principal=None))
+
+
 async def test_sync_without_credentials_is_503_and_audited(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -36,7 +41,7 @@ async def test_sync_without_credentials_is_503_and_audited(
     db = _FakeDB()
     request = admin_sharepoint.SharePointSyncRequest(tenant="t1", site_id="s", drive_id="d")
     with pytest.raises(HTTPException) as exc:
-        await admin_sharepoint.trigger_sync(request, db=db)  # type: ignore[arg-type]
+        await admin_sharepoint.trigger_sync(request, _http_request(), db=db)  # type: ignore[arg-type]
     assert exc.value.status_code == 503
     assert audited["action"] == "sharepoint_sync"
     assert audited["tenant"] == "t1" and audited["scope"] == "s/d"
@@ -97,7 +102,12 @@ async def test_sync_success_path_returns_real_counts(monkeypatch: pytest.MonkeyP
 
         await fetch(SimpleNamespace(item_id="i1"), SimpleNamespace(version_id="v1"))
         return SyncReport(
-            tenant_id=source.tenant_id, drive_id="d", dry_run=dry_run, items=1, versions=1, ingested=1
+            tenant_id=source.tenant_id,
+            drive_id="d",
+            dry_run=dry_run,
+            items=1,
+            versions=1,
+            ingested=1,
         )
 
     monkeypatch.setattr(admin_sharepoint, "write_audit", _fake_audit)
@@ -109,7 +119,7 @@ async def test_sync_success_path_returns_real_counts(monkeypatch: pytest.MonkeyP
 
     db = _FakeDB()
     request = admin_sharepoint.SharePointSyncRequest(tenant="t1", site_id="s", drive_id="d")
-    result = await admin_sharepoint.trigger_sync(request, db=db)  # type: ignore[arg-type]
+    result = await admin_sharepoint.trigger_sync(request, _http_request(), db=db)  # type: ignore[arg-type]
     assert result["ingested"] == 1 and result["dry_run"] is True
     assert audited["counts"]["ingested"] == 1
     assert db.committed == 1

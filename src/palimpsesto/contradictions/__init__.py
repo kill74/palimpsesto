@@ -1,4 +1,12 @@
-"""Contradictions package (Phase 3)."""
+"""Contradictions package (Phase 3): candidates -> detection -> lifecycle.
+
+Public surface: candidate generation (`find_candidates`), per-pair
+detection (`detect_pair`, `rule_numeric_conflict`), the persisting
+scan service (`ContradictionService`), and the lifecycle state
+machine (`can_transition`/`transition`/`reopen`). The symmetric
+cache key and the state-transition table are documented in
+`service` and `states` respectively.
+"""
 
 from palimpsesto.contradictions.candidates import (
     CandidateChunk,

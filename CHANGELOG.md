@@ -2,6 +2,52 @@
 
 All notable changes. Conventional Commits. Semantic Versioning.
 
+## [Unreleased]
+
+## [0.3.0] — 2026-12-10
+
+**NOT production ready.** B8 / Phase 4 remains HUMAN-BLOCKED: 0/40 `human_verified` (unchanged from 0.2.0). This release is the cumulative result of multi-agent audit sweeps (bugs/leaks/performance/security), an independent verification swarm, a documentation pass, and a final validation sweep. **Migration `010_contradiction_indexes` is included: run `alembic upgrade head` when deploying.**
+
+### Added
+- Migration `010_contradiction_indexes`: `(chunk_a_id, status)`, `(chunk_b_id, status)`, `(tenant_id, status, created_at)` indexes backing the `/ask` contradiction warnings and the contradiction list (previously sequential scans).
+- `tests/test_audit_regressions.py`: discriminating regression suite for the audit fixes (metrics cardinality, breaker half-open release, contradiction-scan dedupe, future-version belief semantics, snapshot cleanup, Graph redirects, retention NULL handling, erasure snapshot purge, Redis fail-open, and more).
+
+### Changed (breaking-ish contract tightenings)
+- **Error mapping sanitized and reclassified:** ingestion conflicts now return `409` (retryable), database-backed ingestion failures return a sanitized `503`, and client-caused ingestion failures return `400` with a fixed detail (previously every `IngestionError` was a `400` echoing the wrapped exception text, including SQL/bind parameters). Diff/supersedes failures likewise return fixed details. Wrong admin confirmation tokens now return `400` instead of `500`.
+- **Input bounds:** search query / ask question capped at 4000 chars, `reviewed_by` at 255, document list pagination bounded (`limit ≤ 1000`), and `list_versions` gained bounded pagination with default limit 1000 (previously unbounded).
+- **Config fail-fast:** numeric settings are now range-validated at startup (`embedding_dim > 0`, `retrieval_top_k ≥ 1`, scores/alphas/thresholds in `[0, 1]`, token/temperature bounds); previously accepted out-of-range values now fail startup loudly instead of producing runtime 500s or nonsense scores.
+- **NLI backend selection fails fast:** an unknown `nli_backend` string now raises `ValueError` instead of silently loading the heavy transformers model.
+- **CLI:** `ask` exits non-zero on degraded internal-error responses; SharePoint sync maps Graph/ingestion failures to a clean exit 1; several `--help` summaries rewritten for accuracy.
+- Internal: ORM relationships use default `lazy="select"` (explicit `selectinload` where needed); contradiction cache keys are directional (reversed pairs no longer inherit transposed directional scores).
+
+### Fixed
+- **Bitemporal correctness:** future-scheduled ingests no longer destroy the currently-valid version's belief (and retrieval no longer double-returns predecessor+successor after the future date — `eff_valid_to` successor-cap); effective successors correctly cap preset `valid_to` rows; equal-`valid_from` predecessors are belief-closed instead of violating the exclusion constraint on every retry.
+- **Hybrid retrieval crash:** a BM25-matching chunk with `embedding=NULL` produced a NULL blended score that crashed the whole search; scores are now coalesced and NULLs sort last (plus a defensive Python skip).
+- **Retention data-loss risk:** `retention_candidates` used `MAX(valid_to)`, which ignores NULLs — a document with an expired version plus a live open-ended version could be proposed for deletion. Now requires every version closed (`HAVING COUNT(valid_to) = COUNT(id)`).
+- **Erasure completeness:** tenant/document/retention erasure now also purges the erased versions' raw snapshot files from disk (previously DB rows only).
+- **Contradiction scan:** duplicate pairs no longer mis-assign positional NLI batch results to later pairs; `unavailable` results are no longer cached (service or NLI layer), so a recovered backend is actually retried; numeric-conflict rule abstains on unknown similarity instead of firing on any differing numbers.
+- **Circuit breaker:** half-open trials are released on non-retryable responses and cancellation (previously wedged open forever), and stale closed-state callers can no longer corrupt/release a newer trial's state.
+- **Ingest robustness:** `ingest_folder` isolates each file in a savepoint (one bad file no longer poisons the batch session); snapshot files are cleaned up on failure/cancellation (stat-guarded, never deleting a concurrent winner's file); pre-heading preamble text is preserved instead of silently dropped; section provenance is stamped at section start; whitespace-only chunks are no longer emitted.
+- **Rate limiting:** Redis failures fail open with loud logging and bounded socket timeouts instead of unhandled 500s on every request; `_ready_` exempt alongside `/` and `/health`.
+- **HTTP/routing races:** document creation and SharePoint sync-state creation use savepoints and map unique-constraint races to `409`/re-select instead of `500`; failed SharePoint syncs now write an audit row and return a sanitized `503`.
+- **Classify/summarize:** NFC normalization (NFD≡NFC text no longer forces a meaning change); summary grounding uses token-set equality (a hallucinated `"2"` no longer passes via `"22"`).
+- **Metrics:** unmatched paths and non-standard methods use bounded labels (`"unmatched"`/`"OTHER"`) instead of unbounded cardinality growth.
+- **Ops paths:** export temp files are cleaned up on any failure including cancellation and the pooled connection is released before streaming; lifespan disposes the DB engine even when startup checks fail; Graph downloads stream with a running size cap and follow pre-signed redirects with `Authorization` stripped cross-origin.
+
+### Performance
+- Candidate generation: pre-normalized NumPy scoring (measured ~50× at 500 chunks vs the previous Python loop).
+- Diff path: classification/summarization run with bounded concurrency and alignment off the event loop (previously fully sequential per section).
+- Section alignment at production dimension (1024) uses BLAS matmul + precomputed token sets (200×200 measured 3.18s → ~0.3s including first-call imports).
+- Ingest: parse/hash/chunk/snapshot run in worker threads; embeddings use bounded concurrency; the source file is hashed once instead of being read three times.
+- Supersedes detection: one texts-only preload query per document with cached word sets (was per-pair refetches).
+- SharePoint sync state: row/result caching instead of per-item re-SELECTs and whole-JSONB-map copies.
+- Transformers NLI: process-wide cached factory (no model reload per request), single-flight lazy load, inference off the event loop; Ollama `predict_batch` concurrency capped at 8.
+- `classify_change` computes each hash/signature scan once (~2× on its regex portion).
+
+### Documentation
+- Senior-level documentation overhaul across `src/` (module design notes, invariants, Google-style Args/Returns/Raises, stale-claim corrections) with zero behavior changes; repository is `ruff format`-clean (132 files) and keeps the 100% docstring-coverage (interrogate) and pydoclint gates.
+- Unit suite: 950 tests passing locally (7 skipped), up from 918 at the start of the audit cycle.
+
 ## [0.2.0] — 2026-12-06
 
 **NOT production ready.** Data/silver/evaluation pipeline, operations hardening and observability on top of 0.1.4. **B8 / Phase 4 remains HUMAN-BLOCKED: 0/40 `human_verified`.** Nothing here is human-verified; silver is LLM-annotated. Details: `docs/hardening/REPORT.md`, `docs/data/DATASHEET.md`, `docs/eval/RESULTS.md`, `docs/limitations.yaml`.
@@ -31,8 +77,6 @@ All notable changes. Conventional Commits. Semantic Versioning.
 ### Changed
 - Coverage gate **65 → 75** (measured **89%** unit, 636 tests); README/CHANGELOG/datasheet/RESULTS/limitations updated.
 - B8 gate code unchanged; `make eval-contradictions` still refuses to certify B8 below 40 human-verified pairs.
-
-## [Unreleased]
 
 ## [0.1.4] — 2026-12-04
 

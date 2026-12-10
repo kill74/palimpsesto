@@ -72,21 +72,21 @@ class TestCLI:
         result = runner.invoke(app, ["diff", "--help"])
 
         assert result.exit_code == 0
-        assert "Compare two document versions" in result.output
+        assert "Compare two versions of a document" in result.output
 
     def test_contradictions_help(self, runner: CliRunner) -> None:
         """Test contradictions command help."""
         result = runner.invoke(app, ["contradictions", "--help"])
 
         assert result.exit_code == 0
-        assert "Manage contradictions" in result.output
+        assert "List contradictions or confirm/reject one by ID" in result.output
 
     def test_health_help(self, runner: CliRunner) -> None:
         """Test health command help."""
         result = runner.invoke(app, ["health", "--help"])
 
         assert result.exit_code == 0
-        assert "Check system health" in result.output
+        assert "Probe the database" in result.output
 
     def test_ingest_missing_arguments(self, runner: CliRunner) -> None:
         """Test ingest with missing arguments."""

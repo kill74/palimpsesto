@@ -105,6 +105,33 @@ class _Model:
         return SimpleNamespace(logits=[_Tensor([0.1, 0.2, 0.7])])
 
 
+class _ModelUnknownLabels:
+    config = SimpleNamespace(id2label={0: "label_a", 1: "label_b", 2: "label_c"})
+
+    def to(self, _device: str) -> _ModelUnknownLabels:
+        return self
+
+    def eval(self) -> _ModelUnknownLabels:
+        return self
+
+    def __call__(self, **_inputs: object) -> SimpleNamespace:
+        return SimpleNamespace(logits=[_Tensor([0.1, 0.2, 0.7])])
+
+
+def test_classify_pair_unknown_labels_is_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """No canonical label match must be `unavailable`, never entailment@0.0 ok."""
+    monkeypatch.setitem(sys.modules, "torch", _FakeTorch())
+    clf = TransformersNLIClassifier()
+    clf._available = True
+    clf._tokenizer = _Tokenizer()
+    clf._model = _ModelUnknownLabels()
+    result = clf._classify_pair("premissa", "hipótese")
+    assert result.nli_status == "unavailable"
+    assert result.score == 0.0
+
+
 def test_classify_pair_maps_argmax(monkeypatch: pytest.MonkeyPatch) -> None:
     """The argmax probability is mapped through id2label to the canonical label."""
     monkeypatch.setitem(sys.modules, "torch", _FakeTorch())

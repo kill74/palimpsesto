@@ -1,4 +1,18 @@
-"""Supersedes routes."""
+"""Supersedes *suggestions* endpoint (``GET /supersedes/suggestions``, reader).
+
+Read-only detection: the analyzer proposes version pairs that look
+like replacements, but nothing is linked or mutated here. Scoping is
+all-or-one: pass ``document_id`` for that document, or omit it to scan
+every document in the caller's tenant (one analyzer call per document
+that has versions -- cost grows linearly with the tenant's document
+count, with no pagination).
+
+Error mapping: 404 for an unknown ``document_id`` (passed through
+untouched); ``TemporalError`` becomes 400 with a fixed detail (the
+analyzer wraps underlying DB/driver error text, which stays in server
+logs — same sanitization as ``diff.py``); any other failure is a
+generic 500.
+"""
 
 from __future__ import annotations
 
@@ -24,27 +38,45 @@ async def get_supersedes_suggestions(
     min_similarity: float = Query(0.5, ge=0.0, le=1.0, description="Minimum similarity"),
     db: AsyncSession = Depends(get_db),
 ) -> SupersedesResponse:
-    """Get supersedes suggestions for documents."""
+    """Find candidate supersessions for one document or the whole tenant.
+
+    Args:
+        document_id: When truthy, only this document is analyzed
+            (404 when it does not exist in this tenant). When omitted
+            (or falsy), every distinct document id found in
+            ``document_versions`` is analyzed in turn.
+        min_similarity: Detector floor, 0..1 (default 0.5); candidates
+            below it are excluded by the analyzer.
+        db: Tenant-scoped session.
+
+    Returns:
+        All candidates found, with ``total`` equal to their count.
+        Analyzer candidate dicts are splatted directly into
+        ``SupersedesCandidate`` -- a shape change in the analyzer
+        surfaces here as a validation/500 error, not a silent drop.
+
+    Raises:
+        HTTPException: 404 ``Document not found``; 400 with a fixed
+            detail on ``TemporalError`` (underlying text logged
+            server-side only); 500 generic on any other failure
+            (logged server-side).
+    """
     analyzer = TemporalAnalyzer(db)
 
     try:
         if document_id:
-            # Check if document exists
             result = await db.execute(select(Document).where(Document.id == document_id))
             document = result.scalar_one_or_none()
             if not document:
                 raise HTTPException(status_code=404, detail="Document not found")
 
-            # Get suggestions for specific document
             candidates = await analyzer.find_supersedes_candidates(
                 document_id=document_id,
                 min_similarity=min_similarity,
             )
         else:
-            # Get suggestions for all documents
             from palimpsesto.db.models import DocumentVersion
 
-            # Get all unique document IDs
             stmt = select(DocumentVersion.document_id).distinct()
             document_ids: list[int] = list((await db.execute(stmt)).scalars().all())
 
@@ -58,7 +90,6 @@ async def get_supersedes_suggestions(
 
             candidates = all_candidates
 
-        # Convert to response schema
         response_candidates = [SupersedesCandidate(**c) for c in candidates]
 
         return SupersedesResponse(
@@ -67,9 +98,12 @@ async def get_supersedes_suggestions(
         )
 
     except HTTPException:
-        raise  # 404 etc. must not be converted to a generic 500
+        raise  # Deliberate statuses (404) must not become generic 500s.
     except TemporalError as e:
-        raise HTTPException(status_code=400, detail=str(e)) from e
+        # Analyzer wraps underlying DB/driver errors into TemporalError
+        # text; return a fixed message (details stay in server logs).
+        logger.exception("Supersedes detection failed")
+        raise HTTPException(status_code=400, detail="supersedes detection failed") from e
     except Exception as exc:
         logger.exception("Supersedes detection failed")
         raise HTTPException(status_code=500, detail="Internal server error") from exc

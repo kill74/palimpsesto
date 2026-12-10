@@ -33,7 +33,9 @@ def _render(_page: int) -> bytes:
 def test_detect_scanned_rules() -> None:
     assert detect_scanned("", has_images=True) is True
     assert detect_scanned("pouco", has_images=True) is True
-    assert detect_scanned("texto nativo longo e suficiente para não ser OCR", has_images=True) is False
+    assert (
+        detect_scanned("texto nativo longo e suficiente para não ser OCR", has_images=True) is False
+    )
     assert detect_scanned("", has_images=False) is False
 
 
@@ -181,7 +183,12 @@ def test_page_text_native_when_text_exists(monkeypatch: pytest.MonkeyPatch) -> N
 
     monkeypatch.setattr(settings, "ocr_enabled", True)
     page = _ProvenancePage("texto nativo", images=[1])
-    assert page_text_with_provenance(page, _ProvenanceEngine()) == ("texto nativo", "native", None, None)
+    assert page_text_with_provenance(page, _ProvenanceEngine()) == (
+        "texto nativo",
+        "native",
+        None,
+        None,
+    )
 
 
 def test_page_text_ocr_disabled_by_default(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -1,4 +1,18 @@
-"""Ask routes - question answering with sources."""
+"""Question answering with grounded sources (``POST /ask``, reader role).
+
+Pipeline: retrieve the top-10 temporally filtered chunks for the
+question, generate an answer with the local LLM strictly from those
+excerpts (``SYSTEM_PROMPT``), and attach citations plus warnings.
+
+Error semantics differ from sibling routes, deliberately: this
+endpoint never returns a 5xx for retrieval/LLM/internal failures.
+Instead it returns HTTP 200 with ``confidence="no_evidence"``, a
+sanitized ``error`` warning, and *no* exception text (details go to
+server logs only -- returning them would leak internals). Clients
+must therefore branch on ``confidence``/``warnings``. An LLM outage
+alone is softer still: the answer falls back to the top excerpt.
+Contradiction warnings are best-effort and can never fail the answer.
+"""
 
 from __future__ import annotations
 
@@ -22,7 +36,9 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/ask", tags=["ask"])
 
-# System prompt for the LLM
+# Grounding contract for the LLM: answer only from the supplied
+# excerpts, cite document/version/section/validity, flag contradictions,
+# or admit insufficient evidence. Kept in PT-PT to match the corpus.
 SYSTEM_PROMPT = """Você é um assistente de conhecimento que responde perguntas sobre documentos versionados.
 
 Regras importantes:
@@ -45,14 +61,39 @@ async def ask(
     request: AskRequest,
     db: AsyncSession = Depends(get_db),
 ) -> AskResponse:
-    """Answer a question with sources and temporal filtering."""
+    """Answer a question from temporally filtered, tenant-scoped chunks.
+
+    Args:
+        request: Question (1..4000 chars), optional valid-time
+            ``as_of`` (default today), optional ``confidence_threshold``
+            used as the retrieval ``min_score`` floor (default 0.3),
+            and optional ``known_as_of`` knowledge-time bound.
+        db: Tenant-scoped session used for retrieval and warnings.
+
+    Returns:
+        Always HTTP 200 with an ``AskResponse``: a grounded answer with
+        citations and ``confidence`` derived from the top retrieval
+        score (>=0.7 ``high``, >=0.3 ``low``, else ``no_evidence`` --
+        these label thresholds are fixed, independent of the requested
+        ``confidence_threshold``), or a sanitized ``no_evidence``
+        fallback (see module docstring) when retrieval finds nothing
+        or anything fails internally. ``metadata`` carries
+        ``num_results``/``top_score``, or the fixed ``internal_error``
+        marker on failure.
+
+    Notes:
+        LLM failures (``LLMError``) degrade to returning the top
+        excerpt verbatim; only the outer catch-all produces the
+        ``error`` warning. Validation failures (422) and auth
+        failures (401/403) happen before this body and are not
+        converted into 200s.
+    """
     as_of = request.as_of or date.today()
     confidence_threshold = (
         request.confidence_threshold if request.confidence_threshold is not None else 0.3
     )
 
     try:
-        # Retrieve relevant chunks
         retriever = TemporalRetriever(session=db)
         results = await retriever.search(
             query=request.question,
@@ -62,7 +103,6 @@ async def ask(
             known_as_of=request.known_as_of,
         )
 
-        # If no relevant results, return no_evidence
         if not results:
             return AskResponse(
                 answer="Não tenho evidência suficiente para responder.",
@@ -73,7 +113,6 @@ async def ask(
                 metadata={"num_results": 0},
             )
 
-        # Prepare context for LLM
         context = []
         sources = []
         for result in results:
@@ -98,7 +137,6 @@ async def ask(
                 )
             )
 
-        # Generate answer using LLM
         try:
             llm_client = OllamaClient()
             llm_response = await llm_client.generate(
@@ -109,10 +147,9 @@ async def ask(
             answer = llm_response.text
         except LLMError as e:
             logger.warning(f"LLM generation failed: {e}")
-            # Fallback: return first relevant excerpt
+            # Degrade to the top excerpt rather than failing the answer.
             answer = f"Baseado na evidência disponível:\n\n{results[0].text}"
 
-        # Determine confidence based on top result score
         top_score = results[0].score if results else 0.0
         if top_score >= 0.7:
             confidence = "high"
@@ -121,10 +158,9 @@ async def ask(
         else:
             confidence = "no_evidence"
 
-        # Check for potential contradictions
         warnings = []
-        # In a full implementation, this would check for contradictions
-        # For now, we'll check if there are multiple sources with different versions
+        # Heuristic only: sources spanning multiple versions may disagree.
+        # Authoritative contradiction warnings come from the table below.
         version_numbers = {r.version_no for r in results}
         if len(version_numbers) > 1:
             warnings.append(
@@ -134,7 +170,6 @@ async def ask(
                 )
             )
 
-        # Phase 3: warn if used chunks participate in pendente/confirmada contradictions
         used_chunk_ids = [r.chunk_id for r in results]
         contra_warnings = await _contradiction_warnings(db, used_chunk_ids)
         warnings.extend(contra_warnings)
@@ -153,8 +188,15 @@ async def ask(
 
     except Exception:
         # Log the details server-side; never return internal exception text
-        # to the client (information disclosure).
+        # to the client (information disclosure). Roll back first: if the
+        # failure poisoned the transaction (dead connection), get_db's
+        # commit would otherwise raise out of the dependency and turn
+        # this degraded 200 into a 500.
         logger.exception("Ask failed")
+        try:
+            await db.rollback()
+        except Exception:  # noqa: BLE001 - best-effort; degraded reply still returns
+            logger.debug("Rollback after ask failure failed", exc_info=True)
         return AskResponse(
             answer="Erro interno ao processar a pergunta.",
             as_of=as_of,
@@ -166,7 +208,22 @@ async def ask(
 
 
 async def _contradiction_warnings(db: AsyncSession, chunk_ids: list[int]) -> list[WarningResponse]:
-    """Warnings for pendente/confirmada contradictions on used chunks."""
+    """Build warnings for open contradictions touching the used chunks.
+
+    Args:
+        db: Tenant-scoped session (contradictions are tenant-filtered
+            by the session layer, same as retrieval).
+        chunk_ids: Chunks cited in the answer; empty short-circuits.
+
+    Returns:
+        One ``possible_contradiction`` warning per ``pendente``/
+        ``confirmada`` contradiction involving any cited chunk (either
+        side), or an empty list when there are none -- or when the
+        check itself fails: this lookup is advisory, runs under a
+        SAVEPOINT so its failure cannot poison the request session,
+        and swallows all exceptions (logged) rather than failing an
+        otherwise valid answer.
+    """
     if not chunk_ids:
         return []
     from sqlalchemy import or_, select
@@ -174,18 +231,24 @@ async def _contradiction_warnings(db: AsyncSession, chunk_ids: list[int]) -> lis
     from palimpsesto.db.models import Contradiction, ContradictionStatus
 
     try:
-        result = await db.execute(
-            select(Contradiction).where(
-                or_(
-                    Contradiction.chunk_a_id.in_(chunk_ids), Contradiction.chunk_b_id.in_(chunk_ids)
-                ),
-                Contradiction.status.in_(
-                    [ContradictionStatus.PENDENTE, ContradictionStatus.CONFIRMADA]
-                ),
+        # SAVEPOINT: a failed SELECT rolls back only this check. Without it
+        # the session is poisoned and the failure resurfaces at commit,
+        # turning this graceful fallback into an unhandled 500.
+        async with db.begin_nested():
+            result = await db.execute(
+                select(Contradiction).where(
+                    or_(
+                        Contradiction.chunk_a_id.in_(chunk_ids),
+                        Contradiction.chunk_b_id.in_(chunk_ids),
+                    ),
+                    Contradiction.status.in_(
+                        [ContradictionStatus.PENDENTE, ContradictionStatus.CONFIRMADA]
+                    ),
+                )
             )
-        )
-        rows = result.scalars().all()
+            rows = result.scalars().all()
     except Exception:  # noqa: BLE001 - never break /ask on contradiction check
+        logger.exception("Contradiction warning check failed; answering without warnings")
         return []
     return [
         WarningResponse(

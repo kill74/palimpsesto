@@ -1,4 +1,5 @@
 """WP2.2 in-memory rate limiting: sliding window, 429 + Retry-After, two tiers."""
+
 from __future__ import annotations
 
 import pytest
@@ -9,6 +10,7 @@ from palimpsesto.api.ratelimit import RateLimiter, RateLimitMiddleware
 from palimpsesto.config import settings
 
 # --- RateLimiter unit -----------------------------------------------------------
+
 
 def test_within_limit_then_exceeded() -> None:
     rl = RateLimiter(max_requests=2, window_seconds=60)
@@ -39,6 +41,7 @@ def test_keys_are_independent() -> None:
 
 
 # --- middleware ----------------------------------------------------------------
+
 
 def _app(monkeypatch: pytest.MonkeyPatch, *, req: int, auth: int) -> FastAPI:
     monkeypatch.setattr(settings, "rate_limit_enabled", True)
@@ -140,7 +143,9 @@ async def test_middleware_uses_shared_store(monkeypatch: pytest.MonkeyPatch) -> 
         return recorded, recorded
 
     monkeypatch.setattr(settings, "rate_limit_enabled", True)
-    monkeypatch.setattr(RateLimitMiddleware, "_store_factory", staticmethod(_factory), raising=False)
+    monkeypatch.setattr(
+        RateLimitMiddleware, "_store_factory", staticmethod(_factory), raising=False
+    )
     app = FastAPI()
     app.add_middleware(RateLimitMiddleware)
 

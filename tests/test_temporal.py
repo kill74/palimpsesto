@@ -186,10 +186,16 @@ class TestTemporalAnalyzer:
         mock_result_chunks_2 = MagicMock()
         mock_result_chunks_2.scalars.return_value.all.return_value = chunks_2
 
+        # Chunk texts are preloaded once for all versions (texts-only query).
+        mock_result_texts = MagicMock()
+        mock_result_texts.all.return_value = [
+            (1, chunks_1[0].text),
+            (2, chunks_2[0].text),
+        ]
+
         mock_session.execute.side_effect = [
             mock_result_versions,  # Get all versions
-            mock_result_chunks_1,  # Get chunks for version 1
-            mock_result_chunks_2,  # Get chunks for version 2
+            mock_result_texts,  # Preload chunk texts (one query)
         ]
 
         analyzer = TemporalAnalyzer(session=mock_session)

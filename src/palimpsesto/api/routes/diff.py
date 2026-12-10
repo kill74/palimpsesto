@@ -1,4 +1,18 @@
-"""Diff routes."""
+"""Version-to-version diff endpoint (``GET``/``POST /diff``, reader role).
+
+GET takes ``doc``/``from_version``/``to_version`` as query parameters;
+POST takes the equivalent ``DiffRequest`` body and delegates to the
+same handler, so both spellings share resolution, analysis, and error
+semantics exactly. Version numbers are resolved to rows inside the
+caller's tenant before the temporal analyzer runs.
+
+Error mapping is sanitized (contrast ``supersedes.py``): a missing
+version is 404 (passed through untouched), an analyzer failure is 400
+with the fixed detail ``"diff failed"`` (the analyzer wraps DB/driver
+errors into ``TemporalError`` text that must not reach the client --
+full detail is logged server-side), and anything else is a generic
+500 ``Internal server error``.
+"""
 
 from __future__ import annotations
 
@@ -23,14 +37,33 @@ async def diff(
     to_version: int = Query(..., description="To version number"),
     db: AsyncSession = Depends(get_db),
 ) -> DiffResponse:
-    """Compare two document versions."""
+    """Compare two versions of one document and return aligned changes.
+
+    Args:
+        doc: Document id whose versions are compared.
+        from_version: Earlier version *number* (not row id).
+        to_version: Later version *number* (not row id).
+        db: Tenant-scoped session used for both lookups and analysis.
+
+    Returns:
+        Both version projections, the aligned change list (with
+        best-effort NLI fields), a summary, and ``alignment_mode``
+        borrowed from the first change -- or ``"semantic"`` when the
+        diff is empty and there is no first change.
+
+    Raises:
+        HTTPException: 404 ``Version not found`` when either number is
+            absent for this document/tenant; 400 with fixed detail
+            ``diff failed`` on ``TemporalError`` (sanitized -- see the
+            module docstring); 500 ``Internal server error`` on any
+            other failure. The 404 is re-raised untouched by the
+            generic handlers below it.
+    """
     try:
-        # Get version IDs from version numbers
         from sqlalchemy import select
 
         from palimpsesto.db.models import DocumentVersion
 
-        # Find version by number
         result = await db.execute(
             select(DocumentVersion).where(
                 DocumentVersion.document_id == doc,
@@ -53,14 +86,12 @@ async def diff(
                 detail="Version not found",
             )
 
-        # Perform diff
         analyzer = TemporalAnalyzer(db)
         diff_result = await analyzer.diff_versions(
             version_id_a=version_a.id,
             version_id_b=version_b.id,
         )
 
-        # Convert to response schema
         changes = [
             ChangeResponse(
                 change_type=c.change_type,
@@ -100,9 +131,11 @@ async def diff(
         )
 
     except HTTPException:
-        raise  # 404 etc. must not be converted to a generic 500
+        raise  # Deliberate statuses (404) must not become generic 500s.
     except TemporalError as e:
-        raise HTTPException(status_code=400, detail=str(e)) from e
+        # Fixed detail: TemporalError text can embed DB/driver errors.
+        logger.exception("Diff failed")
+        raise HTTPException(status_code=400, detail="diff failed") from e
     except Exception as exc:
         logger.exception("Diff failed")
         raise HTTPException(status_code=500, detail="Internal server error") from exc
@@ -113,7 +146,17 @@ async def diff_post(
     request: DiffRequest,
     db: AsyncSession = Depends(get_db),
 ) -> DiffResponse:
-    """Compare two document versions (POST version)."""
+    """Compare two document versions via the POST (body) spelling.
+
+    Args:
+        request: Document id and from/to version numbers.
+        db: Tenant-scoped session.
+
+    Returns:
+        Exactly what ``GET /diff`` returns for the same triple (this
+        handler is a pure delegation); raises the same 404/400/500
+        HTTPExceptions from there.
+    """
     return await diff(
         doc=request.document_id,
         from_version=request.from_version,

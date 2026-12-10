@@ -1,4 +1,12 @@
-"""Contradiction routes."""
+"""Contradiction review queue: list/read (reader), transition (editor), delete (admin).
+
+Rows are scoped to the caller's tenant by ``get_db``. Review follows a
+strict state machine (``pendente`` -> ``confirmada``/``rejeitada`` ->
+``resolvida``): an invalid *value* is a 400/422, an invalid
+*transition* is a 409, and a missing row is a 404. Successful reviews
+stamp ``reviewed_by`` (as supplied by the client) and a server-side
+UTC ``reviewed_at``.
+"""
 
 from __future__ import annotations
 
@@ -30,7 +38,26 @@ async def list_contradictions(
     limit: int = Query(100, ge=1, le=1000, description="Limit count"),
     db: AsyncSession = Depends(get_db),
 ) -> ContradictionListResponse:
-    """List contradictions with optional status filter."""
+    """List contradictions newest-first, with optional filters.
+
+    Args:
+        status: Lifecycle value filter; an unknown value is a 400
+            (echoing the value), not an empty result.
+        as_of: Date filter matching rows dated exactly ``as_of`` *and*
+            rows with no ``as_of`` date at all (undated contradictions
+            are treated as date-agnostic and match every date).
+        skip: Pagination offset (>= 0).
+        limit: Page size, 1..1000 (default 100).
+        db: Tenant-scoped session.
+
+    Returns:
+        The page plus ``total``: the count of rows matching the filters
+        *before* pagination, so clients can render page controls.
+        Ordering is ``created_at`` descending.
+
+    Raises:
+        HTTPException: 400 on an unrecognized ``status`` value.
+    """
     query = select(Contradiction)
 
     if status:
@@ -46,13 +73,12 @@ async def list_contradictions(
     if as_of is not None:
         query = query.where((Contradiction.as_of.is_(None)) | (Contradiction.as_of == as_of))
 
-    # Get total count
     from sqlalchemy import func
 
+    # Count over the filtered subquery: total is pre-pagination by design.
     count_query = select(func.count()).select_from(query.subquery())
     total = (await db.execute(count_query)).scalar()
 
-    # Get results
     result = await db.execute(
         query.offset(skip).limit(limit).order_by(Contradiction.created_at.desc())
     )
@@ -69,7 +95,18 @@ async def get_contradiction(
     contradiction_id: int,
     db: AsyncSession = Depends(get_db),
 ) -> Contradiction:
-    """Get a specific contradiction by ID."""
+    """Fetch one contradiction by id within the caller's tenant.
+
+    Args:
+        contradiction_id: Contradiction primary key.
+        db: Tenant-scoped session.
+
+    Returns:
+        The contradiction (projected by ``response_model``).
+
+    Raises:
+        HTTPException: 404 ``Contradiction not found`` when absent.
+    """
     result = await db.execute(select(Contradiction).where(Contradiction.id == contradiction_id))
     contradiction = result.scalar_one_or_none()
 
@@ -85,14 +122,33 @@ async def update_contradiction(
     update: ContradictionUpdate,
     db: AsyncSession = Depends(get_db),
 ) -> Contradiction:
-    """Update contradiction status."""
+    """Transition a contradiction's lifecycle status (editor role).
+
+    Args:
+        contradiction_id: Contradiction to review.
+        update: Desired ``status`` (schema-restricted to the lifecycle
+            values) and optional ``reviewed_by`` attribution, stored
+            verbatim. ``reviewed_at`` is always stamped server-side
+            (UTC now); clients cannot backdate a review.
+        db: Tenant-scoped session.
+
+    Returns:
+        The updated contradiction after flush/refresh (projected by
+        ``response_model``); committed by the ``get_db`` session.
+
+    Raises:
+        HTTPException: 404 when absent; 400 on an unrecognized status
+            value (defense in depth behind the schema pattern); 409
+            with the state-machine message when the transition from
+            the current status is illegal (e.g. re-reviewing a resolved
+            contradiction).
+    """
     result = await db.execute(select(Contradiction).where(Contradiction.id == contradiction_id))
     contradiction = result.scalar_one_or_none()
 
     if not contradiction:
         raise HTTPException(status_code=404, detail="Contradiction not found")
 
-    # Update status with state-machine validation (invalid transition = error)
     try:
         new_status = ContradictionStatus(update.status)
     except ValueError as exc:
@@ -125,7 +181,17 @@ async def delete_contradiction(
     contradiction_id: int,
     db: AsyncSession = Depends(get_db),
 ) -> None:
-    """Delete a contradiction."""
+    """Hard-delete one contradiction in the caller's tenant (admin only).
+
+    Args:
+        contradiction_id: Contradiction to delete.
+        db: Tenant-scoped session; the delete is flushed here and
+            committed by ``get_db`` on clean exit.
+
+    Raises:
+        HTTPException: 404 ``Contradiction not found`` when absent.
+            Returns 204 with an empty body on success.
+    """
     result = await db.execute(select(Contradiction).where(Contradiction.id == contradiction_id))
     contradiction = result.scalar_one_or_none()
 
