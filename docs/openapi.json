@@ -1283,7 +1283,7 @@
   "info": {
     "description": "Base de conhecimento com mem\u00f3ria temporal para documentos versionados",
     "title": "Palimpsesto",
-    "version": "0.3.0"
+    "version": "0.4.0"
   },
   "openapi": "3.1.0",
   "paths": {

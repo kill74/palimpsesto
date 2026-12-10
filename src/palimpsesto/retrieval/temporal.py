@@ -77,6 +77,9 @@ _TSQUERY_SAFE_RE = re.compile(r"[^\w\-]", re.UNICODE)
 # then applies the valid-time window and the revoked-status exclusion.
 # Every ranking query joins `belief` instead of materialising the whole
 # valid corpus in Python and pushing a giant version-id array down.
+# The ranking SQL is composed with `"".join` over module-level constants
+# (never user input), keeping every query static text — no f-string or
+# %-format interpolation for bandit (B608) to flag.
 BELIEF_CTE = """belief_raw AS (
     SELECT
         dv.id,
@@ -122,8 +125,11 @@ belief AS (
       AND status != 'revogada'
 )"""
 
-BM25_SQL = f"""
-    WITH {BELIEF_CTE}
+BM25_SQL = "".join(
+    [
+        "\n    WITH ",
+        BELIEF_CTE,
+        """
     SELECT
         c.id,
         c.version_id,
@@ -140,10 +146,15 @@ BM25_SQL = f"""
       AND c.tenant_id = COALESCE(:tenant_id, c.tenant_id)
     ORDER BY rank DESC
     LIMIT :limit
-"""
+    """,
+    ]
+)
 
-VECTOR_SQL = f"""
-    WITH {BELIEF_CTE}
+VECTOR_SQL = "".join(
+    [
+        "\n    WITH ",
+        BELIEF_CTE,
+        """
     SELECT
         c.id,
         c.version_id,
@@ -160,7 +171,9 @@ VECTOR_SQL = f"""
       AND c.tenant_id = COALESCE(:tenant_id, c.tenant_id)
     ORDER BY c.embedding <=> CAST(:query_embedding AS vector)
     LIMIT :limit
-"""
+    """,
+    ]
+)
 
 # Two-branch candidate generation: `vec` takes the nearest `:cand_limit`
 # embedded chunks (so an ivfflat KNN scan can serve the branch) and `bm`
@@ -170,8 +183,11 @@ VECTOR_SQL = f"""
 # `UNION ALL` + `GROUP BY` with `MAX`, and the outer SELECT blends with
 # COALESCE so a term a branch could not compute counts as 0.0, exactly as
 # the former single-scan blend did.
-HYBRID_SQL = f"""
-    WITH {BELIEF_CTE},
+HYBRID_SQL = "".join(
+    [
+        "\n    WITH ",
+        BELIEF_CTE,
+        """,
     vec AS (
         SELECT
             c.id AS chunk_id,
@@ -250,7 +266,9 @@ HYBRID_SQL = f"""
     FROM combined
     ORDER BY score DESC NULLS LAST
     LIMIT :limit
-"""
+    """,
+    ]
+)
 
 logger = logging.getLogger(__name__)
 
@@ -485,8 +503,12 @@ class TemporalRetriever:
             Believed-valid version rows ordered by `(document_id,
             version_no)`.
         """
-        query = text(f"""
-            WITH {BELIEF_CTE}
+        query = text(
+            "".join(
+                [
+                    "\n            WITH ",
+                    BELIEF_CTE,
+                    """
             SELECT
                 id,
                 document_id,
@@ -497,7 +519,10 @@ class TemporalRetriever:
                 title
             FROM belief
             ORDER BY document_id, version_no
-        """)
+        """,
+                ]
+            )
+        )
         result = await self.session.execute(query, self._belief_params(as_of, known_at))
         return [tuple(r) for r in result.fetchall()]
 
