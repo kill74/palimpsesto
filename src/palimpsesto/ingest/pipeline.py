@@ -13,8 +13,8 @@ not incidental:
    returns the existing version before any snapshot or embedding work.
 3. Snapshot the raw file *before* inserting the version row, under a
    hash-prefixed filename
-   (``<snapshots>/<document_id>/v<version_no>/<hash[:12]>-<name>``) so the
-   recorded ``raw_path`` never points at a file that does not exist yet.
+   (``<snapshots>/<tenant>/<document_id>/v<version_no>/<hash[:12]>-<name>``)
+   so the recorded ``raw_path`` never points at a file that does not exist yet.
 4. Close the previous belief and flush *before* inserting the new row,
    because the current-belief exclusion constraint is checked on insert
    (ADR 0002); an insert first would be rejected on every retry.
@@ -48,6 +48,7 @@ from pathlib import Path
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from palimpsesto.config import settings
 from palimpsesto.db.models import Chunk, Document, DocumentVersion, VersionStatus
 from palimpsesto.ingest.chunking import chunk_document
 from palimpsesto.ingest.hash import compute_file_hash
@@ -140,9 +141,13 @@ class IngestionPipeline:
             not committed: durability is the caller's commit.
 
         Raises:
-            IngestionError: Wrapping any other failure (parse, IO, DB).
-                The attempt's snapshot file is discarded first (stat-guarded);
-                the caller must roll back the session transaction.
+            IngestionError: For an overlong title or a source file larger
+                than ``settings.max_ingest_bytes`` (rejected before parsing,
+                so no snapshot exists to discard), or wrapping any other
+                failure (parse, IO, DB). For failures after the snapshot
+                copy, the attempt's snapshot file is discarded first
+                (stat-guarded); the caller must roll back the session
+                transaction.
             VersionConflictError: If inserting the version loses the
                 current-belief race (retryable subclass of
                 ``IngestionError``). Deliberately discards *no* snapshot:
@@ -160,6 +165,18 @@ class IngestionPipeline:
         # (values like long SharePoint paths hit this in practice).
         if len(title) > 500:
             raise IngestionError(f"document title exceeds 500 characters ({len(title)})")
+        # Reject oversize sources before parsing: parsing/hashing/snapshotting
+        # a huge file would waste worker time and disk on input the caller
+        # can never ingest. Stat runs in a thread like the other file IO.
+        try:
+            file_size = (await asyncio.to_thread(file_path.stat)).st_size
+        except OSError as exc:
+            raise IngestionError(f"Failed to ingest document: {exc}") from exc
+        if file_size > settings.max_ingest_bytes:
+            raise IngestionError(
+                f"ingest file too large: {file_size} bytes exceeds limit "
+                f"{settings.max_ingest_bytes}"
+            )
         try:
             # Parse + hash are blocking CPU/IO work: run them in a worker
             # thread so a large/scanned document never stalls the event loop
@@ -184,13 +201,20 @@ class IngestionPipeline:
             # cancellation during creation can still clean up its own file.
             logger.info(f"Creating snapshot for {title} v{version_no}")
             snapshot_path_str = str(
-                self.snapshot.snapshots_dir
-                / str(document.id)
-                / f"v{version_no}"
-                / f"{content_hash[:12]}-{file_path.name}"
+                self.snapshot.snapshot_path_for(
+                    document.tenant_id,
+                    document.id,
+                    version_no,
+                    f"{content_hash[:12]}-{file_path.name}",
+                )
             )
             _, snapshot_path = await asyncio.to_thread(
-                self.snapshot.create_snapshot, file_path, document.id, version_no, content_hash
+                self.snapshot.create_snapshot,
+                file_path,
+                document.id,
+                version_no,
+                content_hash,
+                document.tenant_id,
             )
             try:
                 _st = await asyncio.to_thread(Path(snapshot_path).stat)
@@ -668,8 +692,6 @@ class IngestionPipeline:
             return None
         if not vec:
             return None
-        from palimpsesto.config import settings
-
         if len(vec) != settings.embedding_dim:
             # Wrong-dimension vectors would explode the flush against
             # Vector(embedding_dim) with an opaque DB error; degrade to

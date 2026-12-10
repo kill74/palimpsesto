@@ -122,10 +122,55 @@ class TestAuthSettings:
             require_auth=True,
             oidc_issuer="i",
             oidc_audience="a",
-            oidc_jwks_url="j",
+            oidc_jwks_url="https://idp.example.com/.well-known/jwks.json",
         )
 
         assert settings.effective_auth_mode == "oidc"
+
+    def test_jwks_http_remote_rejected(self) -> None:
+        """Plain-http JWKS on a remote host is rejected (any mode)."""
+        with pytest.raises(ValueError, match="PALIMPSESTO_OIDC_JWKS_URL"):
+            Settings(oidc_jwks_url="http://idp.example.com/.well-known/jwks.json")
+
+    def test_jwks_http_remote_rejected_in_oidc_mode(self) -> None:
+        """Plain-http JWKS on a remote host is rejected in oidc mode."""
+        with pytest.raises(ValueError, match="PALIMPSESTO_OIDC_JWKS_URL"):
+            Settings(
+                auth_mode="oidc",
+                oidc_issuer="https://idp.example.com",
+                oidc_audience="palimpsesto",
+                oidc_jwks_url="http://idp.example.com/.well-known/jwks.json",
+            )
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "http://localhost:8080/.well-known/jwks.json",
+            "http://127.0.0.1:8080/.well-known/jwks.json",
+            "http://[::1]:8080/.well-known/jwks.json",
+        ],
+    )
+    def test_jwks_http_loopback_allowed(self, url: str) -> None:
+        """Plain-http JWKS is allowed only for loopback hosts."""
+        settings = Settings(
+            auth_mode="oidc",
+            oidc_issuer="i",
+            oidc_audience="a",
+            oidc_jwks_url=url,
+        )
+
+        assert settings.oidc_jwks_url == url
+
+    def test_jwks_https_allowed(self) -> None:
+        """Https JWKS URL constructs."""
+        settings = Settings(oidc_jwks_url="https://idp.example.com/jwks.json")
+
+        assert settings.oidc_jwks_url == "https://idp.example.com/jwks.json"
+
+    def test_jwks_unparseable_rejected(self) -> None:
+        """A JWKS URL without https/loopback is rejected, not silently used."""
+        with pytest.raises(ValueError, match="PALIMPSESTO_OIDC_JWKS_URL"):
+            Settings(oidc_jwks_url="jwks.json")
 
     def test_oidc_requires_issuer_audience_jwks(self) -> None:
         """Incomplete OIDC config fails fast at construction."""
@@ -219,6 +264,60 @@ class TestProductionAuthValidation:
 
     def test_development_allows_auth_none(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self._set(monkeypatch, environment="development")
+
+        assert self._problems() == [], self._problems()
+
+    def test_production_requires_rls(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self._set(
+            monkeypatch,
+            auth_mode="api_key",
+            api_key="secret-key",
+            require_rls=False,
+            rate_limit_enabled=True,
+        )
+
+        assert any("REQUIRE_RLS" in p for p in self._problems()), self._problems()
+
+    def test_production_requires_rate_limit(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self._set(
+            monkeypatch,
+            auth_mode="api_key",
+            api_key="secret-key",
+            require_rls=True,
+            rate_limit_enabled=False,
+        )
+
+        assert any("RATE_LIMIT_ENABLED" in p for p in self._problems()), self._problems()
+
+    def test_production_requires_metrics_key_when_metrics_enabled(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self._set(
+            monkeypatch,
+            auth_mode="api_key",
+            api_key="secret-key",
+            require_rls=True,
+            rate_limit_enabled=True,
+            metrics_enabled=True,
+            metrics_api_key=None,
+        )
+
+        assert any("METRICS_API_KEY" in p for p in self._problems()), self._problems()
+
+    def test_production_passes_when_all_hardening_set(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self._set(
+            monkeypatch,
+            auth_mode="api_key",
+            api_key="secret-key",
+            require_rls=True,
+            rate_limit_enabled=True,
+            metrics_enabled=True,
+            metrics_api_key="metrics-secret",
+            # avoids the dev-password substring heuristic (incl. "postgres" in scheme)
+            database_url="custom-driver://app:S3cure!Pass@db:5432/palimpsesto",
+        )
 
         assert self._problems() == [], self._problems()
 

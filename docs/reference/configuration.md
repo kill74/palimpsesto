@@ -6,6 +6,7 @@
 | variável | tipo | default | descrição |
 |---|---|---|---|
 | `PALIMPSESTO_API_KEY` | `str | None` | `None` | API key for api_key mode |
+| `PALIMPSESTO_API_KEY_READER` | `str | None` | `None` | Optional read-only API key (reader role, default tenant); distinct from the admin api_key |
 | `PALIMPSESTO_AUTH_MODE` | `Literal` | `'none'` | Authentication mode: none \| api_key \| oidc |
 | `PALIMPSESTO_CONTACT` | `str` | `'palimpsesto@example.invalid'` | Identifying contact used in the data-fetch User-Agent (placeholder; set a real address before fetching) |
 | `PALIMPSESTO_CONTRADICTION_THRESHOLD` | `float` | `0.7` | NLI score threshold for contradiction detection |
@@ -16,7 +17,7 @@
 | `PALIMPSESTO_DIFF_MIN_SIMILARITY` | `float` | `0.3` | Minimum similarity for section alignment |
 | `PALIMPSESTO_EMBEDDING_DIM` | `int` | `1024` | Embedding vector dimension (bge-m3: 1024) |
 | `PALIMPSESTO_EMBEDDING_MODEL` | `str` | `'bge-m3'` | Embedding model name (multilingual) |
-| `PALIMPSESTO_ENVIRONMENT` | `str` | `'development'` | development \| production |
+| `PALIMPSESTO_ENVIRONMENT` | `Literal` | `'development'` | development \| production \| staging |
 | `PALIMPSESTO_HYBRID_ALPHA` | `float` | `0.5` | Hybrid search weight (0=BM25, 1=vector) |
 | `PALIMPSESTO_LLM_MAX_TOKENS` | `int` | `1024` | Maximum tokens for LLM generation |
 | `PALIMPSESTO_LLM_MODEL` | `str` | `'qwen2.5:14b'` | LLM model name for generation |
@@ -24,6 +25,8 @@
 | `PALIMPSESTO_LOCAL_FILES_ONLY` | `bool` | `False` | Offline NLI HF cache |
 | `PALIMPSESTO_LOG_FORMAT` | `Literal` | `'text'` | Log output format: text (default) or structured json |
 | `PALIMPSESTO_LOG_LEVEL` | `str` | `'INFO'` | Logging level |
+| `PALIMPSESTO_MAX_INGEST_BYTES` | `int` | `52428800` | Maximum ingest source file size in bytes; larger files are rejected before parsing |
+| `PALIMPSESTO_METRICS_API_KEY` | `str | None` | `None` | Optional key required (X-API-Key/Bearer) to scrape /metrics; required in production when metrics are enabled |
 | `PALIMPSESTO_METRICS_ENABLED` | `bool` | `False` | Expose Prometheus /metrics (internal network only; default off) |
 | `PALIMPSESTO_NLI_BACKEND` | `str` | `'transformers'` | NLI backend: transformers \| ollama \| fake |
 | `PALIMPSESTO_NLI_MODEL` | `str` | `'MoritzLaurer/mDeBERTa-v3-base-mnli-xnli'` | NLI model name for contradiction detection |
@@ -34,6 +37,7 @@
 | `PALIMPSESTO_OIDC_AUDIENCE` | `str | None` | `None` | OIDC expected `aud` claim |
 | `PALIMPSESTO_OIDC_ISSUER` | `str | None` | `None` | OIDC expected `iss` claim |
 | `PALIMPSESTO_OIDC_JWKS_CACHE_TTL` | `int` | `600` | Seconds to cache the JWKS before refetching |
+| `PALIMPSESTO_OIDC_JWKS_MAX_STALE_SECONDS` | `int` | `86400` | Max age of cached JWKS keys served after refresh failures; 0 fails closed on refresh failure |
 | `PALIMPSESTO_OIDC_JWKS_URL` | `str | None` | `None` | JWKS endpoint URL |
 | `PALIMPSESTO_OIDC_ROLES_CLAIM` | `str` | `'roles'` | Token claim carrying the role list |
 | `PALIMPSESTO_OIDC_SCOPES_CLAIM` | `str` | `'scopes'` | Token claim carrying OAuth scopes |

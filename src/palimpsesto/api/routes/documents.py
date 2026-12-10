@@ -2,8 +2,13 @@
 
 Every handler runs on the tenant-scoped session from ``get_db`` (bound
 to ``request.state.principal`` by the auth dependency), so titles,
-versions, and deletions are always relative to the caller's tenant --
-handlers never name a tenant themselves. Error mapping is uniform:
+versions, and deletions are always relative to the caller's tenant.
+The one place a handler names the tenant is ``create_version``'s
+filesystem boundary: API ingest files must live under the caller's
+tenant ingest root (``<data_dir>/<tenant>/incoming``), never merely
+somewhere under ``<data_dir>`` -- other tenants' incoming trees and
+the snapshots tree are rejected (the CLI calls the pipeline directly
+with an operator-local path and is unaffected). Error mapping is uniform:
 404 for a missing document/version, 409 for a duplicate title or
 version number (and for a retryable concurrent-version conflict),
 400 with a fixed detail for client-caused ingestion problems, and a
@@ -18,7 +23,7 @@ import asyncio
 import logging
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -139,6 +144,7 @@ async def list_documents(
 async def create_version(
     document_id: int,
     version: VersionCreate,
+    http_request: Request,
     db: AsyncSession = Depends(get_db),
 ) -> DocumentVersion:
     """Ingest a file as a new immutable version of a document.
@@ -146,7 +152,13 @@ async def create_version(
     Args:
         document_id: Owning document (must exist in this tenant).
         version: Version number (unused for this document), validity
-            interval, and the server-side ``file_path`` to ingest.
+            interval, and the server-side ``file_path`` to ingest. The
+            path must resolve inside the caller's tenant ingest root
+            (``<data_dir>/<tenant>/incoming``).
+        http_request: Current request; ``http_request.state.principal``
+            carries the caller, whose ``tenant_id`` selects that ingest
+            root. Direct-call tests that pass no principal fall back to
+            ``settings.default_tenant``.
         db: Tenant-scoped session handed to the ingestion pipeline.
 
     Returns:
@@ -157,9 +169,10 @@ async def create_version(
     Raises:
         HTTPException: 404 ``Document not found``; 409 when
             ``version_no`` already exists for the document; 400 when
-            the path escapes the ingest root, the file is missing, or
-            the pipeline rejects the content (``IngestionError`` text
-            is passed through as the detail). Path resolution runs in
+            the path escapes the caller's tenant ingest root, the file
+            is missing, or the pipeline rejects the content
+            (``IngestionError`` text is *not* passed through: the detail
+            is the fixed sanitized string). Path resolution runs in
             a worker thread because it performs blocking filesystem
             work that must not stall the event loop.
     """
@@ -186,8 +199,19 @@ async def create_version(
 
     from palimpsesto.config import settings as _settings
 
+    # The DB session is already tenant-scoped, but the filesystem ingest
+    # root is tenant-partitioned too: only files staged under this
+    # tenant's ``incoming`` tree may be ingested through the API.
+    principal = getattr(getattr(http_request, "state", None), "principal", None)
+    principal_tenant = getattr(principal, "tenant_id", None)
+    tenant_id = (
+        principal_tenant
+        if isinstance(principal_tenant, str) and principal_tenant
+        else _settings.default_tenant
+    )
+
     file_path = await asyncio.to_thread(
-        _resolve_ingest_path, version.file_path, Path(_settings.data_dir)
+        _resolve_ingest_path, version.file_path, Path(_settings.data_dir), tenant_id
     )
 
     try:
@@ -314,35 +338,45 @@ async def delete_document(
     await db.flush()
 
 
-def _resolve_ingest_path(raw: str, data_dir: Path) -> Path:
+def _resolve_ingest_path(raw: str, data_dir: Path, tenant_id: str) -> Path:
     """Resolve and validate a client-supplied ingest path (blocking I/O).
 
     Both the candidate and the allowed root are fully resolved first
     (``..`` segments and symlinks collapsed), so an escape via either
-    is rejected rather than string-matched. Callers run this in a
-    worker thread (``asyncio.to_thread``) to keep filesystem latency
-    off the event loop.
+    is rejected rather than string-matched. The allowed root is the
+    caller's tenant ingest directory,
+    ``<data_dir>/<tenant_id>/incoming``: files in another tenant's
+    tree, elsewhere under ``data_dir`` (including the snapshots tree),
+    or outside ``data_dir`` altogether are all rejected. Callers run
+    this in a worker thread (``asyncio.to_thread``) to keep filesystem
+    latency off the event loop.
 
     Args:
         raw: Client-provided ``file_path``.
-        data_dir: Configured ingest root everything must stay under.
+        data_dir: Configured data directory; the tenant ingest root
+            lives under it.
+        tenant_id: Caller's tenant; selects the ``incoming`` tree the
+            file must stay under.
 
     Returns:
         The resolved path, guaranteed to exist and be a regular file
-        inside ``data_dir``.
+        inside the tenant ingest root.
 
     Raises:
-        HTTPException: 400 when the resolved path is outside the root,
-            or when it does not exist / is not a file. The detail for
-            the missing-file case echoes the client-supplied ``raw``
-            value only.
+        HTTPException: 400 when the resolved path is outside the tenant
+            ingest root, or when it does not exist / is not a file. The
+            detail for the missing-file case echoes the client-supplied
+            ``raw`` value only.
     """
     file_path = Path(raw).resolve()
-    allowed_root = data_dir.resolve()
+    allowed_root = (data_dir / tenant_id / "incoming").resolve()
     if not _is_within_root(file_path, allowed_root):
         raise HTTPException(
             status_code=400,
-            detail="file_path must be within the configured ingest data directory",
+            detail=(
+                "file_path must be within the tenant ingest directory "
+                f"(data directory/{tenant_id}/incoming)"
+            ),
         )
     if not file_path.exists() or not file_path.is_file():
         raise HTTPException(status_code=400, detail=f"File not found: {raw}")

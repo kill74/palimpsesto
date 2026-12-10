@@ -44,6 +44,7 @@ ISSUER = "https://idp.example.com"
 AUDIENCE = "palimpsesto"
 JWKS_URL = "https://idp.example.com/.well-known/jwks.json"
 API_KEY = "correct-key"
+READER_API_KEY = "reader-key"
 
 HTTP_METHODS = {"get", "post", "put", "patch", "delete", "head", "options", "trace"}
 INFRA_PATHS = {"/", "/health", "/ready", "/metrics"}  # unauthenticated infra probes
@@ -265,6 +266,9 @@ async def test_every_openapi_route_passes_sufficient_principal(
         ("api_key", "wrong_key", 401),
         ("api_key", "correct_header", 200),
         ("api_key", "correct_bearer", 200),
+        # api_key reader tier: read-only key authenticates (GET needs reader)
+        ("api_key", "reader_header", 200),
+        ("api_key", "reader_bearer", 200),
         # oidc: valid signature+claims or nothing; 403 only when authZ fails
         ("oidc", "none", 401),
         ("oidc", "malformed", 401),
@@ -293,6 +297,7 @@ async def test_credential_matrix(
     elif mode == "api_key":
         monkeypatch.setattr(auth_mod.settings, "auth_mode", "api_key")
         monkeypatch.setattr(auth_mod.settings, "api_key", API_KEY)
+        monkeypatch.setattr(auth_mod.settings, "api_key_reader", READER_API_KEY)
 
     headers = _headers_for(private_key, credential)
 
@@ -307,6 +312,27 @@ async def test_credential_matrix(
         assert response.headers.get("www-authenticate") == "Bearer"
 
 
+async def test_reader_key_cannot_write(
+    oidc,
+    api_client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Reader-tier API key authenticates but is denied writes (403, not 401)."""
+    monkeypatch.setattr(auth_mod.settings, "auth_mode", "api_key")
+    monkeypatch.setattr(auth_mod.settings, "api_key", API_KEY)
+    monkeypatch.setattr(auth_mod.settings, "api_key_reader", READER_API_KEY)
+
+    read = await api_client.get("/documents", headers={"X-API-Key": READER_API_KEY})
+    assert read.status_code == 200, read.text
+
+    write = await api_client.post(
+        "/documents",
+        json={"title": "Nope", "source_uri": None},
+        headers={"X-API-Key": READER_API_KEY},
+    )
+    assert write.status_code == 403, write.text
+
+
 def _headers_for(private_key: Any, credential: str) -> dict[str, str]:
     if credential == "none":
         return {}
@@ -318,6 +344,10 @@ def _headers_for(private_key: Any, credential: str) -> dict[str, str]:
         return {"X-API-Key": API_KEY}
     if credential == "correct_bearer":
         return bearer(API_KEY)
+    if credential == "reader_header":
+        return {"X-API-Key": READER_API_KEY}
+    if credential == "reader_bearer":
+        return bearer(READER_API_KEY)
     if credential == "malformed":
         return bearer("not-a-jwt")
     if credential == "alg_none":

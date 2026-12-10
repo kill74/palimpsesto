@@ -21,8 +21,9 @@ Responsibilities kept here, deliberately separate from the route modules:
   ``/``, ``/health``, ``/ready`` and ``/metrics``. They are intentionally
   outside ``api_router`` (load-balancer probes and Prometheus scraping
   carry no tenant credentials); ``/metrics`` additionally stays 404 unless
-  ``PALIMPSESTO_METRICS_ENABLED=true`` and must only be enabled on a
-  trusted/internal network.
+  ``PALIMPSESTO_METRICS_ENABLED=true``, requires
+  ``PALIMPSESTO_METRICS_API_KEY`` (``Bearer``/``X-API-Key``) when one is
+  configured, and must only be enabled on a trusted/internal network.
 
 Interactive docs and the OpenAPI schema are disabled when the settings
 snapshot taken at import time reports ``environment="production"``.
@@ -31,11 +32,12 @@ snapshot taken at import time reports ``environment="production"``.
 from __future__ import annotations
 
 import logging
+import secrets
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import Depends, FastAPI, HTTPException, Response
+from fastapi import Depends, FastAPI, Header, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
@@ -196,22 +198,48 @@ async def readiness_check() -> Response:
 
 
 @app.get("/metrics")
-async def metrics_endpoint() -> Response:
+async def metrics_endpoint(
+    authorization: Annotated[str | None, Header()] = None,
+    x_api_key: Annotated[str | None, Header()] = None,
+) -> Response:
     """Expose Prometheus text metrics, or hide the route entirely.
+
+    Args:
+        authorization: Raw ``Authorization`` header; a ``Bearer``
+            credential may present the metrics key.
+        x_api_key: Raw ``X-API-Key`` header, an alternative way to
+            present the metrics key.
 
     Returns:
         The rendered text exposition when
         ``PALIMPSESTO_METRICS_ENABLED=true``; otherwise 404, so the
-        endpoint is indistinguishable from an unknown route. This route
-        is unauthenticated by design (scrapers carry no tenant
-        credentials): enabling it publishes traffic patterns, so it
-        belongs on a trusted/internal network only.
+        endpoint is indistinguishable from an unknown route. When
+        ``PALIMPSESTO_METRICS_API_KEY`` is set, only a matching
+        ``Bearer``/``X-API-Key`` credential (constant-time compared)
+        is served; scrapers carry no tenant credentials, so enabling
+        it publishes traffic patterns and it belongs on a
+        trusted/internal network only.
 
     Raises:
-        HTTPException: 404 when metrics exposition is disabled.
+        HTTPException: 404 when metrics exposition is disabled, or 401
+            when a metrics key is configured but the presented
+            credential is missing or does not match.
     """
     if not settings.metrics_enabled:
         raise HTTPException(status_code=404, detail="Not Found")
+    expected = settings.metrics_api_key
+    if expected:
+        bearer_token = ""
+        if authorization and authorization.lower().startswith("bearer "):
+            bearer_token = authorization[7:].strip()
+        bearer_match = secrets.compare_digest(bearer_token, expected) if bearer_token else False
+        header_match = secrets.compare_digest(x_api_key, expected) if x_api_key else False
+        if not (bearer_match or header_match):
+            raise HTTPException(
+                status_code=401,
+                detail="unauthorized",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
     return Response(content=render(), media_type="text/plain; version=0.0.4")
 
 

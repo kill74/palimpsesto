@@ -17,8 +17,11 @@ Format notes and failure modes:
 * PDF is the only format with OCR: when a page has images but no stripped
   native text *and* OCR is enabled in settings, the page is rendered and
   OCRed; an ``OcrError`` there becomes ``ParseError("ocr_failed: ...")``.
-  Other rendering/engine exceptions are not converted here and surface via
-  the PDF parser's blanket ``ParseError`` wrap.
+  Rendered page images are capped at ``MAX_IMAGE_BYTES`` and OCRed pages at
+  ``MAX_PAGES`` per document (both from ``ingest.ocr``) before the engine
+  is called / the parse proceeds. Other rendering/engine exceptions are
+  not converted here and surface via the PDF parser's blanket
+  ``ParseError`` wrap.
 * Section detection is heuristic per format (PDF line shapes, DOCX heading
   styles, Markdown ``#`` prefixes). Text before the first heading is kept
   as an untitled section only once a later heading flushes it; a document
@@ -84,9 +87,11 @@ def page_text_with_provenance(
     off). That gate is stricter than ``ocr.detect_scanned``'s 20-character
     heuristic -- a single native character suppresses OCR here. The OCR
     branch renders the page at 300 DPI to PNG in memory (no file writes),
-    OCRs it, and reports the engine's ``name`` as provenance. Note this
-    path does not apply ``ocr_pages``' byte/page caps or its empty-output
-    rejection: those bounds live in the ``ocr_pages`` helper, not here.
+    checks the rendered bytes against ``MAX_IMAGE_BYTES`` (from
+    ``ingest.ocr``) *before* calling the engine, OCRs it, and reports the
+    engine's ``name`` as provenance. The per-document OCR page cap
+    (``MAX_PAGES``) and ``ocr_pages``' empty-output rejection are not
+    applied here: the page cap lives in :func:`parse_pdf`'s loop.
 
     Args:
         page: A pdfplumber page object (``extract_text``/``images``/
@@ -103,15 +108,20 @@ def page_text_with_provenance(
 
     Raises:
         ParseError: If the OCR branch raises ``OcrError`` (including an
-            unavailable engine), re-raised as ``ocr_failed: ...`` so a
+            unavailable engine or a rendered page image larger than
+            ``MAX_IMAGE_BYTES``), re-raised as ``ocr_failed: ...`` so a
             scanned page never degrades silently into empty native text.
             Non-``OcrError`` failures (rendering, subprocess timeout,
             undecodable image) propagate unwrapped from this function.
+        OcrError: Raised inside the OCR branch (oversized rendered page
+            image, engine failure) and caught immediately, converted to
+            the ``ParseError`` above; it never propagates out of this
+            function as-is.
     """
     text = page.extract_text() or ""
     if text.strip() or not page.images or not settings.ocr_enabled:
         return text, "native", None, None
-    from palimpsesto.ingest.ocr import OcrError
+    from palimpsesto.ingest.ocr import MAX_IMAGE_BYTES, OcrError
 
     try:
         engine = engine or _cached_ocr_engine(settings.ocr_lang)
@@ -123,7 +133,10 @@ def page_text_with_provenance(
             close = getattr(image, "close", None)
             if callable(close):
                 close()
-        ocr_text, confidence = engine.image_to_text(buffer.getvalue())
+        image_bytes = buffer.getvalue()
+        if len(image_bytes) > MAX_IMAGE_BYTES:
+            raise OcrError("ocr_failed: page image too large")
+        ocr_text, confidence = engine.image_to_text(image_bytes)
     except OcrError as exc:
         raise ParseError(f"ocr_failed: {exc}") from exc
     return ocr_text, "ocr", confidence, engine.name
@@ -217,11 +230,15 @@ def parse_pdf(file_path: Path) -> ParsedDocument:
 
     Raises:
         ParseError: Wrapping any failure while opening/parsing the PDF,
-            including OCR failures already converted by the page helper.
-            A missing pdfplumber install raises ``ImportError`` instead
-            (the import sits outside the guarded block).
+            including OCR failures already converted by the page helper
+            and exceeding the per-document OCR page cap (``MAX_PAGES``
+            OCR-sourced pages). A missing pdfplumber install raises
+            ``ImportError`` instead (the import sits outside the guarded
+            block).
     """
     import pdfplumber
+
+    from palimpsesto.ingest.ocr import MAX_PAGES
 
     try:
         with pdfplumber.open(file_path) as pdf:
@@ -241,9 +258,14 @@ def parse_pdf(file_path: Path) -> ParsedDocument:
             section_prov: tuple[str, float | None, str | None] | None = None
 
             provenance: dict[int, tuple[str, float | None, str | None]] = {}
+            ocr_page_count = 0
             for page_num, page in enumerate(pdf.pages, 1):
                 text, source, confidence, engine_name = page_text_with_provenance(page)
                 provenance[page_num] = (source, confidence, engine_name)
+                if source == "ocr":
+                    ocr_page_count += 1
+                    if ocr_page_count > MAX_PAGES:
+                        raise ParseError(f"ocr page cap exceeded ({MAX_PAGES} pages)")
                 if text:
                     full_text.append(text)
 

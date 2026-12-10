@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 
 import pytest
 
+from palimpsesto.config import settings
 from palimpsesto.ingest.snapshot import Snapshot, SnapshotError
 
 
@@ -116,3 +118,80 @@ class TestSnapshot:
         # Different document IDs, so different directories
         assert "1" in str(path1)
         assert "2" in str(path2)
+
+    def test_tenant_snapshot_roundtrip(self, snapshot: Snapshot, test_file: Path) -> None:
+        """Explicit-tenant create/get/list/delete round-trips in its segment."""
+        content_hash, snapshot_path = snapshot.create_snapshot(
+            test_file, document_id=1, version_no=1, tenant_id="tenant-a"
+        )
+        expected_path = (
+            snapshot.snapshots_dir / "tenant-a" / "1" / "v1" / f"{content_hash[:12]}-test.md"
+        )
+
+        assert Path(snapshot_path) == expected_path
+        assert expected_path.exists()
+        # The pipeline's discard path derivation agrees with the writer.
+        assert (
+            snapshot.snapshot_path_for("tenant-a", 1, 1, f"{content_hash[:12]}-test.md")
+            == expected_path
+        )
+        assert (
+            snapshot.get_snapshot_path(document_id=1, version_no=1, tenant_id="tenant-a")
+            == expected_path
+        )
+        assert snapshot.list_snapshots(document_id=1, tenant_id="tenant-a") == [(1, content_hash)]
+
+        # Tenantless (default-tenant) lookups cannot see or delete it.
+        default_segment = Snapshot._tenant_segment(settings.default_tenant)
+        assert default_segment != "tenant-a"
+        assert snapshot.get_snapshot_path(document_id=1, version_no=1) is None
+        assert snapshot.list_snapshots(document_id=1) == []
+        assert snapshot.delete_snapshot(document_id=1, version_no=1) is False
+        assert expected_path.exists()
+
+        assert snapshot.delete_snapshot(document_id=1, version_no=1, tenant_id="tenant-a") is True
+        assert not expected_path.exists()
+
+    def test_traversal_tenant_id_sanitized_to_hash_segment(
+        self, snapshot: Snapshot, test_file: Path
+    ) -> None:
+        """Crafted tenant ids map to a t-<hash> segment inside snapshots."""
+        evil = "../evil tenant"
+        expected_segment = "t-" + hashlib.sha256(evil.encode()).hexdigest()[:16]
+
+        assert Snapshot._tenant_segment(evil) == expected_segment
+        assert Snapshot._tenant_segment("..") == ("t-" + hashlib.sha256(b"..").hexdigest()[:16])
+        assert Snapshot._tenant_segment("tenant-a_1.2") == "tenant-a_1.2"
+
+        content_hash, snapshot_path = snapshot.create_snapshot(
+            test_file, document_id=1, version_no=1, tenant_id=evil
+        )
+
+        assert Path(snapshot_path).parent.parent.parent.name == expected_segment
+        assert Path(snapshot_path).resolve().is_relative_to(snapshot.snapshots_dir.resolve())
+        assert snapshot.get_snapshot_path(document_id=1, version_no=1, tenant_id=evil) == Path(
+            snapshot_path
+        )
+        assert snapshot.list_snapshots(document_id=1, tenant_id=evil) == [(1, content_hash)]
+
+    def test_default_tenant_compat_for_tenantless_calls(
+        self, snapshot: Snapshot, test_file: Path
+    ) -> None:
+        """Old-style calls without tenant_id land in the default segment."""
+        content_hash, snapshot_path = snapshot.create_snapshot(
+            test_file, document_id=1, version_no=1
+        )
+        filename = f"{content_hash[:12]}-test.md"
+        segment = Snapshot._tenant_segment(settings.default_tenant)
+
+        assert Path(snapshot_path) == (snapshot.snapshots_dir / segment / "1" / "v1" / filename)
+        assert Path(snapshot_path).exists()
+        assert snapshot.get_snapshot_path(document_id=1, version_no=1) == Path(snapshot_path)
+        assert snapshot.list_snapshots(document_id=1) == [(1, content_hash)]
+        assert snapshot.snapshot_path_for(None, 1, 1, filename) == Path(snapshot_path)
+        assert snapshot.snapshot_path_for(settings.default_tenant, 1, 1, filename) == Path(
+            snapshot_path
+        )
+
+        assert snapshot.delete_snapshot(document_id=1, version_no=1) is True
+        assert not Path(snapshot_path).exists()

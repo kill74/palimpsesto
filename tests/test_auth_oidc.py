@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 import json
 import logging
+import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -55,6 +56,7 @@ def oidc_env(monkeypatch: pytest.MonkeyPatch, rsa_keypair: tuple[Any, dict[str, 
     monkeypatch.setattr(auth_mod.settings, "oidc_audience", AUDIENCE)
     monkeypatch.setattr(auth_mod.settings, "oidc_jwks_url", JWKS_URL)
     monkeypatch.setattr(auth_mod.settings, "oidc_jwks_cache_ttl", 600)
+    monkeypatch.setattr(auth_mod.settings, "oidc_jwks_max_stale_seconds", 86400)
     monkeypatch.setattr(auth_mod.settings, "oidc_algorithms", ["RS256", "RS384", "RS512", "ES256"])
     reset_jwks_caches()
     yield rsa_keypair
@@ -296,6 +298,7 @@ class TestAuthContextModes:
         monkeypatch.setattr(auth_mod.settings, "auth_mode", "none")
         monkeypatch.setattr(auth_mod.settings, "require_auth", False)
         monkeypatch.setattr(auth_mod.settings, "api_key", None)
+        monkeypatch.setattr(auth_mod.settings, "api_key_reader", None)
         monkeypatch.setattr(auth_mod.settings, "default_tenant", "default")
         yield
 
@@ -338,6 +341,49 @@ class TestAuthContextModes:
             await auth_context(request)
 
         assert exc_info.value.status_code == 401
+
+    def test_check_api_key_returns_tier(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(auth_mod.settings, "api_key", "admin-key")
+        monkeypatch.setattr(auth_mod.settings, "api_key_reader", "reader-key")
+
+        assert auth_mod._check_api_key(None, "admin-key") == "admin"
+        assert auth_mod._check_api_key("Bearer admin-key", None) == "admin"
+        assert auth_mod._check_api_key(None, "reader-key") == "reader"
+        assert auth_mod._check_api_key("Bearer reader-key", None) == "reader"
+        with pytest.raises(HTTPException) as exc_info:
+            auth_mod._check_api_key(None, "wrong-key")
+        assert exc_info.value.status_code == 401
+
+    async def test_api_key_reader_yields_reader_principal(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(auth_mod.settings, "auth_mode", "api_key")
+        monkeypatch.setattr(auth_mod.settings, "api_key", "admin-key")
+        monkeypatch.setattr(auth_mod.settings, "api_key_reader", "reader-key")
+        request = make_request()
+
+        principal = await auth_context(request, x_api_key="reader-key")
+
+        assert principal.subject == "api-key-reader"
+        assert principal.tenant_id == "default"
+        assert principal.roles == frozenset({Role.READER})
+        assert principal.has_role(Role.READER)
+        assert not principal.has_role(Role.EDITOR)
+        assert not principal.has_role(Role.ADMIN)
+        assert request.state.principal is principal
+
+    async def test_api_key_admin_still_yields_admin_principal(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(auth_mod.settings, "auth_mode", "api_key")
+        monkeypatch.setattr(auth_mod.settings, "api_key", "admin-key")
+        monkeypatch.setattr(auth_mod.settings, "api_key_reader", "reader-key")
+        request = make_request()
+
+        principal = await auth_context(request, authorization="Bearer admin-key")
+
+        assert principal.subject == "api-key"
+        assert principal.roles == frozenset({Role.ADMIN})
 
     async def test_oidc_mode_without_bearer_is_401(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(auth_mod.settings, "auth_mode", "oidc")
@@ -464,6 +510,78 @@ class TestJwksFailureModes:
         monkeypatch.setattr(auth_mod, "_fetch_jwks", _no_kid)
         monkeypatch.setattr(auth_mod.settings, "oidc_jwks_cache_ttl", 0)
         assert (await validate_oidc_token(mint(private_key))).subject == "user-1"
+
+    async def test_stale_keys_served_within_bound_after_failure(
+        self, oidc_env, mock_jwks: respx.MockRouter, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _private_key, jwks = oidc_env
+        mock_jwks.get(JWKS_URL).respond(200, json=jwks)
+        cache = auth_mod.JwksCache(JWKS_URL, 0)  # ttl 0: every lookup refetches
+        await cache.get_verification_key("k1")  # successful fetch stamps _keys_fetched_at
+        assert cache._keys_fetched_at is not None
+        cache._keys_fetched_at = time.monotonic() - 10  # fetched 10s ago, bound is 1h
+        monkeypatch.setattr(auth_mod.settings, "oidc_jwks_max_stale_seconds", 3600)
+
+        async def _down(_url: str) -> dict[str, Any]:
+            raise AuthError("jwks_unreachable")
+
+        monkeypatch.setattr(auth_mod, "_fetch_jwks", _down)
+
+        key = await cache.get_verification_key("k1")
+        assert key.key_id == "k1"
+
+    async def test_stale_keys_rejected_after_bound(
+        self, oidc_env, mock_jwks: respx.MockRouter, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _private_key, jwks = oidc_env
+        mock_jwks.get(JWKS_URL).respond(200, json=jwks)
+        cache = auth_mod.JwksCache(JWKS_URL, 0)
+        await cache.get_verification_key("k1")
+        cache._keys_fetched_at = time.monotonic() - 7200  # fetched 2h ago, bound is 1h
+        monkeypatch.setattr(auth_mod.settings, "oidc_jwks_max_stale_seconds", 3600)
+
+        async def _down(_url: str) -> dict[str, Any]:
+            raise AuthError("jwks_unreachable")
+
+        monkeypatch.setattr(auth_mod, "_fetch_jwks", _down)
+
+        with pytest.raises(AuthError, match="jwks_unreachable"):
+            await cache.get_verification_key("k1")
+
+    async def test_stale_keys_rejected_when_max_stale_zero(
+        self, oidc_env, mock_jwks: respx.MockRouter, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _private_key, jwks = oidc_env
+        mock_jwks.get(JWKS_URL).respond(200, json=jwks)
+        cache = auth_mod.JwksCache(JWKS_URL, 0)
+        await cache.get_verification_key("k1")
+        monkeypatch.setattr(auth_mod.settings, "oidc_jwks_max_stale_seconds", 0)
+
+        async def _boom(_url: str) -> dict[str, Any]:
+            raise RuntimeError("bad payload")
+
+        monkeypatch.setattr(auth_mod, "_fetch_jwks", _boom)
+
+        with pytest.raises(AuthError, match="jwks_unreachable"):
+            await cache.get_verification_key("k1")
+
+    async def test_stale_keys_rejected_after_bound_on_empty_jwks(
+        self, oidc_env, mock_jwks: respx.MockRouter, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _private_key, jwks = oidc_env
+        mock_jwks.get(JWKS_URL).respond(200, json=jwks)
+        cache = auth_mod.JwksCache(JWKS_URL, 0)
+        await cache.get_verification_key("k1")
+        cache._keys_fetched_at = time.monotonic() - 7200
+        monkeypatch.setattr(auth_mod.settings, "oidc_jwks_max_stale_seconds", 3600)
+
+        async def _no_kid(_url: str) -> dict[str, Any]:
+            return {"keys": [{"kty": "oct", "k": "c2VjcmV0"}]}  # no kid -> unusable
+
+        monkeypatch.setattr(auth_mod, "_fetch_jwks", _no_kid)
+
+        with pytest.raises(AuthError, match="no usable keys"):
+            await cache.get_verification_key("k1")
 
     async def test_jwks_invalid_json_is_auth_error(self, oidc_env, mock_jwks) -> None:
         mock_jwks.get(JWKS_URL).respond(200, text="not json")

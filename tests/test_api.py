@@ -340,6 +340,57 @@ class TestLifespan:
         assert closed == [True]
 
 
+class TestMetricsEndpoint:
+    """``/metrics`` exposition gate and optional metrics API key."""
+
+    def test_metrics_disabled_is_404(self, client: TestClient, monkeypatch) -> None:
+        import palimpsesto.api.main as main_module
+
+        monkeypatch.setattr(main_module.settings, "metrics_enabled", False)
+        monkeypatch.setattr(main_module.settings, "metrics_api_key", None)
+        assert client.get("/metrics").status_code == 404
+
+    def test_metrics_enabled_without_key_is_open(self, client: TestClient, monkeypatch) -> None:
+        import palimpsesto.api.main as main_module
+
+        monkeypatch.setattr(main_module.settings, "metrics_enabled", True)
+        monkeypatch.setattr(main_module.settings, "metrics_api_key", None)
+        response = client.get("/metrics")
+        assert response.status_code == 200
+        assert response.headers["content-type"].startswith("text/plain")
+
+    def test_metrics_with_key_requires_credential(self, client: TestClient, monkeypatch) -> None:
+        import palimpsesto.api.main as main_module
+
+        monkeypatch.setattr(main_module.settings, "metrics_enabled", True)
+        monkeypatch.setattr(main_module.settings, "metrics_api_key", "metrics-secret")
+
+        missing = client.get("/metrics")
+        assert missing.status_code == 401
+        assert missing.headers.get("www-authenticate") == "Bearer"
+
+        wrong = client.get("/metrics", headers={"X-API-Key": "wrong"})
+        assert wrong.status_code == 401
+        assert wrong.headers.get("www-authenticate") == "Bearer"
+
+        wrong_bearer = client.get("/metrics", headers={"Authorization": "Bearer wrong"})
+        assert wrong_bearer.status_code == 401
+
+    def test_metrics_with_key_accepts_bearer_and_header(
+        self, client: TestClient, monkeypatch
+    ) -> None:
+        import palimpsesto.api.main as main_module
+
+        monkeypatch.setattr(main_module.settings, "metrics_enabled", True)
+        monkeypatch.setattr(main_module.settings, "metrics_api_key", "metrics-secret")
+
+        assert (
+            client.get("/metrics", headers={"Authorization": "Bearer metrics-secret"}).status_code
+            == 200
+        )
+        assert client.get("/metrics", headers={"X-API-Key": "metrics-secret"}).status_code == 200
+
+
 class TestKnownAsOfValidation:
     """Knowledge-time input is fail-safe: naive or future values are 422."""
 
