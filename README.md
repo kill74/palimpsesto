@@ -133,7 +133,7 @@ palimpsesto/
 ├── Makefile                    # Setup, tests, lint, evaluation
 ├── Dockerfile / docker-compose.yml
 ├── pyproject.toml / alembic.ini / .env.example
-├── alembic/                    # Migrations 001–004 (004 = row-level security)
+├── alembic/                    # Migrations 001–011 (004 = row-level security)
 ├── src/palimpsesto/
 │   ├── api/                    # FastAPI routes + schemas
 │   ├── cli/                    # Typer commands
@@ -191,7 +191,7 @@ make setup-db                  # alembic upgrade head
 ollama pull bge-m3
 ```
 
-Schema via **Alembic only**. `docker-init.sql` enables `pgvector`. Migrations 001–004: `002_contradictions_phase3` additive nullable; `003_tenant_id`; `004_rls` (row-level security).
+Schema via **Alembic only**. `docker-init.sql` enables `pgvector`. Migrations 001–011: `002_contradictions_phase3` additive nullable; `003_tenant_id`; `004_rls` (row-level security); `005_timestamps_not_null`; `006_known_time`; `007_audit_log`; `008_sync_state`; `009_chunk_provenance`; `010_contradiction_indexes`; `011_tenant_known_index`.
 
 **Verify:** `make test`, `make lint`, `make test-integration`, `palimpsesto health`, `curl localhost:8000/health`, `http://localhost:8000/docs`.
 
@@ -371,7 +371,7 @@ make typecheck         # mypy strict
 make lint              # ruff + mypy
 ```
 
-**921 unit + 25 integration tests passed; 2 integration tests skipped.** Hermetic DB; `FakeNLI`; mocks. Unit-only **branch** coverage **94%**, `fail_under=90` (ratchet; critical modules >=95%). Mutation testing on `temporal/classify.py`: 77.12% raw killed, **92.07% adjusted** after 44 mechanically proven annotation-only exclusions (`scripts/annotation_mutants.py`).
+**996 unit tests passed, 7 skipped** (integration tests run in CI against real PostgreSQL). Hermetic DB; `FakeNLI`; mocks. Unit-only branch-aware coverage **92%**, `fail_under=90` (ratchet; critical modules >=95%). Mutation testing on `temporal/classify.py`: 77.12% raw killed, **92.07% adjusted** after 44 mechanically proven annotation-only exclusions (`scripts/annotation_mutants.py`).
 
 ## Development and deployment
 
