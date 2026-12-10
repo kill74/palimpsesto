@@ -60,7 +60,9 @@ async def _ingest_versions(tenant: str, names: list[tuple[str, date]]) -> list[i
                 return None
 
             pipeline._embed_chunk = _no_embedding  # type: ignore[method-assign]
-            version = await pipeline.ingest_document(EXAMPLES / name, "Regulamento de Férias", valid_from)
+            version = await pipeline.ingest_document(
+                EXAMPLES / name, "Regulamento de Férias", valid_from
+            )
             ids.append(version.id)
             await session.commit()
     return ids

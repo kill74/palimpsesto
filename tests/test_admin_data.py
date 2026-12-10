@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -26,6 +27,10 @@ class _FakeDB:
         return _CM()
 
 
+def _http_request(principal: Any = None) -> Any:
+    return SimpleNamespace(state=SimpleNamespace(principal=principal))
+
+
 @pytest.fixture
 def runner() -> CliRunner:
     return CliRunner()
@@ -42,7 +47,9 @@ async def test_erase_route_dry_run(monkeypatch: pytest.MonkeyPatch) -> None:
         return {"dry_run": True, "tenant": tenant}
 
     monkeypatch.setattr(admin_data.data_lifecycle, "erase_tenant", _fake_erase)
-    result = await admin_data.erase_data(admin_data.EraseRequest(tenant="t1"), db=None)  # type: ignore[arg-type]
+    result = await admin_data.erase_data(
+        admin_data.EraseRequest(tenant="t1"), _http_request(), db=None
+    )  # type: ignore[arg-type]
     assert result == {"dry_run": True, "tenant": "t1"}
     assert calls["dry_run"] is True  # safe default
     assert calls["actor"] == "api:admin"
@@ -54,10 +61,54 @@ async def test_export_route_streams_and_manifest(monkeypatch: pytest.MonkeyPatch
         return {"tenant": tenant, "rows": 1, "sha256": "x"}
 
     monkeypatch.setattr(admin_data.data_lifecycle, "export_tenant", _fake_export)
-    response = await admin_data.export_data(admin_data.ExportRequest(tenant="t1"), db=None)  # type: ignore[arg-type]
+    committed: list[bool] = []
+
+    async def _commit() -> None:
+        committed.append(True)
+
+    response = await admin_data.export_data(
+        admin_data.ExportRequest(tenant="t1"),
+        _http_request(),
+        db=SimpleNamespace(commit=_commit),  # type: ignore[arg-type]
+    )
+    assert committed == [True]  # transaction ended before streaming starts
     chunks = [chunk async for chunk in response.body_iterator]
     assert b"documents" in b"".join(chunks)
     assert "t1" in response.headers["X-Palimpsesto-Manifest"]
+
+
+async def test_erase_route_bad_confirm_is_400(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A wrong confirmation token is a client error (400), never a bare 500."""
+    from fastapi import HTTPException
+
+    async def _fake_erase(_session: Any, tenant: str, **_kw: Any) -> dict[str, Any]:
+        raise ValueError(f"confirmation token required: 'ERASE {tenant}'")
+
+    monkeypatch.setattr(admin_data.data_lifecycle, "erase_tenant", _fake_erase)
+    with pytest.raises(HTTPException) as excinfo:
+        await admin_data.erase_data(
+            admin_data.EraseRequest(tenant="t1", dry_run=False, confirm="wrong"),
+            _http_request(),
+            db=None,  # type: ignore[arg-type]
+        )
+    assert excinfo.value.status_code == 400
+
+
+async def test_admin_tenant_mismatch_forbidden_in_oidc(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """OIDC tenant-B admin must not name tenant-A in admin data operations."""
+    from fastapi import HTTPException
+
+    from palimpsesto.config import settings
+
+    monkeypatch.setattr(settings, "auth_mode", "oidc")
+    principal = SimpleNamespace(tenant_id="tenant-b", subject="admin-b")
+    with pytest.raises(HTTPException) as excinfo:
+        admin_data._enforce_tenant(_http_request(principal), "tenant-a")
+    assert excinfo.value.status_code == 403
+    # Own tenant passes and attributes the audit actor to the real subject.
+    assert admin_data._enforce_tenant(_http_request(principal), "tenant-b") == "admin-b"
 
 
 # ---------------- CLI ----------------

@@ -140,12 +140,21 @@ class TestOrmSelectScoping:
     async def test_relationship_load_inherits_scope(self, scoped_factory) -> None:
         await _seed_two_tenants(scoped_factory)
 
+        from sqlalchemy.orm import selectinload
+
         async with scoped_factory() as session:
             session.info["tenant_id"] = "tenant-a"
-            docs = (await session.execute(select(Document))).scalars().all()
-            versions = docs[0].versions  # lazy/selectin load on scoped parent
+            # Relationships are no longer auto-loaded (lazy="select" default);
+            # an explicit selectinload must still inherit the tenant scope.
+            docs = (
+                (await session.execute(select(Document).options(selectinload(Document.versions))))
+                .scalars()
+                .all()
+            )
+            versions = docs[0].versions
 
         assert len(docs) == 1
+        assert len(versions) == 1
         assert all(v.document_id == docs[0].id for v in versions)
 
 
@@ -236,13 +245,17 @@ class TestSessionLayerEdges:
             await database.create_all()
             async with database.engine.begin() as conn:
                 tables = (
-                    await conn.execute(text("SELECT count(*) FROM sqlite_master WHERE type='table'"))
+                    await conn.execute(
+                        text("SELECT count(*) FROM sqlite_master WHERE type='table'")
+                    )
                 ).scalar()
             assert tables and tables > 0
             await database.drop_all()
             async with database.engine.begin() as conn:
                 tables = (
-                    await conn.execute(text("SELECT count(*) FROM sqlite_master WHERE type='table'"))
+                    await conn.execute(
+                        text("SELECT count(*) FROM sqlite_master WHERE type='table'")
+                    )
                 ).scalar()
             assert tables == 0
         finally:

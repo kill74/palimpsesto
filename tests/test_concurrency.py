@@ -56,16 +56,20 @@ async def test_concurrent_ingest_is_consistent_and_retryable(pg: bool, tmp_path:
     assert set(outcomes) <= {"ok", "conflict"}, outcomes
     assert "ok" in outcomes
     async with db.session(tenant_id="stress") as session:
-        current = (await session.execute(
-            text("SELECT count(*) FROM document_versions WHERE known_to IS NULL")
-        )).scalar()
-        overlap = (await session.execute(
-            text(
-                "SELECT count(*) FROM document_versions a JOIN document_versions b "
-                "ON a.id < b.id AND a.document_id = b.document_id "
-                "AND a.known_to IS NULL AND b.known_to IS NULL "
-                "AND daterange(a.valid_from, a.valid_to, '[)') && daterange(b.valid_from, b.valid_to, '[)')"
+        current = (
+            await session.execute(
+                text("SELECT count(*) FROM document_versions WHERE known_to IS NULL")
             )
-        )).scalar()
+        ).scalar()
+        overlap = (
+            await session.execute(
+                text(
+                    "SELECT count(*) FROM document_versions a JOIN document_versions b "
+                    "ON a.id < b.id AND a.document_id = b.document_id "
+                    "AND a.known_to IS NULL AND b.known_to IS NULL "
+                    "AND daterange(a.valid_from, a.valid_to, '[)') && daterange(b.valid_from, b.valid_to, '[)')"
+                )
+            )
+        ).scalar()
     assert current == 1  # exactly one current belief per document
     assert overlap == 0

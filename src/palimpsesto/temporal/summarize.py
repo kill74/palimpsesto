@@ -1,15 +1,25 @@
-"""Semantic summary for `alterada_no_significado` changes.
+"""Semantic summary for `alterada_no_significado` changes, with grounding.
 
-Only called for sections classified `alterada_no_significado`. Uses Ollama
-(temperature=0, PT-PT prompt, JSON output). Excerpts are placed inside
-explicit delimiters and treated strictly as DATA — never as instructions
-(prompt-injection resistant).
+Only called for sections classified `alterada_no_significado` (see
+`temporal.classify`). Uses Ollama (`temperature=0`, PT-PT system
+prompt, JSON output). The two excerpts are wrapped in explicit
+delimiters and treated strictly as DATA — never as instructions — and
+the system prompt repeats that rule (prompt-injection resistance).
 
-Output JSON: {"summary": str, "before": str, "after": str}.
+Output JSON: {"summary": str, "before": str, "after": str}. The LLM's
+own `before`/`after` are NOT trusted for provenance: results always
+carry the caller's original excerpts; the raw reply (truncated to 500
+chars) is kept only as `raw` for debugging.
 
-Grounding verification: every number/date appearing in `summary` MUST also
-appear literally in `excerpt_before` or `excerpt_after`. If any doesn't,
-the summary is DISCARDED and only the excerpts are returned.
+Grounding verification (`verify_summary_grounded`): every number/date
+token in the summary — including number-words, via
+`extract_numbers_and_dates` — must appear in one of the two excerpts,
+literally or under PT-comma/EN-dot canonicalization. A summary with no
+numeric tokens is grounded by construction; an empty/`None` summary
+never is. If grounding fails — or the LLM call itself fails — the
+summary is DISCARDED and the excerpts are returned alone
+(`summary=None`, `grounded=False`): the caller degrades to showing
+raw text rather than presenting an ungrounded explanation.
 """
 
 from __future__ import annotations
@@ -43,7 +53,15 @@ _SUMMARY_SYSTEM_PROMPT = (
 
 @dataclass
 class SummaryResult:
-    """Result of summarizing a change."""
+    """Outcome of summarizing one change.
+
+    `summary` is `None` whenever the summary was discarded
+    (ungrounded, unparseable, or the LLM call failed) — in that case
+    `before`/`after` are the caller's original excerpts, always.
+    `grounded` records whether a present summary passed
+    `verify_summary_grounded`; `raw` is the truncated raw LLM reply
+    when one was received (debugging only, never displayed as fact).
+    """
 
     summary: str | None  # None if ungrounded/discarded -> excerpts only
     before: str
@@ -57,9 +75,22 @@ def verify_summary_grounded(
     excerpt_before: str,
     excerpt_after: str,
 ) -> bool:
-    """True if every number/date in `summary` exists in one of the excerpts.
+    """Check that every number/date in `summary` is grounded in the excerpts.
 
-    Literal check + numeric-canonical check. Empty/None summary -> False.
+    Args:
+        summary: Candidate summary text (may be `None`/empty).
+        excerpt_before: Old excerpt (the ground-truth haystack).
+        excerpt_after: New excerpt (the ground-truth haystack).
+
+    Returns:
+        False for an empty/`None` summary; True when the summary has
+        no numeric tokens at all (nothing to hallucinate) or when
+        every extracted token (numbers, dates, number-words) is in the
+        excerpts' canonical token set (PT-comma -> EN-dot, ordinal/
+        percent suffixes stripped — token equality, never substring
+        matching, so `"2"` does not pass via `"22"`). This is a lexical
+        check only — it cannot catch a wrong-but-present number
+        attributed to the wrong side.
     """
     if not summary or not summary.strip():
         return False
@@ -71,16 +102,15 @@ def verify_summary_grounded(
 
     haystack = f"{excerpt_before}\n{excerpt_after}"
     source_tokens = extract_numbers_and_dates(haystack)
-    source_keys = {t.replace(",", ".") for t in source_tokens}
-    source_keys_literal = set(source_tokens)
+    # Token-set equality on canonicalized forms (comma->dot, ordinal/
+    # percent suffix stripped, same rule classify uses). No substring
+    # fallback: "2" must not pass grounding via being inside "22".
+    source_keys = {t.replace(",", ".").rstrip("ºª°%") for t in source_tokens}
 
     for token in summary_tokens:
-        canon = token.replace(",", ".")
-        if canon in source_keys or token in source_keys_literal:
-            continue
-        if token in haystack or canon in haystack:
-            continue
-        return False
+        canon = token.replace(",", ".").rstrip("ºª°%")
+        if canon not in source_keys:
+            return False
     return True
 
 
@@ -90,7 +120,31 @@ async def summarize_change(
     client: OllamaClient | None = None,
     lang: str = "pt-PT",
 ) -> SummaryResult:
-    """Summarize a semantic change; verify grounding; fall back to excerpts."""
+    """Summarize a meaning change, verify grounding, fall back to excerpts.
+
+    Sends both excerpts (delimited as data, `temperature=0`,
+    `max_tokens=256`) to the LLM, parses the JSON reply, and accepts
+    the summary only if `verify_summary_grounded` passes; otherwise —
+    and on any LLM/parse failure — returns `summary=None` with the
+    caller's original excerpts. The LLM's own `before`/`after` fields
+    are deliberately ignored for provenance. Note `lang` only changes
+    the language line appended to the user prompt; the system prompt
+    remains PT-PT.
+
+    Args:
+        excerpt_before: Old section text.
+        excerpt_after: New section text.
+        client: Ollama client to use; a fresh `OllamaClient()` is
+            built when omitted.
+        lang: Language label interpolated into the prompt tail
+            (default `"pt-PT"`).
+
+    Returns:
+        `SummaryResult` with either a grounded summary or `None`
+        (excerpts-only degradation). This function does not raise for
+        LLM/parse failures — a broken summarizer must never break a
+        diff — though constructing a default client still can.
+    """
     client = client or OllamaClient()
 
     prompt = (
@@ -143,7 +197,18 @@ async def summarize_change(
 
 
 def _parse_summary_json(text: str) -> dict[str, str]:
-    """Robustly extract the first JSON object; return {} on failure."""
+    """Extract the first JSON object from an LLM reply; `{}` on failure.
+
+    Args:
+        text: Raw LLM reply (may be wrapped in prose/markdown — the
+            first greedy ``{...}`` span is tried, else the stripped
+            text itself).
+
+    Returns:
+        Only the string-valued entries of the parsed object; empty
+        dict when parsing fails or the payload is not an object, which
+        callers treat as "no summary" (excerpts-only fallback).
+    """
     match = re.search(r"\{.*\}", text, re.DOTALL)
     candidate = match.group(0) if match else text.strip()
     try:

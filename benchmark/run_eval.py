@@ -51,6 +51,7 @@ SUPERSEDE_KEYWORDS = (
 @dataclass
 class Question:
     """Evaluation runner."""
+
     id: str
     type: str
     text: str

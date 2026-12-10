@@ -203,9 +203,7 @@ def test_ingest_folder_success(
     async def _folder(self: Any, **_kw: Any) -> list[Any]:
         return [SimpleNamespace(version_no=1), SimpleNamespace(version_no=2)]
 
-    monkeypatch.setattr(
-        "palimpsesto.ingest.pipeline.IngestionPipeline.ingest_folder", _folder
-    )
+    monkeypatch.setattr("palimpsesto.ingest.pipeline.IngestionPipeline.ingest_folder", _folder)
     result = runner.invoke(
         app,
         [
@@ -235,9 +233,7 @@ def test_ingest_document_success(
     async def _doc(self: Any, **_kw: Any) -> Any:
         return SimpleNamespace(version_no=3)
 
-    monkeypatch.setattr(
-        "palimpsesto.ingest.pipeline.IngestionPipeline.ingest_document", _doc
-    )
+    monkeypatch.setattr("palimpsesto.ingest.pipeline.IngestionPipeline.ingest_document", _doc)
     result = runner.invoke(
         app,
         ["ingest", str(path), "--doc", "D", "--valid-from", "2024-01-01", "--version-no", "3"],
@@ -246,7 +242,9 @@ def test_ingest_document_success(
     assert "Ingested version 3" in result.stdout
 
 
-def test_ingest_error_exits(runner: CliRunner, monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> None:
+def test_ingest_error_exits(
+    runner: CliRunner, monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
     from palimpsesto.ingest.pipeline import IngestionError
 
     _use_db(monkeypatch, object())
@@ -254,9 +252,7 @@ def test_ingest_error_exits(runner: CliRunner, monkeypatch: pytest.MonkeyPatch, 
     async def _boom(self: Any, **_kw: Any) -> Any:
         raise IngestionError("bad file")
 
-    monkeypatch.setattr(
-        "palimpsesto.ingest.pipeline.IngestionPipeline.ingest_document", _boom
-    )
+    monkeypatch.setattr("palimpsesto.ingest.pipeline.IngestionPipeline.ingest_document", _boom)
     path = tmp_path / "doc.md"
     path.write_text("x", encoding="utf-8")
     result = runner.invoke(app, ["ingest", str(path), "--doc", "D", "--valid-from", "2024-01-01"])
@@ -264,9 +260,7 @@ def test_ingest_error_exits(runner: CliRunner, monkeypatch: pytest.MonkeyPatch, 
     assert "Ingestion failed: bad file" in result.stdout
 
 
-def test_search_success_and_failure(
-    runner: CliRunner, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_search_success_and_failure(runner: CliRunner, monkeypatch: pytest.MonkeyPatch) -> None:
     from types import SimpleNamespace
 
     _use_db(monkeypatch, object())
@@ -313,9 +307,7 @@ def test_search_no_results(runner: CliRunner, monkeypatch: pytest.MonkeyPatch) -
     assert "No results found" in result.stdout
 
 
-def test_diff_success_and_failure(
-    runner: CliRunner, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_diff_success_and_failure(runner: CliRunner, monkeypatch: pytest.MonkeyPatch) -> None:
     from types import SimpleNamespace
 
     doc = SimpleNamespace(id=1)
@@ -366,25 +358,19 @@ def test_contradictions_list_failure(runner: CliRunner, monkeypatch: pytest.Monk
     async def _boom(**_kw: Any) -> Any:
         raise RuntimeError("list down")
 
-    monkeypatch.setattr(
-        "palimpsesto.api.routes.contradictions.list_contradictions", _boom
-    )
+    monkeypatch.setattr("palimpsesto.api.routes.contradictions.list_contradictions", _boom)
     result = runner.invoke(app, ["contradictions", "list"])
     assert result.exit_code == 1
     assert "List failed" in result.stdout
 
 
-def test_contradictions_reject_success(
-    runner: CliRunner, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_contradictions_reject_success(runner: CliRunner, monkeypatch: pytest.MonkeyPatch) -> None:
     _use_db(monkeypatch, object())
 
     async def _fake_update(**_kw: Any) -> None:
         return None
 
-    monkeypatch.setattr(
-        "palimpsesto.api.routes.contradictions.update_contradiction", _fake_update
-    )
+    monkeypatch.setattr("palimpsesto.api.routes.contradictions.update_contradiction", _fake_update)
     result = runner.invoke(app, ["contradictions", "reject", "--id", "3"])
     assert result.exit_code == 0
     assert "rejeitada" in result.stdout
@@ -396,9 +382,7 @@ def test_contradictions_update_failure(runner: CliRunner, monkeypatch: pytest.Mo
     async def _boom(**_kw: Any) -> Any:
         raise RuntimeError("update down")
 
-    monkeypatch.setattr(
-        "palimpsesto.api.routes.contradictions.update_contradiction", _boom
-    )
+    monkeypatch.setattr("palimpsesto.api.routes.contradictions.update_contradiction", _boom)
     result = runner.invoke(app, ["contradictions", "confirm", "--id", "3"])
     assert result.exit_code == 1
     assert "Update failed" in result.stdout
@@ -447,7 +431,9 @@ def test_display_ask_no_evidence_and_full() -> None:
             answer="22 dias.",
             confidence="high",
             as_of="2025-01-01",
-            sources=[SimpleNamespace(document="D", version=1, section=None, valid_from="2024-01-01")],
+            sources=[
+                SimpleNamespace(document="D", version=1, section=None, valid_from="2024-01-01")
+            ],
             warnings=[SimpleNamespace(message="atenção")],
         )
     )
@@ -527,9 +513,7 @@ def test_data_export(runner: CliRunner, monkeypatch: pytest.MonkeyPatch, tmp_pat
     assert out.read_text(encoding="utf-8") == "{}"
 
 
-def test_data_erase_document_and_tenant(
-    runner: CliRunner, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_data_erase_document_and_tenant(runner: CliRunner, monkeypatch: pytest.MonkeyPatch) -> None:
     _use_db(monkeypatch, object())
 
     async def _doc(*_a: Any, **_k: Any) -> dict[str, Any]:
@@ -540,7 +524,9 @@ def test_data_erase_document_and_tenant(
 
     monkeypatch.setattr("palimpsesto.data_lifecycle.erase_document", _doc)
     monkeypatch.setattr("palimpsesto.data_lifecycle.erase_tenant", _tenant)
-    assert runner.invoke(app, ["data", "erase", "--tenant", "t", "--document-id", "1"]).exit_code == 0
+    assert (
+        runner.invoke(app, ["data", "erase", "--tenant", "t", "--document-id", "1"]).exit_code == 0
+    )
     assert runner.invoke(app, ["data", "erase", "--tenant", "t"]).exit_code == 0
 
 
@@ -572,9 +558,7 @@ def test_data_command_value_error_exits(runner: CliRunner, monkeypatch: pytest.M
 
 def test_sync_sharepoint_requires_token(runner: CliRunner, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("PALIMPSESTO_GRAPH_TOKEN", raising=False)
-    result = runner.invoke(
-        app, ["sync", "sharepoint", "--site-id", "s", "--drive-id", "d"]
-    )
+    result = runner.invoke(app, ["sync", "sharepoint", "--site-id", "s", "--drive-id", "d"])
     assert result.exit_code == 2
     assert "Falta o token Graph" in result.stdout
 
@@ -603,12 +587,8 @@ def test_sync_sharepoint_runs(runner: CliRunner, monkeypatch: pytest.MonkeyPatch
         "palimpsesto.connectors.sharepoint.SharePointDeltaSource",
         lambda *_a, **_k: SimpleNamespace(base_url="https://graph"),
     )
-    monkeypatch.setattr(
-        "palimpsesto.connectors.sharepoint.DbSyncState", lambda *_a, **_k: object()
-    )
-    monkeypatch.setattr(
-        "palimpsesto.ingest.pipeline.IngestionPipeline", lambda *_a, **_k: object()
-    )
+    monkeypatch.setattr("palimpsesto.connectors.sharepoint.DbSyncState", lambda *_a, **_k: object())
+    monkeypatch.setattr("palimpsesto.ingest.pipeline.IngestionPipeline", lambda *_a, **_k: object())
 
     async def _sync(*_a: Any, **_k: Any) -> dict[str, int]:
         return {"ingested": 1}

@@ -58,7 +58,13 @@ async def test_unavailable_nli_is_unverified_not_negative(tmp_path, monkeypatch)
     from benchmark import eval_contradictions as ev
 
     pairs = [
-        {"id": str(i), "text_a": "a", "text_b": "b", "gold_label": "neutral", "gold_contradiction": False}
+        {
+            "id": str(i),
+            "text_a": "a",
+            "text_b": "b",
+            "gold_label": "neutral",
+            "gold_contradiction": False,
+        }
         for i in range(ev.MIN_GOLD_PAIRS)
     ]
     gold = tmp_path / "gold.yaml"

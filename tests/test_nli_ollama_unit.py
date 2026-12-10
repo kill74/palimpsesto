@@ -11,7 +11,9 @@ from palimpsesto.llm.nli import OllamaNLIClassifier, _parse_nli_json
 class _FakeClient:
     model = "m"
 
-    def __init__(self, text: str = '{"label": "contradiction", "score": 0.9}', fail: bool = False) -> None:
+    def __init__(
+        self, text: str = '{"label": "contradiction", "score": 0.9}', fail: bool = False
+    ) -> None:
         self.text = text
         self.fail = fail
         self.calls = 0
@@ -54,7 +56,11 @@ def test_build_pairs_splits_long_side() -> None:
     [
         ('{"label": "entailment", "score": 0.8}', "entailment", "ok"),
         ('{"prediction": "neutral"}', "neutral", "ok"),
-        ('{"class": "contradiction", "confidence": "x"}', "contradiction", "ok"),  # bad score -> 0.5
+        (
+            '{"class": "contradiction", "confidence": "x"}',
+            "contradiction",
+            "ok",
+        ),  # bad score -> 0.5
         ('{"no_label": 1}', "neutral", "unavailable"),
         ("not json at all", "neutral", "unavailable"),
         ('```json\n{"label": "entailment"}\n```', "entailment", "ok"),

@@ -130,6 +130,30 @@ class _PersistSession:
             if getattr(obj, "id", None) is None:
                 obj.id = 11
 
+    def begin_nested(self) -> _BeginNested:
+        return _BeginNested()
+
+    async def execute(self, _stmt: object) -> _EmptyResult:
+        return _EmptyResult()
+
+
+class _BeginNested:
+    async def __aenter__(self) -> None:
+        return None
+
+    async def __aexit__(self, *_exc: object) -> None:
+        return None
+
+
+class _EmptyResult:
+    def scalars(self) -> _EmptyScalars:
+        return _EmptyScalars()
+
+
+class _EmptyScalars:
+    def first(self) -> None:
+        return None
+
 
 @pytest.mark.asyncio
 async def test_persist_records_ids(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -149,9 +173,50 @@ async def test_persist_failure_is_not_fatal(monkeypatch: pytest.MonkeyPatch) -> 
     assert result.persisted_ids == [] and result.n_contradictions == 1
 
 
+class _ByTextNLI:
+    """Contradiction iff the premise carries the ALPHA marker."""
+
+    model = "fake-nli"
+
+    async def predict_batch(self, pairs: list[tuple[str, str]]) -> list[NLIResult]:
+        return [
+            NLIResult(label="contradiction", score=0.99)
+            if "ALPHA" in premise
+            else NLIResult(label="neutral", score=0.0)
+            for premise, _hypothesis in pairs
+        ]
+
+
+@pytest.mark.asyncio
+async def test_duplicate_pair_does_not_misassign_nli_results(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Regression: duplicate pair must not shift positional batch results.
+
+    A repeated pair in one scan must not make the NEXT pair inherit the
+    duplicate's NLI scores via positional `batch_results[bi]` consumption.
+    """
+    _patch_candidates(
+        monkeypatch,
+        [
+            _pair("ALPHA one", "BETA one"),
+            _pair("ALPHA one", "BETA one"),  # duplicate texts (boilerplate)
+            _pair("GAMMA one", "DELTA one"),
+        ],
+    )
+    svc = ContradictionService(session=object(), nli=_ByTextNLI())  # type: ignore[arg-type]
+    result = await svc.scan(as_of=date(2025, 1, 1), mode="nli_only", persist=False)
+    assert result.results[0].is_contradiction is True
+    assert result.results[1].is_contradiction is True  # served from cache
+    assert result.results[2].is_contradiction is False  # its OWN neutral result
+    assert result.n_contradictions == 2
+
+
 @pytest.mark.asyncio
 async def test_cache_evicts_oldest_entry(monkeypatch: pytest.MonkeyPatch) -> None:
-    _patch_candidates(monkeypatch, [_pair("O gato dorme.", "O cão corre."), _pair("A casa cai.", "O muro sobe.")])
+    _patch_candidates(
+        monkeypatch, [_pair("O gato dorme.", "O cão corre."), _pair("A casa cai.", "O muro sobe.")]
+    )
     nli = _FakeNLI([NLIResult(label="neutral", score=0.1)])
     svc = ContradictionService(session=object(), nli=nli)  # type: ignore[arg-type]
     svc._cache_maxsize = 1

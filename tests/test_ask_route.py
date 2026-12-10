@@ -141,7 +141,17 @@ async def test_contradiction_warnings_extracts_rows_and_survives_error() -> None
         def all(self) -> list[Any]:
             return [row]
 
+    class _SavepointCM:
+        async def __aenter__(self) -> None:
+            return None
+
+        async def __aexit__(self, *_exc: object) -> None:
+            return None
+
     class _DB:
+        def begin_nested(self) -> _SavepointCM:
+            return _SavepointCM()
+
         async def execute(self, *_a: Any, **_k: Any) -> _RowResult:
             return _RowResult()
 
@@ -149,6 +159,9 @@ async def test_contradiction_warnings_extracts_rows_and_survives_error() -> None
     assert warnings and warnings[0].contradiction_id == 7
 
     class _Boom:
+        def begin_nested(self) -> _SavepointCM:
+            return _SavepointCM()
+
         async def execute(self, *_a: Any, **_k: Any) -> None:
             raise RuntimeError("db down")
 

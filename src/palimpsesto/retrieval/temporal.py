@@ -1,4 +1,45 @@
-"""Temporal retrieval engine with hybrid search (BM25 + vectors)."""
+"""Temporal retrieval engine with hybrid search (BM25 + vectors).
+
+Purpose: find document chunks valid at a given valid-time date, *as
+believed* at a given knowledge-time instant (bitemporal), optionally
+restricted to the caller's tenant. This module is the read path for
+search/ask: it selects candidate versions with a SQL CTE, runs one of
+three ranking modes over their chunks, and enriches hits back into
+`SearchResult`s.
+
+Design decisions and invariants:
+
+- Bitemporal belief (`_get_valid_versions`): a version row is a candidate
+  only if its knowledge interval covers `known_at`
+  (`known_from <= known_at < known_to`, with open `known_to` = current
+  belief). Inside the CTE, `eff_valid_to` reconstructs what the row's
+  valid-time end *was believed to be* at `known_at`: a row already
+  closed in knowledge keeps its stored `valid_to`; a still-open row is
+  treated as having no valid-time end — *except* the future-successor
+  cap (see the method docstring), which stops a predecessor and its
+  already-known successor from both matching beyond the successor's
+  start. Re-querying a past knowledge instant is therefore stable after
+  later corrections (ADR 0002). Revoked versions (`status='revogada'`)
+  never match.
+- Modes by `hybrid_alpha`: `0` = pure BM25 (`ts_rank` over the Portuguese
+  `tsv` column), `1` = pure vector (pgvector cosine), anything else =
+  hybrid SQL blending both terms (`alpha` weights the vector term).
+  Explicit `0`/`1` per-call or per-instance overrides are respected
+  (`is not None` checks — `0` is a meaningful mode, not "unset").
+- Degradation when embeddings are unavailable (Ollama down, breaker
+  open, empty or wrong-dimension vector — see `_get_embedding`): vector
+  mode returns `[]`; hybrid mode falls back to BM25-only; BM25 mode is
+  unaffected. Embedding failure never fails the whole search.
+- `min_score` filtering happens in Python *after* the SQL `LIMIT`, so a
+  search may legitimately return fewer than `top_k` rows.
+- Tenant scoping: every SQL statement takes `raw_tenant_params` and
+  applies `tenant_id = COALESCE(:tenant_id, tenant_id)` — pinned to the
+  session tenant when set, unscoped when `None` (trusted/internal or
+  pre-tenant contexts).
+- The `VECTOR_SQL`/`HYBRID_SQL` constants stay at module level so their
+  text (and the positional column contract of the results — score is
+  column index 6) is unit-testable without a database.
+"""
 
 from __future__ import annotations
 
@@ -6,7 +47,7 @@ import logging
 import re
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
-from typing import Any, cast
+from typing import Any
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,6 +60,10 @@ _TSQUERY_SAFE_RE = re.compile(r"[^\w\-]", re.UNICODE)
 # Raw SQL kept at module level so compilation is unit-testable. PostgreSQL
 # casts MUST use `CAST(:param AS type)`: `text()` cannot parse `:param::type`
 # (the `::` swallows the bind and asyncpg then rejects the literal `:`).
+# Positional contract: the SELECT column order below is load-bearing —
+# `_vector_search`/`_hybrid_search` read `row[6]` as the score and
+# `_bm25_search` reads the same index for `ts_rank`. Reordering columns
+# here silently corrupts scores.
 VECTOR_SQL = """
     SELECT
         c.id,
@@ -46,15 +91,15 @@ HYBRID_SQL = """
         c.position,
         c.page,
         c.text,
-        (1 - (c.embedding <=> CAST(:query_embedding AS vector))) * :alpha +
-        ts_rank(c.tsv, to_tsquery('portuguese', :tsquery)) * (1 - :alpha) AS score,
+        COALESCE(1 - (c.embedding <=> CAST(:query_embedding AS vector)), 0.0) * :alpha +
+        COALESCE(ts_rank(c.tsv, to_tsquery('portuguese', :tsquery)), 0.0) * (1 - :alpha) AS score,
         c.text_source,
         c.ocr_confidence
     FROM chunks c
     WHERE c.version_id = ANY(:version_ids)
       AND (c.tsv @@ to_tsquery('portuguese', :tsquery) OR c.embedding IS NOT NULL)
       AND c.tenant_id = COALESCE(:tenant_id, c.tenant_id)
-    ORDER BY score DESC
+    ORDER BY score DESC NULLS LAST
     LIMIT :limit
 """
 
@@ -63,7 +108,30 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class SearchResult:
-    """Result from retrieval search."""
+    """One retrieved chunk, enriched with its document/version provenance.
+
+    Attributes:
+        chunk_id: `chunks.id` of the hit.
+        document_id: Owning document (from the belief CTE row).
+        document_title: Owning document title at belief time.
+        version_id: `document_versions.id` the chunk belongs to.
+        version_no: Human version number within the document.
+        valid_from: Version valid-time start (stored value).
+        valid_to: Version stored valid-time end, or `None` if open-ended.
+            This is the *stored* end, not the CTE's `eff_valid_to`: a row
+            selected under historical belief may show a later stored end.
+        section: Chunk section heading, if any.
+        position: Chunk position within its version.
+        page: Source page, if known.
+        text: Chunk text.
+        score: Ranking score in the mode's units (BM25 `ts_rank`, vector
+            cosine similarity, or the hybrid blend) — not comparable
+            across modes.
+        text_source: `"native"` (embedded text) or OCR-derived source.
+        ocr_confidence: OCR confidence in [0, 1], or `None` when not OCR.
+        metadata: Search provenance set by `_enrich_results`, currently
+            `{"search_type": "bm25"|"vector"|"hybrid"}`.
+    """
 
     chunk_id: int
     document_id: int
@@ -83,16 +151,34 @@ class SearchResult:
 
     @property
     def low_confidence(self) -> bool:
-        """True when OCR confidence is below the review threshold."""
+        """Whether OCR text should be flagged for human review.
+
+        True only when an OCR confidence is present *and* below 0.6;
+        native-text chunks (`ocr_confidence is None`) are never flagged.
+        """
         return self.ocr_confidence is not None and self.ocr_confidence < 0.6
 
 
 class RetrievalError(Exception):
-    """Error during retrieval."""
+    """Retrieval failure surfaced to callers of `TemporalRetriever.search`.
+
+    Wraps any failure inside the search body (version selection, ranking
+    SQL, enrichment), chained from the original exception. Deliberately
+    NOT raised for: invalid `known_as_of` (plain `ValueError`, raised
+    before the try block), "no valid versions" (empty result), or
+    unavailable embeddings (degraded ranking, see module docstring).
+    """
 
 
 class TemporalRetriever:
-    """Retrieval engine with temporal filtering and hybrid search."""
+    """Bitemporal, tenant-scoped hybrid retriever over document chunks.
+
+    Stateless apart from the bound async session and the resolved knobs
+    below; construct one per request/session. Thread/async safety follows
+    the session's: concurrent searches on one instance share the session
+    and must tolerate interleaved statement execution (no cross-call
+    mutable state is kept on `self`).
+    """
 
     def __init__(
         self,
@@ -102,7 +188,23 @@ class TemporalRetriever:
         min_score: float | None = None,
         hybrid_alpha: float | None = None,
     ) -> None:
-        """Bind session; retrieval knobs default to settings."""
+        """Bind an async session and resolve retrieval knobs.
+
+        Args:
+            session: Async SQLAlchemy session used for all queries
+                (its tenant context feeds `raw_tenant_params`).
+            embedding_dim: Expected embedding dimension; `_get_embedding`
+                validates returned vectors against this value (defaulting
+                to `settings.embedding_dim` via the `is not None` check).
+            top_k: Default SQL `LIMIT` per search.
+            min_score: Default post-query score floor (mode units).
+            hybrid_alpha: Default mode/blend selector: `0` BM25-only,
+                `1` vector-only, otherwise the hybrid blend weight.
+
+        All knobs use explicit `is not None` checks (see inline comment):
+        an explicit `hybrid_alpha=0` or `min_score=0` is a real choice and
+        must not fall back to settings via a falsy `or`.
+        """
         self.session = session
         # `is None`: an explicit 0 (BM25-only / no floor) is a valid value and
         # must not fall back to the settings default (falsy `or` bug).
@@ -120,22 +222,39 @@ class TemporalRetriever:
         hybrid_alpha: float | None = None,
         known_as_of: datetime | None = None,
     ) -> list[SearchResult]:
-        """Search for relevant chunks.
+        """Search chunks valid at `as_of`, as believed at `known_as_of`.
+
+        Pipeline: validate `known_as_of` -> select belief versions
+        (`_get_valid_versions`; none -> `[]` without ranking) -> rank
+        their chunks in the mode chosen by `hybrid_alpha` -> enrich hits
+        with document provenance. Per-call knobs override instance
+        defaults via `is not None`, so `hybrid_alpha=0` (BM25-only) and
+        `min_score=0` are honoured. Embedding unavailability degrades by
+        mode instead of failing (vector -> `[]`, hybrid -> BM25-only).
 
         Args:
-            query: Search query.
-            as_of: Valid-time date for filtering (if None, uses current date).
-            top_k: Number of results to return.
-            min_score: Minimum similarity score.
-            hybrid_alpha: Weight for hybrid search (0=BM25, 1=vector).
-            known_as_of: Knowledge-time instant (UTC); None = now (current belief).
+            query: Free-text query (embedded and/or converted to a
+                sanitised OR tsquery, depending on mode).
+            as_of: Valid-time date to search at; `None` means today.
+            top_k: SQL limit before `min_score` filtering (results may
+                therefore be fewer than `top_k`).
+            min_score: Score floor in the active mode's units.
+            hybrid_alpha: `0` = BM25-only, `1` = vector-only, any other
+                value = hybrid blend weighted toward vector by `alpha`.
+            known_as_of: Knowledge-time instant; `None` means now
+                (current belief). Must be timezone-aware and not in the
+                future — there is no "belief" from future instants.
 
         Returns:
-            List of search results.
+            `SearchResult`s ordered by the ranking SQL (score-ranked,
+            not necessarily sorted after Python-side filtering/enrichment;
+            enrichment preserves ranking order).
 
         Raises:
-            RetrievalError: If the underlying retrieval query fails.
-            ValueError: If `known_as_of` is naive or in the future.
+            ValueError: If `known_as_of` is naive or in the future. Raised
+                before the guarded body, so it is NOT wrapped.
+            RetrievalError: On any failure inside version selection,
+                ranking, or enrichment (chained from the cause).
         """
         top_k = top_k if top_k is not None else self.top_k
         min_score = min_score if min_score is not None else self.min_score
@@ -148,28 +267,22 @@ class TemporalRetriever:
             raise ValueError("known_as_of must not be in the future")
 
         try:
-            # Get valid versions at as_of date, as believed at known_at
             valid_versions = await self._get_valid_versions(as_of, known_at)
             if not valid_versions:
                 logger.info(f"No valid versions at {as_of}")
                 return []
 
-            version_ids = [v[0] for v in valid_versions]  # Extract version IDs
+            version_ids = [v[0] for v in valid_versions]
 
-            # Perform hybrid search
             if hybrid_alpha == 0:
-                # Pure BM25 search
                 results = await self._bm25_search(query, version_ids, top_k, min_score)
             elif hybrid_alpha == 1:
-                # Pure vector search
                 results = await self._vector_search(query, version_ids, top_k, min_score)
             else:
-                # Hybrid search
                 results = await self._hybrid_search(
                     query, version_ids, top_k, min_score, hybrid_alpha
                 )
 
-            # Enrich results with document information
             return await self._enrich_results(results, valid_versions)
 
         except Exception as e:
@@ -181,10 +294,38 @@ class TemporalRetriever:
     ) -> list[tuple[Any, ...]]:
         """Versions valid at `as_of`, as believed at `known_at` (tenant-scoped).
 
-        Historical valid-time reconstruction: a row whose knowledge interval
-        was still open at `known_at` is treated as having an open `valid_to`
-        (it was not closed yet), so re-querying a past instant is stable after
-        later corrections (ADR 0002).
+        The `belief` CTE first keeps only rows whose knowledge interval
+        covers `known_at`, then computes `eff_valid_to` — the valid-time
+        end *as believed then* — with three branches:
+
+        1. Row already closed in knowledge (`known_to <= known_at`): keep
+           its stored `valid_to` (that closing was already known).
+        2. Row still open in knowledge (`known_to IS NULL`) but capped by
+           an already-known successor (`s.valid_from = dv.valid_to` and
+           `s.known_from <= known_at`, same document/tenant): honour the
+           cap. Without this exception a future-scheduled successor and
+           its predecessor would both match `as_of` beyond the successor's
+           start.
+        3. Otherwise: `NULL` (open-ended as believed then) — a row whose
+           knowledge interval was still open at `known_at` was not yet
+           closed, even if a later correction has since closed it. This
+           is what makes re-querying a past instant stable (ADR 0002).
+
+        The outer query then requires `valid_from <= as_of <
+        eff_valid_to` (end-exclusive), excludes `status='revogada'`, and
+        applies the session tenant via `COALESCE(:tenant_id, ...)`.
+        Rows are `(id, document_id, version_no, valid_from, valid_to,
+        status, title)` — note `valid_to` here is the *stored* end; the
+        effective end only gates selection. `_enrich_results` depends on
+        these positional indices.
+
+        Args:
+            as_of: Valid-time date to test inclusion for.
+            known_at: Knowledge-time instant; `None` means now (UTC).
+
+        Returns:
+            Believed-valid version rows ordered by `(document_id,
+            version_no)`.
         """
         known_at = known_at or datetime.now(UTC)
         tenant_params = raw_tenant_params(self.session)
@@ -197,8 +338,21 @@ class TemporalRetriever:
                     dv.valid_from,
                     dv.valid_to,
                     dv.status,
-                    CASE WHEN dv.known_to IS NULL OR dv.known_to > :known_at
-                         THEN NULL ELSE dv.valid_to END AS eff_valid_to
+                    CASE
+                         WHEN dv.known_to IS NULL AND dv.valid_to IS NOT NULL
+                              AND EXISTS (
+                                  SELECT 1 FROM document_versions s
+                                  WHERE s.document_id = dv.document_id
+                                    AND s.tenant_id = dv.tenant_id
+                                    AND s.id != dv.id
+                                    AND s.valid_from = dv.valid_to
+                                    AND s.known_from <= :known_at
+                                    AND (s.known_to IS NULL OR :known_at < s.known_to)
+                                    AND s.status != 'revogada'
+                              )
+                         THEN dv.valid_to
+                         ELSE NULL
+                    END AS eff_valid_to
                 FROM document_versions dv
                 WHERE dv.known_from <= :known_at
                   AND (dv.known_to IS NULL OR :known_at < dv.known_to)
@@ -231,11 +385,26 @@ class TemporalRetriever:
         top_k: int,
         min_score: float,
     ) -> list[dict[str, Any]]:
-        """Perform BM25 (full-text) search."""
+        """Rank with `ts_rank` over the Portuguese `tsv` column only.
+
+        Needs no embedding, so this is also the degradation target for
+        hybrid mode. Rows at or above `min_score` are returned as dicts
+        (see `_vector_search` for the shared dict contract) with
+        `type="bm25"`; filtering happens after the SQL `LIMIT`.
+
+        Args:
+            query: Free text converted by `_build_tsquery`.
+            version_ids: Believed-valid versions to search within.
+            top_k: SQL row limit before score filtering.
+            min_score: Minimum `ts_rank` to keep.
+
+        Returns:
+            Score-filtered chunk dicts, best rank first (SQL order).
+            `[]` immediately when `version_ids` is empty.
+        """
         if not version_ids:
             return []
 
-        # Convert query to tsquery
         tsquery = self._build_tsquery(query)
         tenant_params = raw_tenant_params(self.session)
 
@@ -267,10 +436,10 @@ class TemporalRetriever:
         result = await self.session.execute(query_sql, params)
         rows = result.fetchall()
 
-        # Filter by minimum score
+        # `row[6]` is `ts_rank` (see the positional contract on VECTOR_SQL).
         results = []
         for row in rows:
-            score = row[6]  # rank is the 7th column (0-indexed: 6)
+            score = row[6]
             if score >= min_score:
                 results.append(
                     {
@@ -296,11 +465,31 @@ class TemporalRetriever:
         top_k: int,
         min_score: float,
     ) -> list[dict[str, Any]]:
-        """Perform vector (cosine similarity) search."""
+        """Rank by pgvector cosine similarity (`VECTOR_SQL`).
+
+        Degradation: returns `[]` (without touching SQL) when the query
+        embedding is unavailable — empty version set, Ollama failure, or
+        dimension mismatch (see `_get_embedding`). Only chunks with a
+        non-NULL embedding participate (SQL-side).
+
+        The return-dict contract is shared by `_bm25_search` and
+        `_hybrid_search`: keys `chunk_id`, `version_id`, `section`,
+        `position`, `page`, `text`, `score`, `text_source`,
+        `ocr_confidence`, and `type` (the mode name, later surfaced as
+        `metadata["search_type"]`).
+
+        Args:
+            query: Text embedded via `_get_embedding`.
+            version_ids: Believed-valid versions to search within.
+            top_k: SQL row limit before score filtering.
+            min_score: Minimum cosine similarity to keep.
+
+        Returns:
+            Score-filtered chunk dicts in SQL similarity order.
+        """
         if not version_ids:
             return []
 
-        # Get query embedding from Ollama
         query_embedding = await self._get_embedding(query)
         if not query_embedding:
             return []
@@ -317,10 +506,10 @@ class TemporalRetriever:
         result = await self.session.execute(query_sql, params)
         rows = result.fetchall()
 
-        # Filter by minimum score
+        # `row[6]` is cosine similarity (see the positional contract).
         results = []
         for row in rows:
-            score = float(row[6])  # similarity is the 7th column
+            score = float(row[6])
             if score >= min_score:
                 results.append(
                     {
@@ -347,18 +536,36 @@ class TemporalRetriever:
         min_score: float,
         alpha: float,
     ) -> list[dict[str, Any]]:
-        """Perform hybrid search combining BM25 and vector search."""
+        """Rank with the blended score in `HYBRID_SQL`, or degrade to BM25.
+
+        Blend: `alpha * cosine_similarity + (1 - alpha) * ts_rank`, over
+        chunks matching the tsquery OR carrying an embedding (a purely
+        vector-matched chunk simply contributes a zero rank term).
+        Degradation: when `_get_embedding` yields nothing, this delegates
+        wholesale to `_bm25_search` with the same `top_k`/`min_score`, so
+        hybrid callers still get keyword results during an Ollama outage.
+
+        Args:
+            query: Text both embedded and converted to a tsquery.
+            version_ids: Believed-valid versions to search within.
+            top_k: SQL row limit before score filtering.
+            min_score: Minimum blended score to keep (note the BM25
+                fallback applies the same numeric floor to `ts_rank`,
+                whose scale differs from the blend's).
+            alpha: Vector weight in (0, 1) excluding the pure modes,
+                which `search` routes elsewhere.
+
+        Returns:
+            Score-filtered chunk dicts (`type="hybrid"`, or `"bm25"` on
+            the fallback path), best score first.
+        """
         if not version_ids:
             return []
 
-        # Get query embedding from Ollama
         query_embedding = await self._get_embedding(query)
-
-        # Convert query to tsquery
         tsquery = self._build_tsquery(query)
 
         if query_embedding:
-            # Hybrid search with both BM25 and vector
             tenant_params = raw_tenant_params(self.session)
             query_sql = text(HYBRID_SQL)
 
@@ -372,15 +579,18 @@ class TemporalRetriever:
             params.update(tenant_params)
             result = await self.session.execute(query_sql, params)
         else:
-            # Fall back to BM25 only
             return await self._bm25_search(query, version_ids, top_k, min_score)
 
         rows = result.fetchall()
 
-        # Filter by minimum score
+        # `row[6]` is the blended score (see the positional contract).
+        # Defensive: a NULL score (should be impossible with the COALESCE
+        # above) skips the row instead of crashing the whole search.
         results = []
         for row in rows:
-            score = float(row[6])  # score is the 7th column
+            if row[6] is None:
+                continue
+            score = float(row[6])
             if score >= min_score:
                 results.append(
                     {
@@ -400,29 +610,68 @@ class TemporalRetriever:
         return results
 
     async def _get_embedding(self, text_content: str) -> list[float] | None:
-        """Get embedding vector from Ollama."""
-        import httpx
+        """Get a query embedding via a fresh `OllamaClient` (retries + breaker).
+
+        A fresh client per call is fine because all resilience state is in
+        the module-global breaker (keyed by origin), and the client uses
+        settings defaults. Every failure mode degrades to `None` (logged
+        as a warning) rather than raising, so the caller can degrade by
+        mode: transport/breaker errors, an empty vector, and — critically
+        — a wrong-dimension vector, which would otherwise reach the
+        pgvector `CAST` and fail the whole query. The dimension check
+        compares against this retriever's `embedding_dim` (constructor
+        argument, defaulting to `settings.embedding_dim`).
+
+        Args:
+            text_content: Query text to embed.
+
+        Returns:
+            Embedding of exactly `self.embedding_dim` floats, or
+            `None` when unavailable/unusable.
+        """
+        from palimpsesto.llm.client import OllamaClient
 
         try:
-            async with httpx.AsyncClient() as client:
-                response = await client.post(
-                    f"{settings.ollama_base_url}/api/embeddings",
-                    json={
-                        "model": settings.embedding_model,
-                        "prompt": text_content,
-                    },
-                    timeout=30.0,
-                )
-                response.raise_for_status()
-                data = response.json()
-                return cast("list[float] | None", data.get("embedding"))
-        except Exception as e:
+            vec = await OllamaClient().embed(text_content)
+        except Exception as e:  # noqa: BLE001 - degraded search, logged below
             logger.warning(f"Failed to get embedding: {e}")
             return None
+        if not vec:
+            return None
+        if len(vec) != self.embedding_dim:
+            logger.warning(
+                "Embedding dimension mismatch: got %s, expected %s",
+                len(vec),
+                self.embedding_dim,
+            )
+            return None
+        return vec
 
     def _build_tsquery(self, query: str) -> str:
-        """Convert query text to tsquery format."""
-        # Simple approach: convert words to tsquery with OR
+        r"""Build a safe OR tsquery string from free-text `query`.
+
+        Safety invariant: the returned string is a well-formed Portuguese
+        `to_tsquery` operand built only from word characters and hyphens
+        joined by ` | `. User input can therefore never inject tsquery
+        operators (`&`, `|`, `!`, `<->`, `:*`, parentheses, quotes) or
+        produce a syntax error: every token is stripped of characters
+        outside `[^\w-]` (Unicode `\w`, so PT-PT accented letters are
+        kept), and tokens that become empty are dropped. If nothing
+        survives — e.g. a query of pure punctuation — a literal
+        `placeholder_no_match` term is returned, which simply matches no
+        chunk instead of yielding an empty/invalid tsquery. Hyphens
+        inside words are preserved (they are not operator syntax here).
+
+        Stop words: common PT-PT + EN function words are dropped first;
+        if that would empty the query, all original words are kept as a
+        fallback. Duplicate words are not deduplicated.
+
+        Args:
+            query: Raw user query text.
+
+        Returns:
+            Sanitised ` | `-joined tsquery operand string.
+        """
         words = query.lower().split()
         # Remove common stop words (PT-PT + EN)
         stop_words = {
@@ -477,8 +726,27 @@ class TemporalRetriever:
         results: list[dict[str, Any]],
         valid_versions: list[tuple[Any, ...]],
     ) -> list[SearchResult]:
-        """Enrich search results with document information."""
-        # Create a map of version_id to version info
+        """Join ranked chunk dicts back to their believed-valid versions.
+
+        `valid_versions` rows are the belief-CTE tuples
+        `(id, document_id, version_no, valid_from, valid_to, status,
+        title)`; this reads them positionally (`[1]` document, `[2]`
+        version number, `[3]`/`[4]` stored validity, `[6]` title). A hit
+        whose `version_id` is absent from the map is silently dropped —
+        it cannot happen when `results` were searched over exactly these
+        versions, so absence means an internal contract break, not a
+        user-visible condition. Ranking order is preserved, and each
+        result's mode is recorded as `metadata={"search_type": type}`.
+
+        Args:
+            results: Chunk dicts from a `_bm25_search`/`_vector_search`/
+                `_hybrid_search` call.
+            valid_versions: Rows from `_get_valid_versions` for the same
+                search.
+
+        Returns:
+            `SearchResult`s in the input ranking order.
+        """
         version_map = {v[0]: v for v in valid_versions}
 
         enriched = []

@@ -1,4 +1,44 @@
-"""Database models using SQLAlchemy 2.0 with type annotations."""
+"""SQLAlchemy 2.0 ORM models: documents, versions, chunks, contradictions.
+
+Design invariants
+-----------------
+Bitemporal time (``DocumentVersion``). Every version carries two
+independent half-open ranges:
+
+* Valid time ``[valid_from, valid_to)`` — when the content legally
+  applies. ``valid_to IS NULL`` means open-ended (in force until further
+  notice), never "unknown".
+* Knowledge (transaction) time ``[known_from, known_to)`` — when the
+  system held this belief. ``known_to IS NULL`` means *current belief*;
+  a successor belief closes the predecessor by setting its ``known_to``
+  (the superseded row is kept so "what did we believe on date X?" stays
+  answerable — see ``docs/adr/0002-bitemporal-known-time.md``).
+
+Where constraints live (important drift boundary): the ORM declares the
+uniqueness rules, ``ck_valid_to_after_valid_from``
+(``valid_to > valid_from`` when set) and ``ck_chunks_different``, plus
+the contradiction indexes. The knowledge-interval check
+``ck_dv_known_interval`` (``known_to > known_from``), the current-belief
+exclusion constraint ``excl_dv_current_valid_overlap`` (no two
+current-belief rows of one document may have overlapping valid ranges;
+GiST + ``btree_gist``, migration 006) and ``idx_dv_document_valid_known``
+exist **only in migrated PostgreSQL databases**. A database built with
+``Base.metadata.create_all()`` (SQLite tests) therefore has *weaker*
+guarantees than production: application code must not assume the
+database rejects overlapping current-belief ranges there.
+
+Tenant scoping: every product table carries ``tenant_id`` with a Python
+and server default of ``"default"`` so unscoped (test/CLI) inserts keep
+working; tenant-scoped sessions overwrite/verify it (see
+``palimpsesto.db.session``). ``EvalRun`` is the one deliberate exception
+— it is global benchmarking state, so tenant discovery in data-lifecycle
+(export/erasure) naturally skips it.
+
+Relationships use SQLAlchemy's default ``lazy="select"`` on purpose:
+eager ``selectin`` loading would drag every version (and, once touched,
+every chunk with its 1024-dim embedding) into each parent query even
+though production code reads these collections only on explicit demand.
+"""
 
 from __future__ import annotations
 
@@ -14,6 +54,7 @@ from sqlalchemy import (
     Enum,
     Float,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
@@ -30,18 +71,34 @@ from sqlalchemy.orm import (
 
 
 class Base(DeclarativeBase):
-    """Base class for all database models."""
+    """Registry base holding the metadata of every table in this module.
+
+    ``Base.metadata`` is the single table registry consumed by Alembic
+    autogenerate, ``create_all``/``drop_all``, and data-lifecycle's
+    tenant-table discovery (export/erasure add a table automatically by
+    adding a ``tenant_id`` column — see ``palimpsesto.data_lifecycle``).
+    """
 
     pass
 
 
-# SQLite (unit tests) cannot autoincrement BIGINT primary keys; Postgres
-# keeps BIGINT, matching migration 001.
+# SQLite (unit tests) cannot autoincrement BIGINT primary keys, so the PK
+# type degrades to INTEGER there; PostgreSQL keeps BIGINT, matching
+# migration 001. Only PK columns use this variant — FK columns stay
+# BigInteger, which SQLite tolerates via type affinity.
 BigIntId = BigInteger().with_variant(Integer, "sqlite")
 
 
 class VersionStatus(str, enum.Enum):
-    """Status of a document version."""
+    """Lifecycle status of a ``DocumentVersion``, stored by value in the DB.
+
+    ``AGENDADA`` = scheduled (``valid_from`` is in the future);
+    ``VIGENTE`` = currently in force; ``SUBSTITUIDA`` = replaced by a
+    successor version; ``REVOGADA`` = revoked/withdrawn. Ingestion drives
+    the transitions (see ``ingest/pipeline.py``); the enum itself enforces
+    nothing beyond the stored value, and retrieval filters on valid time
+    ranges rather than trusting this column alone.
+    """
 
     AGENDADA = "agendada"
     VIGENTE = "vigente"
@@ -50,7 +107,14 @@ class VersionStatus(str, enum.Enum):
 
 
 class ContradictionStatus(str, enum.Enum):
-    """Status of a contradiction candidate."""
+    """Review lifecycle of a ``Contradiction`` candidate, stored by value.
+
+    ``CANDIDATA`` (machine-detected) may go to ``PENDENTE`` (awaiting or
+    under human review) or ``DESCARTADA``; ``PENDENTE`` resolves to
+    ``CONFIRMADA`` or ``REJEITADA``; a confirmed contradiction can later
+    become ``RESOLVIDA`` or be sent back to ``PENDENTE``. The allowed
+    transitions live in ``contradictions/states.py``, not in this enum.
+    """
 
     CANDIDATA = "candidata"
     PENDENTE = "pendente"
@@ -61,7 +125,14 @@ class ContradictionStatus(str, enum.Enum):
 
 
 class Document(Base):
-    """A document entity (e.g., 'Regulamento de Férias')."""
+    """A logical document (e.g. 'Regulamento de Férias') owning its versions.
+
+    Identity is ``(tenant_id, title)``: titles must be unique per tenant
+    (``uq_documents_tenant_title``), which is what file/URL ingestion
+    upserts against. Content lives on ``DocumentVersion`` rows — this
+    table holds only identity/provenance (``source_uri``), so deleting a
+    document cascades to versions, chunks and contradictions.
+    """
 
     __tablename__ = "documents"
     __table_args__ = (UniqueConstraint("tenant_id", "title", name="uq_documents_tenant_title"),)
@@ -77,21 +148,41 @@ class Document(Base):
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
 
-    # Relationships
+    # Default lazy="select" (no eager loading): production code never
+    # reads this collection implicitly, and selectin would silently drag
+    # every version — and, once versions are loaded, their chunks with
+    # 1024-dim embeddings — into every Document query.
     versions: Mapped[list[DocumentVersion]] = relationship(
         "DocumentVersion",
         back_populates="document",
         cascade="all, delete-orphan",
-        lazy="selectin",
     )
 
     def __repr__(self) -> str:
-        """Developer-friendly repr."""
+        """Return a debug representation identifying the row."""
         return f"<Document(id={self.id}, title='{self.title}')>"
 
 
 class DocumentVersion(Base):
-    """A specific version of a document with temporal validity."""
+    """One content revision of a ``Document``, with bitemporal ranges.
+
+    ``version_no`` is unique per document (``uq_document_version``) and
+    ``content_hash`` fingerprints the content. Two ranges describe it:
+
+    * Valid time ``[valid_from, valid_to)`` (dates): when this content
+      applies. ``valid_to=None`` is open-ended. The ORM check
+      ``ck_valid_to_after_valid_from`` rejects empty/inverted ranges
+      (``valid_to`` must be strictly after ``valid_from`` when set).
+    * Knowledge time ``[known_from, known_to)`` (timestamps): when the
+      system believed this row. ``known_to=None`` = current belief.
+      Closing a belief sets ``known_to`` instead of deleting the row, so
+      historical ("as known at T") queries remain possible. The matching
+      check constraint and the current-belief overlap exclusion exist
+      only in PostgreSQL migration 006 — see the module docstring.
+
+    ``supersedes_id`` points at the version this one replaces (its
+    knowledge-time predecessor), independently of the valid-time chain.
+    """
 
     __tablename__ = "document_versions"
     __table_args__ = (
@@ -117,7 +208,10 @@ class DocumentVersion(Base):
         DateTime(timezone=True), server_default=func.now()
     )
     # Knowledge (transaction) time [known_from, known_to): known_to NULL = current
-    # belief. See docs/adr/0002-bitemporal-known-time.md.
+    # belief. known_from defaults to ingestion time (server_default now())
+    # and is normally backfilled from ingested_at by migration 006; rows
+    # are closed (known_to set) when a successor belief is learned, never
+    # deleted. See docs/adr/0002-bitemporal-known-time.md.
     known_from: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
@@ -132,7 +226,7 @@ class DocumentVersion(Base):
     )
     raw_path: Mapped[str | None] = mapped_column(Text)
 
-    # Relationships
+    # Relationships (default lazy="select" — see the note on Document).
     document: Mapped[Document] = relationship("Document", back_populates="versions")
     supersedes: Mapped[DocumentVersion | None] = relationship(
         "DocumentVersion", remote_side=[id], foreign_keys=[supersedes_id]
@@ -141,11 +235,10 @@ class DocumentVersion(Base):
         "Chunk",
         back_populates="version",
         cascade="all, delete-orphan",
-        lazy="selectin",
     )
 
     def __repr__(self) -> str:
-        """Developer-friendly repr."""
+        """Return a debug representation identifying the row."""
         return (
             f"<DocumentVersion(id={self.id}, doc={self.document_id}, "
             f"v={self.version_no}, valid_from={self.valid_from}, "
@@ -153,14 +246,40 @@ class DocumentVersion(Base):
         )
 
     def is_valid_at(self, d: date) -> bool:
-        """Check if this version is valid at date d."""
+        """Return whether this version's valid-time range covers ``d``.
+
+        Pure predicate over the already-loaded row: valid time is the
+        half-open range ``[valid_from, valid_to)``, so ``valid_from``
+        itself counts as valid and ``valid_to`` itself does not; a
+        ``None`` ``valid_to`` is open-ended. It deliberately ignores
+        knowledge time (``known_from``/``known_to``) and ``status`` —
+        "valid *and believed* at" filters are the caller's job (see
+        ``retrieval/temporal.py``).
+
+        Args:
+            d: Date to test against the valid-time range.
+
+        Returns:
+            True iff ``valid_from <= d < valid_to`` (or ``valid_to`` is
+            NULL and ``d >= valid_from``).
+        """
         if d < self.valid_from:
             return False
         return not (self.valid_to is not None and d >= self.valid_to)
 
 
 class Chunk(Base):
-    """A text chunk extracted from a document version."""
+    """A text segment of a ``DocumentVersion``, with its embedding.
+
+    ``position`` orders chunks within the version; ``page``/``section``
+    locate the text for citations. ``text_source`` is ``"native"`` for
+    embedded text or ``"ocr"`` for OCR-extracted text, in which case
+    ``ocr_confidence``/``ocr_engine`` record provenance (both NULL for
+    native text) so low-confidence pages can be flagged downstream.
+
+    ``embedding`` is fixed at 1024 dimensions (the ``bge-m3`` width);
+    changing ``PALIMPSESTO_EMBEDDING_DIM`` does not resize this column.
+    """
 
     __tablename__ = "chunks"
 
@@ -188,15 +307,40 @@ class Chunk(Base):
     version: Mapped[DocumentVersion] = relationship("DocumentVersion", back_populates="chunks")
 
     def __repr__(self) -> str:
-        """Developer-friendly repr."""
+        """Return a debug representation identifying the row."""
         return f"<Chunk(id={self.id}, version={self.version_id}, section='{self.section}')>"
 
 
 class Contradiction(Base):
-    """A detected contradiction between two chunks."""
+    """A detected contradiction between two chunks (``chunk_a`` vs ``chunk_b``).
+
+    ``ck_chunks_different`` forbids self-contradictions. ``nli_score`` /
+    ``nli_label`` hold the primary NLI verdict; the Phase-3 additive
+    fields record how it was reached: ``nli_status``/``mode`` (backend
+    and detection mode), the directional scores ``nli_score_ab``
+    (A→B) and ``nli_score_ba`` (B→A) — NLI is asymmetric, so both
+    directions are kept — ``as_of`` (the valid date the comparison was
+    made as-of, when the detector was run temporally), and ``signals``
+    (JSON list of what fired, e.g. ``nli_contradiction``,
+    ``numeric_conflict``, ``nli_unavailable``).
+
+    Indexes serve the hot reads: ``chunk_a_id+status`` /
+    ``chunk_b_id+status`` for the /ask warning lookup (contradictions
+    touching the chunks about to be cited) and
+    ``tenant_id+status+created_at`` for tenant-scoped list
+    filtering/ordering. They are declared here and in migration 010 for
+    already-migrated databases.
+    """
 
     __tablename__ = "contradictions"
-    __table_args__ = (CheckConstraint("chunk_a_id != chunk_b_id", name="ck_chunks_different"),)
+    __table_args__ = (
+        CheckConstraint("chunk_a_id != chunk_b_id", name="ck_chunks_different"),
+        # /ask warning lookup + contradiction list filters/order (also in
+        # migration 010 for migrated databases).
+        Index("ix_contradictions_chunk_a_status", "chunk_a_id", "status"),
+        Index("ix_contradictions_chunk_b_status", "chunk_b_id", "status"),
+        Index("ix_contradictions_tenant_status_created", "tenant_id", "status", "created_at"),
+    )
 
     id: Mapped[int] = mapped_column(BigIntId, primary_key=True, autoincrement=True)
     chunk_a_id: Mapped[int] = mapped_column(
@@ -221,7 +365,8 @@ class Contradiction(Base):
     )
     reviewed_by: Mapped[str | None] = mapped_column(String(255))
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    # Phase 3 (additive; Fase 2.5 Q-B1 approved)
+    # Phase-3 additive detection provenance (nullable: older rows and
+    # rows from the primary detector leave these unset).
     nli_status: Mapped[str | None] = mapped_column(String(20))
     mode: Mapped[str | None] = mapped_column(String(20))
     nli_score_ab: Mapped[float | None] = mapped_column(Float)
@@ -241,7 +386,7 @@ class Contradiction(Base):
     chunk_b: Mapped[Chunk] = relationship("Chunk", foreign_keys=[chunk_b_id])
 
     def __repr__(self) -> str:
-        """Developer-friendly repr."""
+        """Return a debug representation identifying the row."""
         return (
             f"<Contradiction(id={self.id}, a={self.chunk_a_id}, "
             f"b={self.chunk_b_id}, score={self.nli_score}, "
@@ -250,7 +395,15 @@ class Contradiction(Base):
 
 
 class AuditLog(Base):
-    """Append-only record of data-lifecycle actions (no content or secrets)."""
+    """Append-only record of data-lifecycle actions (no content or secrets).
+
+    Append-only is a convention enforced by the writers (insert +
+    flush in ``data_lifecycle.write_audit``) and by erasure policy
+    (``ERASE_EXEMPT`` keeps these rows when a tenant is erased), not by
+    a database trigger — nothing here stops a rogue UPDATE. ``counts``
+    stores per-table row counts only, so the audit trail itself never
+    becomes a copy of the erased content.
+    """
 
     __tablename__ = "audit_log"
 
@@ -268,12 +421,19 @@ class AuditLog(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     def __repr__(self) -> str:
-        """Developer-friendly repr."""
+        """Return a debug representation identifying the row."""
         return f"<AuditLog(id={self.id}, action='{self.action}', tenant='{self.tenant_id}')>"
 
 
 class SharePointSyncState(Base):
-    """Resumable, tenant-scoped SharePoint delta state (token + item keys)."""
+    """Resumable, tenant-scoped SharePoint delta-sync state, one row per drive.
+
+    ``delta_token`` is the opaque Graph delta cursor persisted after each
+    successful sync so an interrupted run resumes instead of restarting;
+    ``item_keys`` maps remote item ids to the local state needed to
+    detect changes on the next run. Uniqueness is ``(tenant_id,
+    drive_id)`` — the same drive synced by two tenants keeps two rows.
+    """
 
     __tablename__ = "sharepoint_sync_state"
     __table_args__ = (UniqueConstraint("tenant_id", "drive_id", name="uq_sync_state_tenant_drive"),)
@@ -292,12 +452,20 @@ class SharePointSyncState(Base):
     )
 
     def __repr__(self) -> str:
-        """Developer-friendly repr."""
+        """Return a debug representation identifying the row."""
         return f"<SharePointSyncState(tenant='{self.tenant_id}', drive='{self.drive_id}')>"
 
 
 class EvalRun(Base):
-    """Evaluation run record for benchmarking."""
+    """One benchmarking/evaluation run (config + metrics snapshots).
+
+    Deliberately global: there is no ``tenant_id`` column, so the
+    tenant-scoping listener ignores it and data-lifecycle's
+    export/erasure table discovery skips it. ``config_json`` /
+    ``metrics_json`` are plain Text columns (not JSON/JSONB): this
+    module treats run payloads as opaque snapshots and never queries
+    inside them.
+    """
 
     __tablename__ = "eval_runs"
 
@@ -308,5 +476,5 @@ class EvalRun(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     def __repr__(self) -> str:
-        """Developer-friendly repr."""
+        """Return a debug representation identifying the row."""
         return f"<EvalRun(id={self.id}, git_sha='{self.git_sha}')>"

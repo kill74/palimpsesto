@@ -1,4 +1,16 @@
-"""Document routes."""
+"""Document and version CRUD plus ingestion (editor/admin by RBAC).
+
+Every handler runs on the tenant-scoped session from ``get_db`` (bound
+to ``request.state.principal`` by the auth dependency), so titles,
+versions, and deletions are always relative to the caller's tenant --
+handlers never name a tenant themselves. Error mapping is uniform:
+404 for a missing document/version, 409 for a duplicate title or
+version number (and for a retryable concurrent-version conflict),
+400 with a fixed detail for client-caused ingestion problems, and a
+sanitized 503 when ingestion fails on a database error. Read handlers
+return ORM objects and let
+``response_model``/``from_attributes`` project them onto the schemas.
+"""
 
 from __future__ import annotations
 
@@ -6,8 +18,9 @@ import asyncio
 import logging
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from palimpsesto.api.schemas import (
@@ -18,7 +31,7 @@ from palimpsesto.api.schemas import (
 )
 from palimpsesto.db.models import Document, DocumentVersion
 from palimpsesto.db.session import get_db
-from palimpsesto.ingest.pipeline import IngestionError, IngestionPipeline
+from palimpsesto.ingest.pipeline import IngestionError, IngestionPipeline, VersionConflictError
 
 logger = logging.getLogger(__name__)
 
@@ -30,8 +43,20 @@ async def create_document(
     document: DocumentCreate,
     db: AsyncSession = Depends(get_db),
 ) -> Document:
-    """Create a new document."""
-    # Check if document already exists
+    """Create a document in the caller's tenant.
+
+    Args:
+        document: Validated payload; ``title`` must be unique in the
+            tenant (checked here) and ``source_uri`` is provenance.
+        db: Tenant-scoped session.
+
+    Returns:
+        The persisted document (projected by ``response_model``).
+
+    Raises:
+        HTTPException: 409 ``Document with title ... already exists``
+            when the tenant already has that exact title.
+    """
     result = await db.execute(select(Document).where(Document.title == document.title))
     existing = result.scalar_one_or_none()
 
@@ -46,7 +71,17 @@ async def create_document(
         source_uri=document.source_uri,
     )
     db.add(new_document)
-    await db.flush()
+    try:
+        # SAVEPOINT: a concurrent create with the same title can pass the
+        # check above and lose at the unique constraint here; roll back
+        # only this insert and report the intended 409, not a 500.
+        async with db.begin_nested():
+            await db.flush()
+    except IntegrityError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Document with title '{document.title}' already exists",
+        ) from exc
     await db.refresh(new_document)
 
     return new_document
@@ -57,7 +92,19 @@ async def get_document(
     document_id: int,
     db: AsyncSession = Depends(get_db),
 ) -> Document:
-    """Get a document by ID."""
+    """Fetch one document by id within the caller's tenant.
+
+    Args:
+        document_id: Document primary key.
+        db: Tenant-scoped session.
+
+    Returns:
+        The document (projected by ``response_model``).
+
+    Raises:
+        HTTPException: 404 ``Document not found`` when absent (a
+            document in another tenant is indistinguishable from absent).
+    """
     result = await db.execute(select(Document).where(Document.id == document_id))
     document = result.scalar_one_or_none()
 
@@ -69,11 +116,21 @@ async def get_document(
 
 @router.get("", response_model=list[DocumentResponse])
 async def list_documents(
-    skip: int = 0,
-    limit: int = 100,
+    skip: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=1000),
     db: AsyncSession = Depends(get_db),
 ) -> list[Document]:
-    """List all documents."""
+    """List documents in the caller's tenant, ordered by title.
+
+    Args:
+        skip: Pagination offset (>= 0).
+        limit: Page size, 1..1000 (default 100).
+        db: Tenant-scoped session.
+
+    Returns:
+        The requested page (possibly empty past the end); there is no
+        total-count field on this endpoint.
+    """
     result = await db.execute(select(Document).offset(skip).limit(limit).order_by(Document.title))
     return list(result.scalars().all())
 
@@ -84,8 +141,28 @@ async def create_version(
     version: VersionCreate,
     db: AsyncSession = Depends(get_db),
 ) -> DocumentVersion:
-    """Add a new version to a document."""
-    # Check if document exists
+    """Ingest a file as a new immutable version of a document.
+
+    Args:
+        document_id: Owning document (must exist in this tenant).
+        version: Version number (unused for this document), validity
+            interval, and the server-side ``file_path`` to ingest.
+        db: Tenant-scoped session handed to the ingestion pipeline.
+
+    Returns:
+        The created version row after refresh (projected by
+        ``response_model``). Ingestion is synchronous within the
+        request: chunks are extracted/indexed before responding.
+
+    Raises:
+        HTTPException: 404 ``Document not found``; 409 when
+            ``version_no`` already exists for the document; 400 when
+            the path escapes the ingest root, the file is missing, or
+            the pipeline rejects the content (``IngestionError`` text
+            is passed through as the detail). Path resolution runs in
+            a worker thread because it performs blocking filesystem
+            work that must not stall the event loop.
+    """
     result = await db.execute(select(Document).where(Document.id == document_id))
     document = result.scalar_one_or_none()
 
@@ -107,8 +184,6 @@ async def create_version(
             detail=f"Version {version.version_no} already exists for this document",
         )
 
-    # Ingest the file. Path validation does blocking filesystem work, so it
-    # runs in a worker thread (never blocks the event loop).
     from palimpsesto.config import settings as _settings
 
     file_path = await asyncio.to_thread(
@@ -123,23 +198,54 @@ async def create_version(
             valid_from=version.valid_from,
             valid_to=version.valid_to,
             source_uri=document.source_uri,
+            version_no=version.version_no,
         )
         await db.refresh(new_version)
         return new_version
+    except VersionConflictError as e:
+        # Retryable race lost in the pipeline: a 409 the caller may retry,
+        # not a client-caused 400.
+        raise HTTPException(
+            status_code=409, detail="concurrent version change for this document; retry"
+        ) from e
     except IngestionError as e:
-        raise HTTPException(status_code=400, detail=str(e)) from e
+        if isinstance(e.__cause__, SQLAlchemyError):
+            # DB/driver failure: sanitized 503 (details in server logs) —
+            # never echo SQL/bind text to the client as a "bad request".
+            logger.exception("Ingestion failed on a database error")
+            raise HTTPException(status_code=503, detail="ingestion backend unavailable") from e
+        logger.warning("Ingestion rejected: %s", e)
+        raise HTTPException(status_code=400, detail="failed to ingest document") from e
 
 
 @router.get("/{document_id}/versions", response_model=list[VersionResponse])
 async def list_versions(
     document_id: int,
+    skip: int = Query(0, ge=0),
+    limit: int = Query(1000, ge=1, le=1000),
     db: AsyncSession = Depends(get_db),
 ) -> list[DocumentVersion]:
-    """List all versions of a document."""
+    """List a document's versions ordered by version number.
+
+    Args:
+        document_id: Owning document. Unlike document reads, an unknown
+            id simply yields an empty page here (no existence check).
+        skip: Pagination offset (>= 0).
+        limit: Page size, 1..1000. The default sits *at* the cap: this
+            listing was previously unbounded, and keeping the default
+            at 1000 preserves practical behaviour while still bounding
+            the worst-case payload.
+        db: Tenant-scoped session.
+
+    Returns:
+        The requested page of versions (possibly empty).
+    """
     result = await db.execute(
         select(DocumentVersion)
         .where(DocumentVersion.document_id == document_id)
         .order_by(DocumentVersion.version_no)
+        .offset(skip)
+        .limit(limit)
     )
     return list(result.scalars().all())
 
@@ -150,7 +256,21 @@ async def get_version(
     version_id: int,
     db: AsyncSession = Depends(get_db),
 ) -> DocumentVersion:
-    """Get a specific version of a document."""
+    """Fetch one version, scoped to its owning document.
+
+    Args:
+        document_id: Owning document id; a version id that exists under
+            a different document is *not* returned.
+        version_id: Version row id.
+        db: Tenant-scoped session.
+
+    Returns:
+        The version (projected by ``response_model``).
+
+    Raises:
+        HTTPException: 404 ``Version not found`` when no version matches
+            both ids in this tenant.
+    """
     result = await db.execute(
         select(DocumentVersion).where(
             DocumentVersion.id == version_id,
@@ -170,7 +290,20 @@ async def delete_document(
     document_id: int,
     db: AsyncSession = Depends(get_db),
 ) -> None:
-    """Delete a document and all its versions."""
+    """Hard-delete a document (cascading to versions/chunks) in this tenant.
+
+    Admin role only (RBAC registry). The delete is flushed but the
+    surrounding ``get_db`` session commits on success, so a later error
+    in the same request rolls it back.
+
+    Args:
+        document_id: Document to delete.
+        db: Tenant-scoped session.
+
+    Raises:
+        HTTPException: 404 ``Document not found`` when absent. Returns
+            204 with an empty body on success.
+    """
     result = await db.execute(select(Document).where(Document.id == document_id))
     document = result.scalar_one_or_none()
 
@@ -182,17 +315,27 @@ async def delete_document(
 
 
 def _resolve_ingest_path(raw: str, data_dir: Path) -> Path:
-    """Resolve and validate an ingest path (blocking; runs in a thread).
+    """Resolve and validate a client-supplied ingest path (blocking I/O).
+
+    Both the candidate and the allowed root are fully resolved first
+    (``..`` segments and symlinks collapsed), so an escape via either
+    is rejected rather than string-matched. Callers run this in a
+    worker thread (``asyncio.to_thread``) to keep filesystem latency
+    off the event loop.
 
     Args:
-        raw: Client-provided file path.
-        data_dir: Allowed ingest root.
+        raw: Client-provided ``file_path``.
+        data_dir: Configured ingest root everything must stay under.
 
     Returns:
-        The resolved, existing file path.
+        The resolved path, guaranteed to exist and be a regular file
+        inside ``data_dir``.
 
     Raises:
-        HTTPException: 400 if outside the root or missing.
+        HTTPException: 400 when the resolved path is outside the root,
+            or when it does not exist / is not a file. The detail for
+            the missing-file case echoes the client-supplied ``raw``
+            value only.
     """
     file_path = Path(raw).resolve()
     allowed_root = data_dir.resolve()
@@ -207,7 +350,18 @@ def _resolve_ingest_path(raw: str, data_dir: Path) -> Path:
 
 
 def _is_within_root(file_path: Path, root: Path) -> bool:
-    """True if `file_path` resolves to `root` or inside it (no `..`/symlink escape)."""
+    """Check containment after resolving both paths (no string prefixes).
+
+    Args:
+        file_path: Candidate path; need not exist.
+        root: Allowed root directory.
+
+    Returns:
+        True when the resolved candidate equals ``root`` or lies under
+        it. Resolution failures (``ValueError``/``OSError`` from
+        ``relative_to``/``resolve``) are treated as "outside" -- fail
+        closed, since the ingest root is a security boundary.
+    """
     try:
         file_path.resolve().relative_to(root.resolve())
     except (ValueError, OSError):

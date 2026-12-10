@@ -276,7 +276,10 @@ class TestOllamaRetries:
 
         monkeypatch.setattr(settings, "ollama_retry_backoff", 0.0)
         route = respx.post("http://localhost:11434/api/generate").mock(
-            side_effect=[httpx.Response(503), httpx.Response(200, json={"response": "ok", "done": True})]
+            side_effect=[
+                httpx.Response(503),
+                httpx.Response(200, json={"response": "ok", "done": True}),
+            ]
         )
         client = OllamaClient(base_url="http://localhost:11434", model="m")
         response = await client.generate("hi")
@@ -290,7 +293,9 @@ class TestOllamaRetries:
         from palimpsesto.llm.client import LLMError, OllamaClient
 
         monkeypatch.setattr(settings, "ollama_retry_backoff", 0.0)
-        route = respx.post("http://localhost:11434/api/generate").mock(return_value=httpx.Response(400))
+        route = respx.post("http://localhost:11434/api/generate").mock(
+            return_value=httpx.Response(400)
+        )
         client = OllamaClient(base_url="http://localhost:11434", model="m")
         with pytest.raises(LLMError):
             await client.generate("hi")
@@ -304,7 +309,9 @@ class TestOllamaRetries:
 
         monkeypatch.setattr(settings, "ollama_retry_backoff", 0.0)
         monkeypatch.setattr(settings, "ollama_max_retries", 2)
-        route = respx.post("http://localhost:11434/api/generate").mock(return_value=httpx.Response(503))
+        route = respx.post("http://localhost:11434/api/generate").mock(
+            return_value=httpx.Response(503)
+        )
         client = OllamaClient(base_url="http://localhost:11434", model="m")
         with pytest.raises(LLMError):
             await client.generate("hi")
@@ -373,7 +380,10 @@ class TestCircuitBreaker:
         monkeypatch.setattr(settings, "ollama_circuit_failure_threshold", 1)
         monkeypatch.setattr(settings, "ollama_circuit_reset_seconds", 0.001)
         route = respx.post("http://localhost:11434/api/generate").mock(
-            side_effect=[httpx.Response(503), httpx.Response(200, json={"response": "ok", "done": True})]
+            side_effect=[
+                httpx.Response(503),
+                httpx.Response(200, json={"response": "ok", "done": True}),
+            ]
         )
         client = OllamaClient(base_url="http://localhost:11434", model="m")
         with pytest.raises(LLMError):

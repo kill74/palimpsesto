@@ -1,11 +1,26 @@
-"""RBAC: central endpoint -> minimum role registry + enforcement (WP1 authZ).
+"""Endpoint authorization: central registry of minimum roles, fail-closed.
 
-Roles are ordered admin > editor > reader and mapped EXPLICITLY per
-endpoint (ingest = editor+, query = reader+, destructive/admin ops =
-admin). Enforcement is fail-closed: an endpoint that is not in the
-registry is denied even for admins, so a new endpoint cannot ship
-without an explicit role decision. `tests/test_rbac.py` asserts the
-registry covers the full OpenAPI route list.
+Authorization is deliberately centralized here instead of scattered
+``checker`` calls in handlers, for two reasons:
+
+- The security decision for every endpoint is auditable in one table.
+  Roles are ordered admin > editor > reader and mapped explicitly per
+  endpoint: reads and read-only computation (search/ask/diff) are
+  ``reader``, ingestion and contradiction review are ``editor``, and
+  destructive or data-lifecycle operations are ``admin``.
+- Fail-closed by default: an endpoint missing from ``ENDPOINT_ROLES``
+  is denied *even for admins*. A new route therefore cannot ship
+  without an explicit role decision -- forgetting to register it is a
+  visible 403 in development (and a failing coverage test), never a
+  silently public endpoint. ``tests/test_rbac.py`` asserts the registry
+  covers the full OpenAPI route list.
+
+Authentication (401) always precedes authorization (403): this module
+depends on ``auth_context``, so an unauthenticated request to an
+unregistered endpoint still gets 401, and an authenticated but
+under-privileged one gets the generic 403 ``forbidden``. Denials log
+only the principal subject, required role, method, and path template --
+never credentials or claims.
 """
 
 from __future__ import annotations
@@ -18,7 +33,9 @@ from palimpsesto.api.auth import Principal, Role, auth_context
 
 logger = logging.getLogger(__name__)
 
-# (HTTP method, OpenAPI path template) -> minimum role.
+# (HTTP method, OpenAPI path template) -> minimum role. Keys must use
+# path *templates* (``/documents/{document_id}``), never concrete URLs,
+# because enforcement matches on the matched route's template.
 ENDPOINT_ROLES: dict[tuple[str, str], Role] = {
     # documents: create/ingest = editor, reads = reader, delete = admin
     ("POST", "/documents"): Role.EDITOR,
@@ -48,9 +65,19 @@ ENDPOINT_ROLES: dict[tuple[str, str], Role] = {
 
 
 def required_role(method: str, path: str | None) -> Role | None:
-    """Minimum role for (method, path); None = unregistered (deny).
+    """Look up the minimum role for one endpoint.
 
-    HEAD maps to GET (Starlette serves HEAD on GET routes).
+    Args:
+        method: HTTP method, case-insensitive. ``HEAD`` is normalized
+            to ``GET`` because Starlette serves HEAD on GET routes and
+            the registry keys those as GET.
+        path: OpenAPI path template of the matched route (e.g.
+            ``/documents/{document_id}``), or None when routing did not
+            match any route.
+
+    Returns:
+        The minimum role, or None for an unregistered endpoint --
+        including a missing path -- which callers must treat as deny.
     """
     if path is None:
         return None
@@ -62,10 +89,26 @@ async def enforce_endpoint_role(
     request: Request,
     principal: Principal = Depends(auth_context),
 ) -> None:
-    """Router-level authZ: authenticate (sub-dependency) then check the role.
+    """Enforce the registry role for the matched route (router-level authZ).
 
-    Fail-closed on unregistered endpoints. Logs the principal SUBJECT and
-    reason only — never tokens, keys or full claims.
+    Authentication happens in the ``auth_context`` sub-dependency, so a
+    401 is raised before this body runs; this function only answers
+    "may this already-identified principal call this endpoint". The
+    decision is fail-closed on both failure paths: an unregistered
+    (method, template) pair denies even admins, and a role below the
+    registered minimum denies regardless of tenant.
+
+    Args:
+        request: Current request; the matched route template and method
+            are read from ``request.scope``. A request with no matched
+            route resolves to no path and is denied as unregistered.
+        principal: Authenticated principal injected by ``auth_context``.
+
+    Raises:
+        HTTPException: 403 ``forbidden`` when the endpoint is
+            unregistered or the principal lacks the required role.
+            Denials are logged with subject/method/template only --
+            never tokens, keys, or claims.
     """
     route = request.scope.get("route")
     path = getattr(route, "path", None)

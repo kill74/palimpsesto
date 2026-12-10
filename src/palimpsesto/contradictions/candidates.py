@@ -1,18 +1,38 @@
 """Contradiction candidate generation (PALIMPSESTO.md §6 F6, phase 3).
 
-Comparing all pairs is quadratic. Candidates:
-- `as_of`: only chunks from versions VALID on that date
-  (valid_from <= d AND (valid_to IS NULL OR d < valid_to) AND status != 'revogada').
-- only pairs from DIFFERENT documents (same-document versions are versions,
-  not contradictions).
-- top-k per chunk + global `max_pairs`, `candidate_min_similarity` threshold.
+Comparing all pairs is quadratic, so generation bounds the work while
+keeping the semantics strict:
+
+- Tenant + validity window: only chunks from versions valid on
+  `as_of` (`valid_from <= d < valid_to`, `status != 'revogada'`),
+  tenant-scoped through the session's bound tenant
+  (`raw_tenant_params`; an unscoped session sees all tenants, which is
+  a test-only configuration).
+- DIFFERENT-document rule: only cross-document pairs are candidates —
+  two versions of one document are revisions, not contradictions,
+  however dissimilar their chunks.
+- Bounding: top-k per chunk (`top_k_per_chunk`, ranked per lower-index
+  chunk), a global similarity-descending order, and a hard
+  `max_pairs` cap. `find_candidates` assigns 0-based `rank` after the
+  cap. `n_pairs_considered` counts pairs *after* the per-chunk top-k
+  (i.e. what the cap/filter actually see), not the raw cross product.
+
+Similarity honesty: pairs that cannot be scored (missing embedding on
+either side, dimension mismatch, zero norm) keep `similarity=None`;
+they sort as 0.0 and survive the `min_similarity` filter (the filter
+applies only where scorable), so an unscored corpus still yields
+candidates rather than silence — detection then decides with
+text/rules alone. Scoring runs on a thread (`asyncio.to_thread`):
+the O(N^2) pass must never block the event loop.
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from dataclasses import dataclass, field
 from datetime import date
+from typing import Any
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -28,7 +48,12 @@ DEFAULT_TOP_K_PER_CHUNK = 10
 
 @dataclass
 class CandidateChunk:
-    """A chunk from a version valid at `as_of`."""
+    """A chunk from a version valid at `as_of`, with document provenance.
+
+    `embedding` is the stored vector (`None` when absent/unparseable);
+    unscored pairs involving such chunks surface downstream as
+    `similarity=None`, never as a fabricated 0.0 score.
+    """
 
     chunk_id: int
     version_id: int
@@ -43,7 +68,12 @@ class CandidateChunk:
 
 @dataclass
 class CandidatePair:
-    """A pair of chunks from different documents, ordered by similarity."""
+    """A cross-document chunk pair with its similarity and final rank.
+
+    `similarity` is `None` when unscorable (see module docstring);
+    `rank` is assigned by `find_candidates` after the global sort and
+    `max_pairs` cap (0 = most similar returned pair).
+    """
 
     chunk_a: CandidateChunk
     chunk_b: CandidateChunk
@@ -53,13 +83,110 @@ class CandidatePair:
 
 @dataclass
 class CandidateResult:
-    """Output of candidate generation."""
+    """Output of candidate generation for one `as_of` date.
+
+    `n_chunks` is the valid chunk pool; `n_pairs_considered` the pairs
+    surviving the per-chunk top-k; `n_pairs_returned` the pairs after
+    the global sort/filter/cap (`len(pairs)`).
+    """
 
     pairs: list[CandidatePair] = field(default_factory=list)
     n_chunks: int = 0
     n_pairs_considered: int = 0
     n_pairs_returned: int = 0
     as_of: date | None = None
+
+
+def _score_candidates(
+    chunks: list[CandidateChunk],
+    min_similarity: float,
+    top_k_per_chunk: int,
+) -> list[CandidatePair]:
+    """Score cross-document pairs and keep the top-k partners per chunk.
+
+    Pairs are enumerated once (`j > i`) from different documents only,
+    filtered by `min_similarity` *when scorable*, sorted per chunk by
+    similarity descending (`None` sorts as 0.0), and truncated to
+    `top_k_per_chunk` partners of the lower-index chunk.
+
+    Scoring path: when every embedded chunk shares one dimension,
+    similarities come from a pre-normalized NumPy matrix — one BLAS
+    matvec per chunk instead of a pure-Python three-pass cosine per
+    pair — and the result is clamped to [-1, 1]. Pairs the Python
+    `cosine_similarity` would score `None` (missing embedding,
+    mismatched dims, zero norm) stay `None` here too; mismatched
+    dimensions or unavailable NumPy fall back to the Python loop,
+    preserving pair order either way (float sums may differ at ~1e-16).
+
+    Args:
+        chunks: Valid chunks across documents (any order preserved).
+        min_similarity: Drop scorable pairs below this similarity.
+        top_k_per_chunk: Max partners kept per lower-index chunk.
+
+    Returns:
+        Scored `CandidatePair`s in per-chunk enumeration order (the
+        caller re-sorts globally); unscorable pairs are retained with
+        `similarity=None`.
+    """
+    embedded_idx = [i for i, c in enumerate(chunks) if c.embedding]
+    dims = {len(chunks[i].embedding or []) for i in embedded_idx}
+    normalized: Any = None
+    norms: Any = None
+    pos_of: dict[int, int] = {}
+    if len(dims) == 1:
+        try:
+            import numpy as np
+
+            matrix = np.asarray([chunks[i].embedding for i in embedded_idx], dtype=float)
+            norms = np.linalg.norm(matrix, axis=1)
+            if np.isfinite(norms).all():
+                normalized = np.divide(
+                    matrix,
+                    norms[:, None],
+                    out=np.zeros_like(matrix),
+                    where=norms[:, None] > 0,
+                )
+                pos_of = {chunk_idx: pos for pos, chunk_idx in enumerate(embedded_idx)}
+            # else: extreme components overflowed the norm to inf — leave
+            # normalized=None so the Python fallback below handles those
+            # cosines (clamped) instead of inf/inf -> 0.0 rows here.
+        except Exception:  # noqa: BLE001 - numpy unavailable: python fallback below
+            logger.warning("numpy candidate scoring unavailable; python fallback", exc_info=True)
+            normalized = None
+            pos_of = {}
+
+    scored: list[CandidatePair] = []
+    for i, ca in enumerate(chunks):
+        # Similarities from chunk i to every embedded chunk, in one matvec
+        # (row i of the pre-normalized matrix dotted with all rows).
+        sims = None
+        if normalized is not None and i in pos_of and float(norms[pos_of[i]]) > 0.0:
+            sims = normalized @ normalized[pos_of[i]]
+        per_chunk: list[CandidatePair] = []
+        for j, cb in enumerate(chunks):
+            if j <= i or ca.document_id == cb.document_id:
+                continue  # same document -> versions, not contradictions
+            if sims is not None and j in pos_of and float(norms[pos_of[j]]) > 0.0:
+                sim: float | None = max(-1.0, min(1.0, float(sims[pos_of[j]])))
+            elif normalized is not None and (i in pos_of or j in pos_of):
+                sim = None  # missing embedding or zero norm (python semantics)
+            else:
+                sim = cosine_similarity(ca.embedding or [], cb.embedding or [])
+            # Unscorable pairs (sim=None) are kept deliberately — the
+            # min-similarity filter below applies only where scorable —
+            # so both-unembedded corpora still produce candidates.
+            if sim is not None and sim < min_similarity:
+                continue
+            if sim is None and (ca.embedding or cb.embedding):
+                # One side embedded, other not (or zero-norm/mismatch):
+                # cannot score; keep as None, sorted as 0.0 downstream.
+                pass
+            per_chunk.append(CandidatePair(chunk_a=ca, chunk_b=cb, similarity=sim))
+        per_chunk.sort(
+            key=lambda p: p.similarity if p.similarity is not None else 0.0, reverse=True
+        )
+        scored.extend(per_chunk[:top_k_per_chunk])
+    return scored
 
 
 async def find_candidates(
@@ -69,38 +196,40 @@ async def find_candidates(
     max_pairs: int = DEFAULT_MAX_PAIRS,
     top_k_per_chunk: int = DEFAULT_TOP_K_PER_CHUNK,
 ) -> CandidateResult:
-    """Generate cross-document candidate pairs from vigent versions at `as_of`."""
+    """Generate cross-document candidate pairs from versions valid at `as_of`.
+
+    Loads the tenant's valid chunks, scores them off-loop
+    (`_score_candidates` in a thread — see module docstring), then
+    applies the global similarity-descending order, the (scorable-only)
+    `min_similarity` filter, and the `max_pairs` cap, assigning ranks.
+
+    Args:
+        session: Async session carrying the tenant scope.
+        as_of: Validity date; `None` means today (local date at call).
+        min_similarity: Minimum similarity for scorable pairs.
+        max_pairs: Hard cap on returned pairs after global sort.
+        top_k_per_chunk: Per-chunk partner bound before the global cap.
+
+    Returns:
+        `CandidateResult` with the ranked pairs and the pool/considered/
+        returned counts (`n_pairs_considered` is post-top-k).
+    """
     as_of = as_of or date.today()
     chunks = await _get_vigent_chunks(session, as_of)
 
     result = CandidateResult(n_chunks=len(chunks), as_of=as_of)
 
-    # pairs from DIFFERENT documents only
-    scored: list[CandidatePair] = []
-    for i, ca in enumerate(chunks):
-        per_chunk: list[CandidatePair] = []
-        for cb in chunks[i + 1 :]:
-            if ca.document_id == cb.document_id:
-                continue  # same document -> versions, not contradictions
-            sim = cosine_similarity(ca.embedding or [], cb.embedding or [])
-            # if no embeddings, still allow as candidate with sim=None (filtered lower)
-            if sim is not None and sim < min_similarity:
-                continue
-            if sim is None and (ca.embedding or cb.embedding):
-                # one has embedding, other doesn't; can't score -> keep low
-                pass
-            per_chunk.append(CandidatePair(chunk_a=ca, chunk_b=cb, similarity=sim))
-        per_chunk.sort(
-            key=lambda p: p.similarity if p.similarity is not None else 0.0, reverse=True
-        )
-        scored.extend(per_chunk[:top_k_per_chunk])
+    # Scoring is O(N^2) CPU work; run it in a thread so a large scan never
+    # blocks the event loop. Pair order/filters preserved in
+    # _score_candidates (float sums may differ from the Python loop at ~1e-16).
+    scored = await asyncio.to_thread(_score_candidates, chunks, min_similarity, top_k_per_chunk)
 
     result.n_pairs_considered = len(scored)
 
-    # global order by similarity desc; cap max_pairs
+    # Global order by similarity desc (None as 0.0), then cap at max_pairs.
     scored.sort(key=lambda p: p.similarity if p.similarity is not None else 0.0, reverse=True)
 
-    # apply min_similarity where scorable
+    # Min-similarity filter applies only where the pair was scorable.
     filtered = [p for p in scored if p.similarity is None or p.similarity >= min_similarity]
     final = filtered[:max_pairs]
     for rank, pair in enumerate(final):
@@ -111,7 +240,23 @@ async def find_candidates(
 
 
 async def _get_vigent_chunks(session: AsyncSession, as_of: date) -> list[CandidateChunk]:
-    """Chunks from versions valid at `as_of`, across documents (tenant-scoped)."""
+    """Load chunks from versions valid at `as_of`, across documents.
+
+    Validity is the half-open window ``valid_from <= as_of < valid_to``
+    (open-ended when `valid_to` is null) excluding `revogada`
+    versions; tenant scoping uses the bound `:tenant_id` parameter
+    with the `COALESCE` guard (see `raw_tenant_params`), never string
+    interpolation of values into SQL.
+
+    Args:
+        session: Async session carrying the tenant scope.
+        as_of: Validity date to select against.
+
+    Returns:
+        Chunks ordered by document, version number, then `position`.
+        Embeddings stored as JSON text are parsed; unparseable values
+        become `None` (such chunks still participate, unscored).
+    """
     from palimpsesto.db.session import raw_tenant_params
 
     tenant_params = raw_tenant_params(session)

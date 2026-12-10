@@ -1,16 +1,53 @@
-"""Pydantic schemas for API request/response models."""
+"""Pydantic request/response schemas for the HTTP API boundary.
+
+Two jobs, and the split matters for error semantics:
+
+- *Requests* validate at the edge. Anything rejected here becomes a
+  FastAPI 422 before handler code runs, so handlers may trust the
+  stated constraints (lengths, ranges, timezone-aware non-future
+  ``known_as_of``, non-inverted validity intervals). Rules that encode
+  business invariants, notably the version validity interval,
+  live here rather than in a database check constraint so failures
+  surface as client 422s instead of being misreported downstream as
+  retryable ingestion conflicts.
+- *Responses* are serialization shapes. Several read handlers return
+  ORM objects and rely on ``from_attributes`` (see the ``Config``
+  classes) plus ``response_model`` to project them onto these models;
+  adding a field here is therefore a public API change, and fields
+  with defaults (OCR confidence, NLI availability, alignment mode)
+  are the compatibility surface for degraded/extractor-fallback data.
+
+Temporal vocabulary used throughout: ``as_of`` is a *valid-time* date
+(what was true then) while ``known_as_of`` is a *knowledge-time*
+instant (what the system believed at that moment, timezone-aware UTC,
+never in the future). Both are optional; handlers default ``as_of``
+to today and treat an absent ``known_as_of`` as "now".
+"""
 
 from __future__ import annotations
 
 from datetime import UTC, date, datetime
 from typing import Any
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
-# Document schemas
 def _validate_known_as_of(value: datetime | None) -> datetime | None:
-    """Reject naive or future knowledge-time values (fail-safe, 422)."""
+    """Validate one optional knowledge-time instant.
+
+    Args:
+        value: Client-supplied ``known_as_of``, or None for "now"
+            (the retriever's default), which always passes.
+
+    Returns:
+        The unchanged value when valid.
+
+    Raises:
+        ValueError: When the instant is timezone-naive (ambiguous --
+            never guess a zone) or in the future (knowledge from later
+            than now cannot exist; accepting it would silently widen
+            the temporal window). Pydantic surfaces this as a 422.
+    """
     if value is None:
         return value
     if value.tzinfo is None:
@@ -21,14 +58,25 @@ def _validate_known_as_of(value: datetime | None) -> datetime | None:
 
 
 class DocumentCreate(BaseModel):
-    """Schema for creating a document."""
+    """Payload for creating a document (editor role or above).
+
+    ``title`` doubles as the human identity of the document: the route
+    rejects an exact duplicate title within the caller's tenant with
+    409, so clients should treat titles as stable, unique-per-tenant
+    keys rather than free-form labels.
+    """
 
     title: str = Field(..., min_length=1, max_length=500)
-    source_uri: str | None = None
+    source_uri: str | None = Field(None, max_length=2048)
 
 
 class DocumentResponse(BaseModel):
-    """Schema for document response."""
+    """Document projection returned by the document endpoints.
+
+    Built from ORM objects via ``from_attributes``; ``source_uri`` is
+    provenance metadata copied onto versions at ingestion time and
+    may be None for locally created documents.
+    """
 
     id: int
     title: str
@@ -37,22 +85,52 @@ class DocumentResponse(BaseModel):
     updated_at: datetime
 
     class Config:
-        """Pydantic ORM-mode config."""
+        """Allow construction from ORM objects (``model_validate``)."""
+
         from_attributes = True
 
 
-# Version schemas
 class VersionCreate(BaseModel):
-    """Schema for creating a document version."""
+    """Payload for ingesting a new version of a document (editor+).
+
+    ``file_path`` is resolved by the route inside the configured data
+    directory (paths outside it, or missing files, are rejected with
+    400 before ingestion starts) and ``version_no`` must be unused for
+    the document (409 otherwise -- versions are immutable once created).
+    """
 
     version_no: int = Field(..., ge=1)
     valid_from: date
     valid_to: date | None = None
-    file_path: str = Field(..., description="Path to the document file")
+    file_path: str = Field(..., max_length=2048, description="Path to the document file")
+
+    @model_validator(mode="after")
+    def _check_validity_interval(self) -> VersionCreate:
+        """Reject empty or inverted validity intervals for this version.
+
+        Returns:
+            ``self`` unchanged when ``valid_to`` is absent (open-ended)
+            or strictly after ``valid_from``.
+
+        Raises:
+            ValueError: When ``valid_to <= valid_from`` -- an empty
+                interval can never be retrieved. Enforced here so the
+                client gets a 422, not a downstream ingestion failure
+                misreported as a retryable concurrency conflict.
+        """
+        if self.valid_to is not None and self.valid_to <= self.valid_from:
+            raise ValueError("valid_to must be after valid_from")
+        return self
 
 
 class VersionResponse(BaseModel):
-    """Schema for version response."""
+    """Version projection returned by version and diff endpoints.
+
+    ``valid_from``/``valid_to`` delimit the document's period of truth
+    (``valid_to=None`` means still current); ``content_hash`` identifies
+    the ingested bytes, ``status`` is the ingestion lifecycle state,
+    and ``raw_path`` points at retained raw content when present.
+    """
 
     id: int
     document_id: int
@@ -66,15 +144,21 @@ class VersionResponse(BaseModel):
     raw_path: str | None
 
     class Config:
-        """Pydantic ORM-mode config."""
+        """Allow construction from ORM objects (``model_validate``)."""
+
         from_attributes = True
 
 
-# Search schemas
 class SearchRequest(BaseModel):
-    """Schema for search request."""
+    """Body-shaped search payload (note: ``GET /search`` takes query params).
 
-    query: str = Field(..., min_length=1)
+    Retained as the canonical validation shape for the search
+    parameters -- in particular the ``known_as_of`` rules -- even
+    though the live search route binds the same parameters as query
+    arguments and applies the identical checks itself.
+    """
+
+    query: str = Field(..., min_length=1, max_length=4000)
     as_of: date | None = Field(None, description="Date for temporal filtering")
     top_k: int | None = Field(None, ge=1, le=100)
     min_score: float | None = Field(None, ge=0.0, le=1.0)
@@ -86,12 +170,27 @@ class SearchRequest(BaseModel):
     @field_validator("known_as_of")
     @classmethod
     def _check_known_as_of(cls, value: datetime | None) -> datetime | None:
-        """Reject naive/future knowledge-time values."""
+        """Validate ``known_as_of`` via the shared knowledge-time rule.
+
+        Args:
+            value: Supplied knowledge-time instant, or None.
+
+        Returns:
+            The validated instant (see ``_validate_known_as_of`` for the
+            rule). Raises ``ValueError`` on naive/future instants, which
+            Pydantic surfaces as a 422.
+        """
         return _validate_known_as_of(value)
 
 
 class SearchResultResponse(BaseModel):
-    """Schema for search result."""
+    """One retrieved chunk in a search response.
+
+    ``score`` is the hybrid retrieval score the caller may threshold on
+    via ``min_score``; ``text_source``/``ocr_confidence``/
+    ``low_confidence`` describe extraction provenance so consumers can
+    distrust OCR-degraded text explicitly instead of uniformly.
+    """
 
     chunk_id: int
     document_id: int
@@ -112,7 +211,12 @@ class SearchResultResponse(BaseModel):
 
 
 class SearchResponse(BaseModel):
-    """Schema for search response."""
+    """Search envelope: echoed ``query``/effective ``as_of``, hits, ``total``.
+
+    ``total`` is the number of results *returned* (bounded by
+    ``top_k``), not a corpus-wide match count -- there is no separate
+    count query behind this endpoint.
+    """
 
     query: str
     as_of: date
@@ -122,9 +226,15 @@ class SearchResponse(BaseModel):
 
 # Ask schemas
 class AskRequest(BaseModel):
-    """Schema for ask request."""
+    """Payload for ``POST /ask`` (reader role or above).
 
-    question: str = Field(..., min_length=1)
+    ``confidence_threshold`` doubles as the retrieval ``min_score``
+    floor (route default 0.3 when omitted): chunks scoring below it
+    never reach the LLM, so raising it trades recall for precision
+    before generation rather than filtering afterwards.
+    """
+
+    question: str = Field(..., min_length=1, max_length=4000)
     as_of: date | None = Field(None, description="Date for temporal filtering")
     confidence_threshold: float | None = Field(None, ge=0.0, le=1.0)
     known_as_of: datetime | None = Field(
@@ -134,12 +244,26 @@ class AskRequest(BaseModel):
     @field_validator("known_as_of")
     @classmethod
     def _check_known_as_of(cls, value: datetime | None) -> datetime | None:
-        """Reject naive/future knowledge-time values."""
+        """Validate ``known_as_of`` via the shared knowledge-time rule.
+
+        Args:
+            value: Supplied knowledge-time instant, or None.
+
+        Returns:
+            The validated instant (see ``_validate_known_as_of`` for the
+            rule). Raises ``ValueError`` on naive/future instants, which
+            Pydantic surfaces as a 422.
+        """
         return _validate_known_as_of(value)
 
 
 class SourceResponse(BaseModel):
-    """Schema for source in ask response."""
+    """Citation attached to an ask answer: document, version, validity.
+
+    ``excerpt`` is truncated to roughly the first 500 characters of the
+    chunk by the route, and ``section``/``page`` are None when the
+    source document structure did not provide them.
+    """
 
     document: str
     version: int
@@ -151,7 +275,14 @@ class SourceResponse(BaseModel):
 
 
 class WarningResponse(BaseModel):
-    """Schema for warning in ask response."""
+    """Non-fatal caveat on an ask answer (never an HTTP error).
+
+    ``type`` discriminates the meaning: ``multiple_versions`` (sources
+    span versions), ``possible_contradiction`` (with
+    ``contradiction_id`` set, populated from the contradictions table),
+    or ``error`` (sanitized internal failure -- see the ask route).
+    Unknown types must be ignored by clients, not treated as errors.
+    """
 
     type: str
     message: str
@@ -159,7 +290,15 @@ class WarningResponse(BaseModel):
 
 
 class AskResponse(BaseModel):
-    """Schema for ask response."""
+    """Answer envelope for ``POST /ask`` -- always HTTP 200 by design.
+
+    Even internal failures return this shape with
+    ``confidence="no_evidence"`` and an ``error`` warning (the route
+    sanitizes exceptions instead of returning 5xx), so clients must
+    branch on ``confidence``/``warnings``, not on the HTTP status.
+    ``confidence`` is one of ``high``/``low``/``no_evidence`` and is
+    derived from the top retrieval score, not from model self-report.
+    """
 
     answer: str
     as_of: date | None
@@ -171,7 +310,12 @@ class AskResponse(BaseModel):
 
 # Diff schemas
 class DiffRequest(BaseModel):
-    """Schema for diff request."""
+    """Payload for ``POST /diff``: two version *numbers* of one document.
+
+    The route resolves numbers to version rows within the caller's
+    tenant (404 when either is absent); the GET form takes the same
+    triple as query parameters.
+    """
 
     document_id: int
     from_version: int
@@ -179,7 +323,17 @@ class DiffRequest(BaseModel):
 
 
 class ChangeResponse(BaseModel):
-    """Schema for change in diff response."""
+    """One aligned change between two versions in a diff response.
+
+    Text fields come in before/after pairs (an absent side means pure
+    addition/deletion). The NLI block (``nli_*`` scores/labels,
+    directional ``nli_ab``/``nli_ba``) is best-effort: when the NLI
+    model is unavailable ``nli_available`` is False and ``nli_status``
+    says why, with scores left None rather than fabricated.
+    ``is_metadata`` marks non-prose changes, and
+    ``text_source``/``low_confidence`` carry the same OCR-provenance
+    caveats as search results.
+    """
 
     change_type: str
     section_a: str | None = None
@@ -208,7 +362,12 @@ class ChangeResponse(BaseModel):
 
 
 class DiffResponse(BaseModel):
-    """Schema for diff response."""
+    """Diff envelope: both endpoints, aligned ``changes``, and a summary.
+
+    ``alignment_mode`` records which alignment produced the changes;
+    the route defaults it to ``"semantic"`` when a diff has no changes
+    at all (there is no first change to borrow the mode from).
+    """
 
     version_a: VersionResponse
     version_b: VersionResponse
@@ -219,7 +378,15 @@ class DiffResponse(BaseModel):
 
 # Contradiction schemas
 class ContradictionResponse(BaseModel):
-    """Schema for contradiction response."""
+    """A detected contradiction between two chunks, with review state.
+
+    ``status`` follows the contradiction lifecycle (``pendente`` ->
+    ``confirmada``/``rejeitada`` -> ``resolvida``); ``nli_*`` fields are
+    the directional entailment evidence, nullable when the detector
+    ran in a reduced mode (``mode``) or NLI was unavailable
+    (``nli_status``). ``signals`` is an opaque detector payload kept
+    as-is for client-side rendering.
+    """
 
     id: int
     chunk_a_id: int
@@ -240,14 +407,22 @@ class ContradictionResponse(BaseModel):
 
 
 class ContradictionUpdate(BaseModel):
-    """Schema for updating contradiction status."""
+    """Payload for ``PATCH /contradictions/{id}`` (editor role or above).
+
+    ``status`` accepts only the lifecycle values enforced by the
+    pattern (422 otherwise); whether the *transition* from the current
+    status is legal is a separate state-machine check in the route
+    (409 when it is not). ``reviewed_by`` is stored as supplied.
+    """
 
     status: str = Field(..., pattern="^(confirmada|rejeitada|resolvida)$")
-    reviewed_by: str | None = None
+    # Column is String(255): bound here so over-length values are a clean
+    # 422 instead of a flush-time database error.
+    reviewed_by: str | None = Field(default=None, max_length=255)
 
 
 class ContradictionListResponse(BaseModel):
-    """Schema for contradiction list response."""
+    """Contradiction page plus ``total`` matching the filters (pre-pagination)."""
 
     contradictions: list[ContradictionResponse]
     total: int
@@ -255,7 +430,13 @@ class ContradictionListResponse(BaseModel):
 
 # Supersedes schemas
 class SupersedesCandidate(BaseModel):
-    """Schema for supersedes candidate."""
+    """One *suggested* supersession between two versions of a document.
+
+    Suggestions only: nothing is linked until a human (or a future
+    workflow) confirms it. ``similarity`` is the detector score the
+    caller thresholded via ``min_similarity``; the validity dates show
+    why the older version is a candidate for having been replaced.
+    """
 
     supersedes_id: int
     superseded_by_id: int
@@ -267,15 +448,14 @@ class SupersedesCandidate(BaseModel):
 
 
 class SupersedesResponse(BaseModel):
-    """Schema for supersedes response."""
+    """Supersedes envelope; ``total`` equals the number of candidates returned."""
 
     candidates: list[SupersedesCandidate]
     total: int
 
 
-# Health schemas
 class HealthResponse(BaseModel):
-    """Schema for health response."""
+    """Health payload shape (documentation model; ``/health`` returns a dict)."""
 
     status: str
     version: str

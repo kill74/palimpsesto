@@ -1,9 +1,32 @@
 """Phase-3 contradiction service: scan candidates -> detect -> persist.
 
-B3: NLI inference in BATCHES (`predict_batch`); the symmetric cache key is
-(sha256(a), sha256(b), model, mode, threshold, similarity) so a result is
-never reused across different detection settings; records
-`n_pairs_evaluated`, `n_pairs_cached`, `time_total_ms`.
+Batching (B3): all uncached pairs of a scan go through ONE
+`predict_batch` call with both directions interleaved
+(A->B, B->A, A->B, ...), so the processing loop consumes results
+positionally — two per unique pair, in enqueue order.
+
+Cache rationale: contradiction is symmetric, so the cache key sorts
+the two text hashes — (A, B) and (B, A) hit the same entry. But the
+stored decision also depends on the model, the detection mode, the
+threshold, and the similarity-gated numeric rule, so ALL of them are
+key components (threshold/similarity rounded to 4dp, `None`
+similarity as -1.0): a cached result is never reused under different
+settings. Two layers exist: a per-scan store plus the service-level
+bounded cache (4096 entries, oldest-inserted eviction). A scan also
+tracks `pending_keys` for duplicates *within* the scan, because the
+per-scan store is only populated during processing — without it a
+repeated pair would be enqueued twice and every later pair would
+consume the wrong positional batch results.
+
+Counting semantics (see `ScanResult`): `n_pairs_evaluated` counts
+directional NLI calls (2 per unique uncached pair); `n_pairs_cached`
+counts pairs served from either cache layer or deduped within the
+scan; `n_pairs_considered` is the candidate count actually looped.
+
+Persistence: contradictions are written as `pendente` inside a
+savepoint (a failed row never poisons the scan transaction), and an
+already-open row for the same unordered chunk pair + mode is reused
+instead of duplicated across scans (see `_persist`).
 """
 
 from __future__ import annotations
@@ -16,6 +39,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
 
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from palimpsesto.contradictions.candidates import CandidatePair, find_candidates
@@ -32,17 +56,41 @@ logger = logging.getLogger(__name__)
 
 
 class NLIUnavailableError(Exception):
-    """NLI backend not available."""
+    """Raised when an NLI-classification path runs without a classifier.
+
+    Currently a defensive guard on the narrowed batch path in `scan`
+    (the public unavailable case is reported on `ScanResult` instead
+    of raised).
+    """
 
 
 def _h(text: str) -> str:
-    """Stable hash of a text for symmetric contradiction caching."""
+    """SHA-256 of the stripped text — the text component of the cache key.
+
+    Args:
+        text: Chunk text (surrounding whitespace ignored, so trivially
+            re-wrapped copies of a chunk share cache entries).
+
+    Returns:
+        64-character lowercase hex digest.
+    """
     return hashlib.sha256(text.strip().encode("utf-8")).hexdigest()
 
 
 @dataclass
 class ScanResult:
-    """Output of a contradiction scan."""
+    """Output of one contradiction scan.
+
+    `n_pairs_evaluated` counts directional NLI calls (2 per unique
+    uncached pair), `n_pairs_cached` pairs served from cache or
+    deduped within the scan, `n_pairs_considered` the candidate pairs
+    looped (post candidate-generation caps), and `n_contradictions`
+    the positive verdicts. When `error` is set (NLI unavailable),
+    positives already found from available results still count — the
+    flag means "classification was incomplete", never "no
+    contradictions". `persisted_ids` lists contradiction rows created
+    or reused (deduplicated, in scan order).
+    """
 
     n_pairs_evaluated: int = 0
     n_pairs_cached: int = 0
@@ -58,33 +106,52 @@ class ScanResult:
 
 
 class _SimpleCache:
-    """Symmetric-pair cache keyed by text hashes + every result-affecting input."""
+    """Per-scan directional-pair cache (the service keeps its own bounded layer).
+
+    Keys are built by `key()` below; storing is plain dict assignment
+    by the scan loop, which is why within-scan duplicates need the
+    separate `pending_keys` set in `ContradictionService.scan`.
+    """
 
     def __init__(self) -> None:
-        """Create an empty contradiction-result cache."""
+        """Create an empty per-scan contradiction-result cache."""
         self.store: dict[tuple[str, str, str, str, float, float], ContradictionResult] = {}
 
     def key(
         self, a: str, b: str, model: str, mode: str, threshold: float, similarity: float | None
     ) -> tuple[str, str, str, str, float, float]:
-        """Order-insensitive key including mode, threshold and similarity.
+        """Ordered key including mode, threshold and similarity.
 
         The cached result encodes `mode`, the `threshold`-dependent decision and
         the `similarity`-dependent numeric rule, so all three must be part of
         the key (otherwise a later call with different settings reuses a stale
-        result).
+        result). The key is DIRECTIONAL (a before b): a symmetric key would
+        serve cached `nli_ab`/`nli_ba` transposed to a reversed pair.
         """
         ha, hb = _h(a), _h(b)
-        lo, hi = sorted((ha, hb))
         sim_key = -1.0 if similarity is None else round(float(similarity), 4)
-        return (lo, hi, model, mode, round(float(threshold), 4), sim_key)
+        return (ha, hb, model, mode, round(float(threshold), 4), sim_key)
 
 
 class ContradictionService:
-    """Generate + classify + persist contradictions."""
+    """Generate candidates, classify them (batched, cached), persist positives.
+
+    Owns the cross-scan result cache (`_nli_cache`, bounded at 4096
+    entries with oldest-inserted eviction); all other state is
+    per-scan local to `scan`.
+    """
 
     def __init__(self, session: AsyncSession, nli: NLIClassifier | None = None) -> None:
-        """Store the session and NLI classifier (defaults to `build_nli_classifier`)."""
+        """Store the session and NLI classifier.
+
+        Args:
+            session: Async session used for candidate loading and
+                persistence (its tenant scope applies throughout).
+            nli: NLI classifier for inference. Unlike
+                `TemporalAnalyzer`, NO default is built here: `None`
+                makes NLI modes report an explicit unavailable error
+                on the `ScanResult` (`rules_only` never needs it).
+        """
         self.session = session
         self.nli = nli
         self._nli_cache: dict[tuple[str, str, str, str, float, float], ContradictionResult] = {}
@@ -99,7 +166,42 @@ class ContradictionService:
         max_pairs: int = 1000,
         persist: bool = True,
     ) -> ScanResult:
-        """Scan `as_of`, detect contradictions, persist (non-destructive)."""
+        """Scan valid chunks at `as_of`, detect contradictions, persist hits.
+
+        Enqueues each uncached candidate once (both NLI directions,
+        deduplicated within the scan via `pending_keys` and against
+        both cache layers via the symmetric key), runs ONE
+        `predict_batch`, then replays the per-pair decisions in
+        candidate order; `rules_only` skips NLI entirely. Positive
+        verdicts are persisted as `pendente` unless `persist` is
+        false (dry inspection). If any batch result reports NLI
+        unavailable, the scan-level `error`/`nli_status` flag is set
+        and affected pairs become explicit-error results rather than
+        silent negatives.
+
+        Args:
+            as_of: Validity date for candidate generation; `None`
+                means today.
+            mode: Detection mode (`nli_only`/`rules_only`/`hybrid`).
+            threshold: NLI contradiction threshold; `None` takes
+                `settings.contradiction_threshold`.
+            min_similarity: Candidate-generation similarity floor.
+            max_pairs: Candidate-generation global cap.
+            persist: Write positive pairs (existing open rows are
+                reused, never duplicated); counts/results are
+                identical either way.
+
+        Returns:
+            `ScanResult` with counts, timing, per-pair results in
+            candidate order, and persisted/reused row IDs. An empty
+            candidate set returns early with zeroed counts (but the
+            configured `mode`).
+
+        Raises:
+            NLIUnavailableError: Defensive guard only — raised if the
+                batch path is somehow reached with no classifier
+                despite the explicit unavailable-error return above.
+        """
         t0 = time.perf_counter()
         as_of = as_of or date.today()
         result = ScanResult(mode=mode)
@@ -136,6 +238,11 @@ class ContradictionService:
             result.time_total_ms = (time.perf_counter() - t0) * 1000.0
             return result
 
+        # `cache.store` is only populated in the processing loop below, so
+        # duplicates WITHIN this scan must be tracked here: without this a
+        # repeated pair enqueues twice, is then served from cache.store, and
+        # every later pair consumes the wrong positional batch results.
+        pending_keys: set[tuple[str, str, str, str, float, float]] = set()
         for pair in cand.pairs:
             ta = pair.chunk_a.text
             tb = pair.chunk_b.text
@@ -143,9 +250,10 @@ class ContradictionService:
             pair_meta.append((pair, sim))
             if needs_nli:
                 key = cache.key(ta, tb, model, mode, threshold, sim)
-                if key in self._nli_cache or key in cache.store:
+                if key in self._nli_cache or key in cache.store or key in pending_keys:
                     result.n_pairs_cached += 1
                     continue
+                pending_keys.add(key)
                 nli_pairs_to_eval.append((ta, tb))
                 nli_pairs_to_eval.append((tb, ta))
 
@@ -155,7 +263,9 @@ class ContradictionService:
                 raise NLIUnavailableError("NLI classifier unavailable")
             batch_results = await self.nli.predict_batch(nli_pairs_to_eval)
             result.n_pairs_evaluated += len(nli_pairs_to_eval)
-            # check NLI availability
+            # NLI availability sweep: any non-ok direction flags the scan.
+            # Processing continues below — affected pairs become explicit
+            # per-pair error results instead of silent negatives.
             if mode != "rules_only" and any(
                 getattr(r, "nli_status", "ok") != "ok" for r in batch_results
             ):
@@ -234,17 +344,21 @@ class ContradictionService:
                         rule_conflict=rule_conflict,
                         signals=signals,
                     )
-                cache.store[key] = res
-                if len(self._nli_cache) >= self._cache_maxsize:
-                    self._nli_cache.pop(next(iter(self._nli_cache)))
-                self._nli_cache[key] = res
+                # Never cache error results: an unavailable result served
+                # from cache on a later scan would masquerade as a clean
+                # negative (scan-level error derives from fresh batches).
+                if not res.error:
+                    cache.store[key] = res
+                    if len(self._nli_cache) >= self._cache_maxsize:
+                        self._nli_cache.pop(next(iter(self._nli_cache)))
+                    self._nli_cache[key] = res
 
             result.results.append(res)
             if res.is_contradiction:
                 result.n_contradictions += 1
                 if persist:
                     cid = await self._persist(pair, res, as_of)
-                    if cid is not None:
+                    if cid is not None and cid not in result.persisted_ids:
                         result.persisted_ids.append(cid)
 
         result.time_total_ms = (time.perf_counter() - t0) * 1000.0
@@ -253,24 +367,76 @@ class ContradictionService:
     async def _persist(
         self, pair: CandidatePair, res: ContradictionResult, as_of: date | None
     ) -> int | None:
-        """Persist a contradiction (status pendente)."""
+        """Persist a contradiction as `pendente`, once per open pair.
+
+        The whole check-then-insert runs in a SAVEPOINT: a failed flush
+        rolls back only this row, leaving the scan's transaction usable
+        (a bare flush failure would poison the session and silently
+        lose every later contradiction of the scan). If an open row
+        (`candidata`/`pendente`/`confirmada`) already exists for the
+        same unordered chunk pair in the same mode, its ID is returned
+        and nothing is inserted — repeated scans never duplicate.
+        Note the reuse key is (chunk pair, mode) only: `as_of`, score
+        and threshold of the original row are kept.
+
+        Args:
+            pair: Candidate pair whose chunks the row references.
+            res: Detection result (score/labels/status/mode/signals
+                are stored verbatim; signals as a JSON array string).
+            as_of: Validity date of the scan, stored on the row.
+
+        Returns:
+            The new or reused contradiction ID, or `None` if the
+            savepoint failed (logged as a warning; the scan continues).
+        """
         try:
-            contradiction = Contradiction(
-                chunk_a_id=pair.chunk_a.chunk_id,
-                chunk_b_id=pair.chunk_b.chunk_id,
-                nli_score=res.score,
-                nli_label=res.nli_ab,
-                status=ContradictionStatus.PENDENTE,
-                nli_status=res.nli_status,
-                mode=res.mode,
-                nli_score_ab=res.nli_score_ab,
-                nli_score_ba=res.nli_score_ba,
-                as_of=as_of,
-                signals=json.dumps(res.signals, ensure_ascii=False),
-            )
-            self.session.add(contradiction)
-            await self.session.flush()
-            return contradiction.id
+            async with self.session.begin_nested():
+                existing = (
+                    (
+                        await self.session.execute(
+                            select(Contradiction.id).where(
+                                or_(
+                                    and_(
+                                        Contradiction.chunk_a_id == pair.chunk_a.chunk_id,
+                                        Contradiction.chunk_b_id == pair.chunk_b.chunk_id,
+                                    ),
+                                    and_(
+                                        Contradiction.chunk_a_id == pair.chunk_b.chunk_id,
+                                        Contradiction.chunk_b_id == pair.chunk_a.chunk_id,
+                                    ),
+                                ),
+                                Contradiction.mode == res.mode,
+                                Contradiction.status.in_(
+                                    [
+                                        ContradictionStatus.CANDIDATA,
+                                        ContradictionStatus.PENDENTE,
+                                        ContradictionStatus.CONFIRMADA,
+                                    ]
+                                ),
+                            )
+                        )
+                    )
+                    .scalars()
+                    .first()
+                )
+                if existing is not None:
+                    return int(existing)
+                contradiction = Contradiction(
+                    chunk_a_id=pair.chunk_a.chunk_id,
+                    chunk_b_id=pair.chunk_b.chunk_id,
+                    nli_score=res.score,
+                    nli_label=res.nli_ab,
+                    status=ContradictionStatus.PENDENTE,
+                    nli_status=res.nli_status,
+                    mode=res.mode,
+                    nli_score_ab=res.nli_score_ab,
+                    nli_score_ba=res.nli_score_ba,
+                    as_of=as_of,
+                    signals=json.dumps(res.signals, ensure_ascii=False),
+                )
+                self.session.add(contradiction)
+                await self.session.flush()
+                return contradiction.id
         except Exception as e:  # noqa: BLE001
             logger.warning("Failed to persist contradiction: %s", e)
             return None

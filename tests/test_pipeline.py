@@ -12,6 +12,18 @@ from palimpsesto.db.models import Document, DocumentVersion, VersionStatus
 from palimpsesto.ingest.pipeline import IngestionError, IngestionPipeline
 
 
+class _SavepointCM:
+    """No-op async context manager standing in for a SAVEPOINT."""
+
+    async def __aenter__(self) -> None:
+        """Enter the savepoint scope."""
+        return
+
+    async def __aexit__(self, *_exc: object) -> None:
+        """Exit without suppressing exceptions."""
+        return
+
+
 class TestIngestionPipeline:
     """Tests for IngestionPipeline class."""
 
@@ -22,6 +34,7 @@ class TestIngestionPipeline:
         session.add = MagicMock()
         session.flush = AsyncMock()
         session.refresh = AsyncMock()
+        session.begin_nested = MagicMock(return_value=_SavepointCM())
         return session
 
     @pytest.fixture
