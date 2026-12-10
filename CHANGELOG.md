@@ -4,6 +4,35 @@ All notable changes. Conventional Commits. Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.4.0] — 2026-12-10
+
+**NOT production ready.** B8 / Phase 4 remains HUMAN-BLOCKED: 0/40 `human_verified` (unchanged). Theme: **scale + production hardening**, implemented by a three-agent swarm (retrieval, production hardening, ingest) with independent slice verification. **Migration `011_tenant_known_index` is included: run `alembic upgrade head` when deploying.**
+
+### Added
+- Migration `011_tenant_known_index`: `(tenant_id, known_from)` index serving the retrieval belief CTE, which now runs inside the ranking SQL.
+- Scoped read-only API key (`PALIMPSESTO_API_KEY_READER`): authenticates as a default-tenant **reader** principal, distinct from the admin `PALIMPSESTO_API_KEY`.
+- Optional `/metrics` credential (`PALIMPSESTO_METRICS_API_KEY`): when set, scrapes require a matching `X-API-Key`/`Bearer` header.
+- Ingest size bound (`PALIMPSESTO_MAX_INGEST_BYTES`, default 50 MiB): oversize sources are rejected before parsing.
+
+### Changed (breaking-ish)
+- **Retrieval executes in the database.** The belief CTE (knowledge window + effective-validity incl. the future-successor cap) now runs inside BM25/vector/hybrid ranking SQL; searches no longer materialize every valid version in Python or push giant `ANY(:version_ids)` arrays. Hybrid ranking is two-branch (vector top-K ∪ BM25 top-K, blended in SQL) — chunks outside the top-`cand_limit` (≥100, ≤1000 per branch) in *both* branches can no longer surface via blend score. PG plan gains are expected (index-served vector ordering) but were not measured here (no local Postgres; CI/release verification runs them).
+- **API ingest paths are tenant-scoped:** `file_path` must now resolve under `data/<tenant>/incoming/`. Files at the data root, in other tenants' trees, or in the snapshots tree are rejected with 400. CLI ingest (operator-local path) is unaffected. Stage API files accordingly, e.g. `data/default/incoming/<file>` when auth is disabled.
+- **Snapshots are tenant-prefixed:** new layout `snapshots/<tenant>/<document_id>/v<n>/<hash12>-<name>`. Existing DB `raw_path` values (absolute) keep pointing at pre-0.4.0 files; the snapshot *helpers* resolve the new layout only (no data migration provided).
+- **Production configuration is stricter:** production now also requires `PALIMPSESTO_REQUIRE_RLS=true`, enabled rate limiting, and a metrics API key when metrics are exposed. `PALIMPSESTO_ENVIRONMENT` is a normalized literal (`development`/`production`/`staging`, `prod` alias accepted, case/whitespace-insensitive); unknown values now fail startup validation.
+- **JWKS hardening:** JWKS URLs must be HTTPS (loopback exceptions for local development), and cached keys are no longer served stale indefinitely after refresh failures (`PALIMPSESTO_OIDC_JWKS_MAX_STALE_SECONDS`, default 24h; `0` fails closed immediately).
+
+### Fixed
+- **Production startup was impossible with a normal Postgres URL:** the dev-password tripwire substring-matched `"postgres"` against the whole DSN (matching the `postgresql` scheme itself); it now inspects only the password component.
+- **Ingest resource bounds:** the live PDF OCR path now enforces the existing `MAX_PAGES` / `MAX_IMAGE_BYTES` caps (previously only the unused `ocr_pages` helper had them), and oversize sources are rejected before parsing instead of being read/rendered whole into memory.
+- **Sync-state races:** `DbSyncState` creation is savepoint-guarded against concurrent creators; per-item state lookups are cached instead of 3 SELECTs + whole-JSONB copy per item.
+
+### Performance
+- Retrieval request overhead no longer scales with the number of valid versions (no Python-side fetchall of the belief set; enrichment fetches only returned version IDs).
+- SharePoint sync-state reads/writes are O(1) queries per sync run instead of per item.
+
+### Tests
+- 996 unit tests passing locally (7 skipped), up from 950 in 0.3.0; retrieval, auth-config, and ingest suites grew discriminating tests for the new SQL, tenant paths, caps, and fail-fast rules. Release verification (Postgres migrations + integration tests) runs in CI before publish, as in 0.3.0.
+
 ## [0.3.0] — 2026-12-10
 
 **NOT production ready.** B8 / Phase 4 remains HUMAN-BLOCKED: 0/40 `human_verified` (unchanged from 0.2.0). This release is the cumulative result of multi-agent audit sweeps (bugs/leaks/performance/security), an independent verification swarm, a documentation pass, and a final validation sweep. **Migration `010_contradiction_indexes` is included: run `alembic upgrade head` when deploying.**
