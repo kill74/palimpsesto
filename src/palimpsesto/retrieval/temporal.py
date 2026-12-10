@@ -125,7 +125,7 @@ belief AS (
       AND status != 'revogada'
 )"""
 
-BM25_SQL = "".join(
+BM25_SQL = "".join(  # noqa: FLY002 - join (not f-string) keeps Bandit B608 clean
     [
         "\n    WITH ",
         BELIEF_CTE,
@@ -150,7 +150,7 @@ BM25_SQL = "".join(
     ]
 )
 
-VECTOR_SQL = "".join(
+VECTOR_SQL = "".join(  # noqa: FLY002 - join (not f-string) keeps Bandit B608 clean
     [
         "\n    WITH ",
         BELIEF_CTE,
@@ -183,7 +183,7 @@ VECTOR_SQL = "".join(
 # `UNION ALL` + `GROUP BY` with `MAX`, and the outer SELECT blends with
 # COALESCE so a term a branch could not compute counts as 0.0, exactly as
 # the former single-scan blend did.
-HYBRID_SQL = "".join(
+HYBRID_SQL = "".join(  # noqa: FLY002 - join (not f-string) keeps Bandit B608 clean
     [
         "\n    WITH ",
         BELIEF_CTE,
@@ -504,7 +504,7 @@ class TemporalRetriever:
             version_no)`.
         """
         query = text(
-            "".join(
+            "".join(  # noqa: FLY002 - join (not f-string) keeps Bandit B608 clean
                 [
                     "\n            WITH ",
                     BELIEF_CTE,
