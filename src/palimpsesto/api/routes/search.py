@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 from datetime import UTC, date, datetime
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,7 +20,7 @@ from palimpsesto.api.schemas import (
     SearchResponse,
     SearchResultResponse,
 )
-from palimpsesto.db.session import get_db
+from palimpsesto.db.session import get_db, rebind_rls_tenant
 from palimpsesto.retrieval.temporal import TemporalRetriever
 
 logger = logging.getLogger(__name__)
@@ -75,14 +76,32 @@ async def search(
         hybrid_alpha=hybrid_alpha,
     )
 
-    results = await retriever.search(
-        query=q,
-        as_of=as_of,
-        known_as_of=known_as_of,
-        top_k=top_k,
-        min_score=min_score,
-        hybrid_alpha=hybrid_alpha,
-    )
+    search_kwargs: dict[str, Any] = {
+        "query": q,
+        "as_of": as_of,
+        "known_as_of": known_as_of,
+        "top_k": top_k,
+        "min_score": min_score,
+        "hybrid_alpha": hybrid_alpha,
+    }
+    if hybrid_alpha != 0:
+        # Vector modes need an embedding HTTP call. Commit first: the
+        # read-only transaction so far holds a pooled connection, and
+        # a slow provider (30s x retries) must not pin it while
+        # waiting. The commit ends the transaction-local RLS GUC, so
+        # rebind it right after embedding, before any SQL runs.
+        await db.commit()
+        try:
+            query_embedding = await retriever.embed_query(q)
+        finally:
+            await rebind_rls_tenant(db)
+        results = await retriever.search(
+            **search_kwargs,
+            query_embedding=query_embedding,
+            query_embedding_provided=True,
+        )
+    else:
+        results = await retriever.search(**search_kwargs)
 
     response_results = [
         SearchResultResponse(

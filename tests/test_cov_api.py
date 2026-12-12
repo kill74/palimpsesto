@@ -486,9 +486,14 @@ def _ask_result(score: float) -> SimpleNamespace:
 
 
 class _FakeRetriever:
+    hybrid_alpha = 0.5
+
     def __init__(self, results: list[Any], error: Exception | None = None) -> None:
         self.results = results
         self.error = error
+
+    async def embed_query(self, _text: str) -> list[float] | None:
+        return None
 
     async def search(self, **_kwargs: Any) -> list[Any]:
         if self.error:

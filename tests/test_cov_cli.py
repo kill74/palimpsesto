@@ -22,7 +22,6 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 import typer
 from starlette.requests import Request
-from starlette.responses import Response
 from typer.testing import CliRunner
 
 from palimpsesto.api.ratelimit import RateLimitMiddleware, RedisStore
@@ -943,6 +942,7 @@ class _FakeStore:
         self._check_exc = check_exc
         self.peek_calls = 0
         self.check_calls = 0
+        self.keys: list[str] = []
 
     async def peek(self, _key: str) -> tuple[bool, int]:
         self.peek_calls += 1
@@ -950,12 +950,52 @@ class _FakeStore:
 
     async def check(self, _key: str) -> tuple[bool, int]:
         self.check_calls += 1
+        self.keys.append(_key)
         if self._check_exc is not None:
             raise self._check_exc
         return self._check_result
 
     async def reset(self) -> None:
         return None
+
+
+def _scope(
+    authenticated: bool = True,
+    *,
+    client: Any = ("1.2.3.4", 1234),
+    headers: list[tuple[bytes, bytes]] | None = None,
+) -> dict[str, Any]:
+    """ATSI scope dict for driving the pure-ASGI middleware directly."""
+    if headers is None:
+        headers = [(b"authorization", b"Bearer x")] if authenticated else []
+    scope: dict[str, Any] = {
+        "type": "http",
+        "method": "GET",
+        "path": "/ping",
+        "headers": headers,
+    }
+    if client is not None:
+        scope["client"] = client
+    return scope
+
+
+async def _drive(middleware: Any, scope: dict[str, Any]) -> list[dict[str, Any]]:
+    """Run one ASGI exchange through the middleware; return sent messages."""
+    sent: list[dict[str, Any]] = []
+
+    async def _send(message: dict[str, Any]) -> None:
+        sent.append(message)
+
+    await middleware(scope, _receive, _send)
+    return sent
+
+
+def _status(sent: list[dict[str, Any]]) -> int:
+    return int(sent[0]["status"])
+
+
+def _retry_after(sent: list[dict[str, Any]]) -> str:
+    return dict(sent[0]["headers"])[b"retry-after"].decode("latin-1")
 
 
 def _request(path: str = "/ping", authenticated: bool = True) -> Request:
@@ -976,24 +1016,21 @@ async def test_ratelimit_auth_peek_exhausted_rejects_before_check(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(settings, "rate_limit_enabled", True)
-    middleware = RateLimitMiddleware(_ok_app)  # type: ignore[arg-type]
+    calls: list[Any] = []
+
+    async def _downstream(scope: Any, _receive: Any, _send: Any) -> None:
+        calls.append(scope)
+
+    middleware = RateLimitMiddleware(_downstream)  # type: ignore[arg-type]
     middleware._auth = _FakeStore(peek_result=(False, 5))  # type: ignore[assignment]
     middleware._general = _FakeStore()  # type: ignore[assignment]
-    called = False
-
-    async def _call_next(_req: Any) -> Response:
-        nonlocal called
-        called = True
-        return Response("ok")
-
-    response = await middleware.dispatch(_request(), _call_next)
-    assert response.status_code == 429
-    assert response.headers["Retry-After"] == "5"
-    assert called is False
+    sent = await _drive(middleware, _scope())
+    assert _status(sent) == 429
+    assert _retry_after(sent) == "5"
+    assert calls == []
     assert middleware._auth.check_calls == 0  # type: ignore[attr-defined]
 
 
-@pytest.mark.asyncio
 async def test_ratelimit_unauthenticated_skips_auth_peek(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1007,18 +1044,13 @@ async def test_ratelimit_unauthenticated_skips_auth_peek(
     auth = _FakeStore(peek_result=(False, 5), check_result=(False, 7))
     middleware._auth = auth  # type: ignore[assignment]
     middleware._general = _FakeStore()  # type: ignore[assignment]
-
-    async def _call_next(_req: Any) -> Response:
-        return Response("ok")
-
-    response = await middleware.dispatch(_request(authenticated=False), _call_next)
-    assert response.status_code == 429
-    assert response.headers["Retry-After"] == "7"
+    sent = await _drive(middleware, _scope(authenticated=False))
+    assert _status(sent) == 429
+    assert _retry_after(sent) == "7"
     assert auth.peek_calls == 0
     assert auth.check_calls == 1
 
 
-@pytest.mark.asyncio
 async def test_ratelimit_store_without_peek_skips_precheck(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1029,34 +1061,95 @@ async def test_ratelimit_store_without_peek_skips_precheck(
         check=AsyncMock(return_value=(True, 0)), reset=AsyncMock()
     )
     middleware._general = _FakeStore()  # type: ignore[assignment]
-
-    async def _call_next(_req: Any) -> Response:
-        return Response("ok")
-
-    response = await middleware.dispatch(_request(authenticated=True), _call_next)
-    assert response.status_code == 200
+    sent = await _drive(middleware, _scope())
+    assert _status(sent) == 201
 
 
-@pytest.mark.asyncio
 async def test_ratelimit_401_auth_record_failure_fails_open(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """401 on the general tier records against the auth budget.
 
-    A broken auth store must fail open (lines 560-563) and still
-    return the 401 response unchanged.
+    A broken auth store must fail open and still return the 401
+    response unchanged.
     """
+
+    async def _unauthorized_app(_scope: Any, _receive: Any, send: Any) -> None:
+        await send({"type": "http.response.start", "status": 401, "headers": []})
+        await send({"type": "http.response.body", "body": b"unauthorized"})
+
     monkeypatch.setattr(settings, "rate_limit_enabled", True)
-    middleware = RateLimitMiddleware(_ok_app)  # type: ignore[arg-type]
+    middleware = RateLimitMiddleware(_unauthorized_app)  # type: ignore[arg-type]
     auth = _FakeStore(check_exc=RuntimeError("auth store down"))
     general = _FakeStore(check_result=(True, 0))
     middleware._auth = auth  # type: ignore[assignment]
     middleware._general = general  # type: ignore[assignment]
-
-    async def _call_next(_req: Any) -> Response:
-        return Response("unauthorized", status_code=401)
-
-    response = await middleware.dispatch(_request(authenticated=True), _call_next)
-    assert response.status_code == 401
+    sent = await _drive(middleware, _scope())
+    assert _status(sent) == 401
     assert general.check_calls == 1
     assert auth.check_calls == 1
+
+
+@pytest.mark.asyncio
+async def test_ratelimit_non_http_scope_passes_through(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Lifespan/websocket scopes are forwarded untouched and uncounted."""
+    monkeypatch.setattr(settings, "rate_limit_enabled", True)
+    middleware = RateLimitMiddleware(_ok_app)  # type: ignore[arg-type]
+    auth = _FakeStore(check_result=(False, 9))
+    middleware._auth = auth  # type: ignore[assignment]
+    middleware._general = _FakeStore(check_result=(False, 9))  # type: ignore[assignment]
+    sent = await _drive(middleware, {"type": "lifespan"})
+    assert _status(sent) == 201
+    assert auth.check_calls == 0
+
+
+@pytest.mark.asyncio
+async def test_ratelimit_unknown_client_uses_shared_bucket(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "rate_limit_enabled", True)
+    middleware = RateLimitMiddleware(_ok_app)  # type: ignore[arg-type]
+    general = _FakeStore(check_result=(True, 0))
+    middleware._general = general  # type: ignore[assignment]
+    middleware._auth = _FakeStore()  # type: ignore[assignment]
+    sent = await _drive(middleware, _scope(client=None))
+    assert _status(sent) == 201
+    assert general.keys == ["unknown"]
+
+
+@pytest.mark.asyncio
+async def test_ratelimit_empty_authorization_value_is_unauthenticated(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A present-but-empty Authorization header draws from the auth tier."""
+    monkeypatch.setattr(settings, "rate_limit_enabled", True)
+    middleware = RateLimitMiddleware(_ok_app)  # type: ignore[arg-type]
+    auth = _FakeStore(check_result=(True, 0))
+    general = _FakeStore(check_result=(True, 0))
+    middleware._auth = auth  # type: ignore[assignment]
+    middleware._general = general  # type: ignore[assignment]
+    sent = await _drive(middleware, _scope(headers=[(b"authorization", b"")]))
+    assert _status(sent) == 201
+    assert auth.check_calls == 1
+    assert general.check_calls == 0
+
+
+@pytest.mark.asyncio
+async def test_ratelimit_downstream_exception_propagates(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Downstream failures (incl. disconnects) are never swallowed."""
+
+    async def _boom_app(_scope: Any, _receive: Any, _send: Any) -> None:
+        raise RuntimeError("client disconnected")
+
+    monkeypatch.setattr(settings, "rate_limit_enabled", True)
+    middleware = RateLimitMiddleware(_boom_app)  # type: ignore[arg-type]
+    auth = _FakeStore(check_result=(True, 0))
+    middleware._auth = auth  # type: ignore[assignment]
+    middleware._general = _FakeStore(check_result=(True, 0))  # type: ignore[assignment]
+    with pytest.raises(RuntimeError, match="client disconnected"):
+        await _drive(middleware, _scope())
+    assert auth.check_calls == 0
