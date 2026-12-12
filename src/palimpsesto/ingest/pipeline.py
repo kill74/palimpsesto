@@ -700,12 +700,19 @@ class IngestionPipeline:
             # SAVEPOINT: a failed SELECT must not poison the outer
             # transaction (which would fail the whole ingest at commit).
             async with self.session.begin_nested():
+                # ORDER BY id: concurrent ingests must lock/update the
+                # shared predecessors in the SAME order (unordered plans
+                # can update in opposite orders -> PG deadlock, surfacing
+                # as a generic IngestionError instead of a retryable
+                # VersionConflictError).
                 result = await self.session.execute(
-                    select(DocumentVersion).where(
+                    select(DocumentVersion)
+                    .where(
                         DocumentVersion.document_id == version.document_id,
                         DocumentVersion.id != version.id,
                         DocumentVersion.valid_from <= version.valid_from,
                     )
+                    .order_by(DocumentVersion.id)
                 )
                 previous_versions = list(result.scalars().all())
         except Exception:  # noqa: BLE001 - never break ingestion on close

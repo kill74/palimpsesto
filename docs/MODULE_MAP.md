@@ -26,7 +26,7 @@
 | `src/palimpsesto/config.py` | Application configuration (pydantic-settings), validated fail-fast. | 4 | 16/16 | — |
 | `src/palimpsesto/connectors/__init__.py` | Document source connectors: currently SharePoint via Microsoft Graph only. | 0 | 1/1 | — |
 | `src/palimpsesto/connectors/graph.py` | Microsoft Graph client with an SSRF allow-list and polite retries. | 7 | 12/12 | — |
-| `src/palimpsesto/connectors/sharepoint.py` | SharePoint source via Microsoft Graph delta sync and version history. | 31 | 38/39 | — |
+| `src/palimpsesto/connectors/sharepoint.py` | SharePoint source via Microsoft Graph delta sync and version history. | 31 | 39/39 | — |
 | `src/palimpsesto/contradictions/__init__.py` | Contradictions package (Phase 3): candidates -> detection -> lifecycle. | 0 | 1/1 | — |
 | `src/palimpsesto/contradictions/candidates.py` | Contradiction candidate generation (PALIMPSESTO.md §6 F6, phase 3). | 4 | 7/7 | — |
 | `src/palimpsesto/contradictions/detection.py` | Contradiction detection with three configurable modes (RQ2 ablation). | 3 | 5/5 | — |
@@ -55,7 +55,7 @@
 | `src/palimpsesto/temporal/__init__.py` | Temporal package: version diffing and supersedes detection. | 0 | 1/1 | — |
 | `src/palimpsesto/temporal/align.py` | Section alignment between two document versions. | 10 | 20/20 | — |
 | `src/palimpsesto/temporal/analyzer.py` | Temporal operations: version diff and supersedes candidate detection. | 7 | 23/23 | — |
-| `src/palimpsesto/temporal/classify.py` | Classification of section changes between document versions. | 11 | 18/19 | — |
+| `src/palimpsesto/temporal/classify.py` | Classification of section changes between document versions. | 11 | 19/19 | — |
 | `src/palimpsesto/temporal/summarize.py` | Semantic summary for `alterada_no_significado` changes, with grounding. | 3 | 5/5 | — |
 | `tests/__init__.py` | Tests package. | 0 | 1/1 | — |
 | `tests/conftest.py` | Test configuration and fixtures. | 7 | 9/9 | — |
