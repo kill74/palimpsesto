@@ -467,6 +467,8 @@ class TemporalRetriever:
         min_score: float | None = None,
         hybrid_alpha: float | None = None,
         known_as_of: datetime | None = None,
+        query_embedding: list[float] | None = None,
+        query_embedding_provided: bool = False,
     ) -> list[SearchResult]:
         """Search chunks valid at `as_of`, as believed at `known_as_of`.
 
@@ -493,6 +495,14 @@ class TemporalRetriever:
             known_as_of: Knowledge-time instant; `None` means now
                 (current belief). Must be timezone-aware and not in the
                 future — there is no "belief" from future instants.
+            query_embedding: Precomputed query vector (see
+                `query_embedding_provided`); validated exactly like a
+                freshly embedded one before use.
+            query_embedding_provided: When True, `query_embedding` is
+                used as-is (`None` = unavailable, degrade by mode)
+                and NO embedding HTTP call is made. Routes embed via
+                `embed_query` after releasing their pooled DB
+                connection, so slow providers never pin pool capacity.
 
         Returns:
             `SearchResult`s ordered by the ranking SQL (score-ranked,
@@ -527,10 +537,25 @@ class TemporalRetriever:
             if hybrid_alpha == 0:
                 results = await self._bm25_search(query, as_of, known_at, top_k, min_score)
             elif hybrid_alpha == 1:
-                results = await self._vector_search(query, as_of, known_at, top_k, min_score)
+                results = await self._vector_search(
+                    query,
+                    as_of,
+                    known_at,
+                    top_k,
+                    min_score,
+                    query_embedding=query_embedding,
+                    embedding_provided=query_embedding_provided,
+                )
             else:
                 results = await self._hybrid_search(
-                    query, as_of, known_at, top_k, min_score, hybrid_alpha
+                    query,
+                    as_of,
+                    known_at,
+                    top_k,
+                    min_score,
+                    hybrid_alpha,
+                    query_embedding=query_embedding,
+                    embedding_provided=query_embedding_provided,
                 )
 
             if not results:
@@ -813,6 +838,8 @@ class TemporalRetriever:
         known_at: datetime | None = None,
         top_k: int | None = None,
         min_score: float | None = None,
+        query_embedding: list[float] | None = None,
+        embedding_provided: bool = False,
     ) -> list[dict[str, Any]]:
         """Rank by pgvector cosine similarity (`VECTOR_SQL`).
 
@@ -840,6 +867,10 @@ class TemporalRetriever:
             min_score: Minimum cosine similarity to keep; `None` means
                 this retriever's `min_score` (explicit `0.0` is
                 honoured).
+            query_embedding: Precomputed vector, used when
+                `embedding_provided` (validated like a fresh embed).
+            embedding_provided: Skip the internal embedding HTTP call
+                and use `query_embedding` as-is (`None` = unavailable).
 
         Returns:
             Score-filtered chunk dicts in SQL similarity order.
@@ -847,14 +878,18 @@ class TemporalRetriever:
         top_k = top_k if top_k is not None else self.top_k
         min_score = min_score if min_score is not None else self.min_score
 
-        query_embedding = await self._get_embedding(query)
-        if not query_embedding:
+        vec = (
+            self._validate_embedding(query_embedding)
+            if embedding_provided
+            else await self._get_embedding(query)
+        )
+        if not vec:
             return []
 
         query_sql = text(VECTOR_SQL)
 
         params: dict[str, Any] = {
-            "query_embedding": str(query_embedding),
+            "query_embedding": str(vec),
             "limit": top_k,
         }
         params.update(self._belief_params(as_of, known_at))
@@ -871,6 +906,8 @@ class TemporalRetriever:
         top_k: int | None = None,
         min_score: float | None = None,
         alpha: float | None = None,
+        query_embedding: list[float] | None = None,
+        embedding_provided: bool = False,
     ) -> list[dict[str, Any]]:
         """Rank with the blended score in `HYBRID_SQL`, or degrade to BM25.
 
@@ -905,6 +942,11 @@ class TemporalRetriever:
             alpha: Vector weight in (0, 1) excluding the pure modes,
                 which `search` routes elsewhere; `None` means this
                 retriever's `hybrid_alpha`.
+            query_embedding: Precomputed vector, used when
+                `embedding_provided` (validated like a fresh embed).
+            embedding_provided: Skip the internal embedding HTTP call
+                and use `query_embedding` as-is (`None` = unavailable,
+                BM25 fallback).
 
         Returns:
             Score-filtered chunk dicts (`type="hybrid"`, or `"bm25"` on
@@ -914,15 +956,19 @@ class TemporalRetriever:
         min_score = min_score if min_score is not None else self.min_score
         alpha = alpha if alpha is not None else self.hybrid_alpha
 
-        query_embedding = await self._get_embedding(query)
+        vec = (
+            self._validate_embedding(query_embedding)
+            if embedding_provided
+            else await self._get_embedding(query)
+        )
         tsquery = self._build_tsquery(query)
 
-        if query_embedding:
+        if vec:
             query_sql = text(HYBRID_SQL)
             cand_limit = min(max(top_k * 10, 100), 1000)
 
             params: dict[str, Any] = {
-                "query_embedding": str(query_embedding),
+                "query_embedding": str(vec),
                 "tsquery": tsquery,
                 "alpha": alpha,
                 "limit": top_k,
@@ -966,6 +1012,21 @@ class TemporalRetriever:
         except Exception as e:  # noqa: BLE001 - degraded search, logged below
             logger.warning(f"Failed to get embedding: {e}")
             return None
+        return self._validate_embedding(vec)
+
+    def _validate_embedding(self, vec: list[float] | None) -> list[float] | None:
+        """Validate a query vector before it reaches pgvector SQL.
+
+        Args:
+            vec: Freshly embedded or caller-precomputed vector.
+
+        Returns:
+            The vector unchanged when usable, else `None` (empty,
+            wrong dimension vs this retriever's `embedding_dim`, or a
+            bool/non-numeric/non-finite component — a NaN/Inf would
+            reach the pgvector CAST and fail the whole search instead
+            of degrading by mode).
+        """
         if not vec:
             return None
         if len(vec) != self.embedding_dim:
@@ -979,11 +1040,27 @@ class TemporalRetriever:
             isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
             for x in vec
         ):
-            # A NaN/Inf component would reach the pgvector CAST and fail
-            # the whole search instead of degrading by mode.
             logger.warning("Embedding contains non-finite values; treating as unavailable")
             return None
         return vec
+
+    async def embed_query(self, text_content: str) -> list[float] | None:
+        """Embed query text via `_get_embedding` (route-facing).
+
+        Routes call this after releasing their pooled DB connection
+        (commit + RLS rebind), then hand the result to `search` via
+        `query_embedding`/`query_embedding_provided=True`, so a slow
+        embedding provider never pins pool capacity during HTTP waits.
+
+        Args:
+            text_content: Query text to embed.
+
+        Returns:
+            Validated embedding of exactly `embedding_dim` floats, or
+            `None` when unavailable/unusable (same contract as
+            `_get_embedding`).
+        """
+        return await self._get_embedding(text_content)
 
     def _build_tsquery(self, query: str) -> str:
         r"""Build a safe OR tsquery string from free-text `query`.
