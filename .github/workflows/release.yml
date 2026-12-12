@@ -18,6 +18,15 @@ jobs:
     runs-on: ubuntu-latest
 
     services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
       db:
         image: pgvector/pgvector:pg16
         env:
@@ -42,12 +51,25 @@ jobs:
     - name: Install dependencies
       run: |
         python -m pip install --upgrade pip
-        pip install -e ".[dev]"
+        pip install -e ".[dev,ratelimit]"
 
     - name: Lint + typecheck
       run: |
-        ruff check src/ tests/ benchmark/
+        ruff check src/ tests/ benchmark/ scripts/
         mypy src/palimpsesto/
+
+    - name: Security scan (bandit)
+      run: |
+        pip install bandit==1.8.0
+        bandit -r src/ -ll
+
+    - name: Dependency audit (pip-audit)
+      run: |
+        pip install pip-audit==2.7.3
+        pip-audit --skip-editable
+
+    - name: Secret scan (tracked files)
+      run: python scripts/check_secrets.py
 
     - name: Provision PostgreSQL roles (RLS + separated migrator/app)
       run: |
@@ -61,13 +83,19 @@ jobs:
         DATABASE_URL: postgresql+asyncpg://migrator:migrator_dev@localhost:5432/palimpsesto
       run: alembic upgrade head
 
+    - name: Check ORM metadata matches migrations (no drift)
+      env:
+        DATABASE_URL: postgresql+asyncpg://migrator:migrator_dev@localhost:5432/palimpsesto
+      run: alembic check
+
     - name: Unit tests (coverage gate)
       run: |
-        pytest tests/ -v --tb=short -m "not integration" --cov=palimpsesto --cov-report=term-missing --cov-fail-under=65
+        pytest tests/ -v --tb=short -m "not integration and not llm and not live" --cov=palimpsesto --cov-branch --cov-report=term-missing --cov-fail-under=100
 
     # integration tests run as the non-superuser `app` role (RLS is real)
     - name: Integration tests (real Postgres, as app)
       env:
+        PALIMPSESTO_REQUIRE_DB: "1"
         PALIMPSESTO_DATABASE_URL: postgresql+asyncpg://app:app_dev@localhost:5432/palimpsesto
       run: |
         pytest tests/ -v --tb=short -m integration
@@ -82,6 +110,15 @@ jobs:
     - uses: actions/setup-python@v5
       with:
         python-version: '3.12'
+
+    - name: Tag matches package version
+      run: |
+        TAG_VERSION="${GITHUB_REF_NAME#v}"
+        PKG_VERSION="$(grep -E '^__version__' src/palimpsesto/__init__.py | sed -E 's/.*= *"([^"]+)".*/\1/')"
+        if [ "$TAG_VERSION" != "$PKG_VERSION" ]; then
+          echo "tag $GITHUB_REF_NAME does not match palimpsesto.__version__ ($PKG_VERSION)" >&2
+          exit 1
+        fi
 
     - name: Build sdist and wheel
       run: |

@@ -31,6 +31,11 @@ from typing import Any
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+# IDs/version numbers bind against BigInteger columns: values beyond
+# int64 overflow the DB driver binding and surfaced as unhandled 500s
+# instead of clean 422s, so every id field is capped here.
+I64_MAX = 2**63 - 1
+
 
 def _validate_known_as_of(value: datetime | None) -> datetime | None:
     """Validate one optional knowledge-time instant.
@@ -101,7 +106,8 @@ class VersionCreate(BaseModel):
     versions are immutable once created).
     """
 
-    version_no: int = Field(..., ge=1)
+    # PG column is Integer (int4): cap there so 422 beats a 503 at insert.
+    version_no: int = Field(..., ge=1, le=2_147_483_647)
     valid_from: date
     valid_to: date | None = None
     file_path: str = Field(..., max_length=2048, description="Path to the document file")
@@ -319,9 +325,9 @@ class DiffRequest(BaseModel):
     triple as query parameters.
     """
 
-    document_id: int
-    from_version: int
-    to_version: int
+    document_id: int = Field(..., ge=1, le=I64_MAX)
+    from_version: int = Field(..., ge=1, le=2_147_483_647)
+    to_version: int = Field(..., ge=1, le=2_147_483_647)
 
 
 class ChangeResponse(BaseModel):
@@ -407,6 +413,18 @@ class ContradictionResponse(BaseModel):
     as_of: date | None = None
     signals: object = None
 
+    class Config:
+        """Allow construction from ORM objects (``model_validate``).
+
+        Required: the list route validates ORM rows directly, and
+        without ``from_attributes`` Pydantic v2 refuses ORM instances
+        (the single-object GET only worked via FastAPI's implicit
+        attribute serialization). Its absence made ``GET
+        /contradictions`` 500 whenever any row matched.
+        """
+
+        from_attributes = True
+
 
 class ContradictionUpdate(BaseModel):
     """Payload for ``PATCH /contradictions/{id}`` (editor role or above).
@@ -414,7 +432,9 @@ class ContradictionUpdate(BaseModel):
     ``status`` accepts only the lifecycle values enforced by the
     pattern (422 otherwise); whether the *transition* from the current
     status is legal is a separate state-machine check in the route
-    (409 when it is not). ``reviewed_by`` is stored as supplied.
+    (409 when it is not). ``reviewed_by`` is accepted for backwards
+    compatibility but IGNORED: attribution always comes from the
+    authenticated principal, never from a client-supplied string.
     """
 
     status: str = Field(..., pattern="^(confirmada|rejeitada|resolvida)$")

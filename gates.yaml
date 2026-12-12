@@ -19,12 +19,13 @@ gates:
   - id: unit_tests
     kind: automated
     owner: agent
-    command: python3 -m pytest -q -m "not integration"
+    command: python3 -m pytest -q -m "not integration and not llm and not live"
   - id: integration_tests
     kind: automated_env
     owner: agent
     command: python3 -m pytest -q -m integration
     env:
+      PALIMPSESTO_REQUIRE_DB: "1"
       PALIMPSESTO_DATABASE_URL: postgresql+asyncpg://app:app_dev@localhost:5432/palimpsesto
   - id: bandit
     kind: automated
@@ -47,7 +48,8 @@ gates:
     owner: agent
     command: python3 benchmark/eval_contradictions.py benchmark/data/contradiction_gold.yaml
     expect: nonzero
-    description: "B8 gate must still refuse below 40 human_verified pairs"
+    expect_output_contains: '"blocked": true'
+    description: "B8 gate must still refuse below 40 human_verified pairs (nonzero exit AND blocked reason in output)"
   - id: restore_drill
     kind: automated_env
     owner: agent

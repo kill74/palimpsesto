@@ -42,6 +42,7 @@ def test_json_formatter_includes_exception() -> None:
 def test_configure_logging_json_is_idempotent() -> None:
     root = logging.getLogger()
     saved_level = root.level
+    saved_handlers = root.handlers[:]
     saved = [(h, h.formatter) for h in root.handlers]
     try:
         configure_logging(level="WARNING", log_format="json")
@@ -51,6 +52,9 @@ def test_configure_logging_json_is_idempotent() -> None:
         assert root.level == logging.WARNING
         assert any(isinstance(h.formatter, JsonFormatter) for h in root.handlers)
     finally:
+        # Restore the handler LIST too: configure_logging may have
+        # added a handler that must not leak into later tests.
+        root.handlers[:] = saved_handlers
         for handler, formatter in saved:
             handler.setFormatter(formatter)
         root.setLevel(saved_level)

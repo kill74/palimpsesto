@@ -480,8 +480,10 @@ async def test_ingest_folder_savepoint_per_file(tmp_path: Path) -> None:
     pipeline.ingest_document = AsyncMock(  # type: ignore[method-assign]
         side_effect=[IngestionError("boom"), ok_version]
     )
-    versions = await pipeline.ingest_folder(tmp_path, "Doc", date(2024, 1, 1))
-    assert versions == [ok_version]
+    # All files are attempted; the failure surfaces as IngestionError
+    # (with the success count) instead of a silently short result list.
+    with pytest.raises(IngestionError, match="1 of 2 file\\(s\\) failed"):
+        await pipeline.ingest_folder(tmp_path, "Doc", date(2024, 1, 1))
     assert len(begin_calls) == 2  # one savepoint per file
 
 

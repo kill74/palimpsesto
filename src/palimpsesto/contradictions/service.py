@@ -32,11 +32,10 @@ instead of duplicated across scans (see `_persist`).
 from __future__ import annotations
 
 import hashlib
-import json
 import logging
 import time
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy import and_, or_, select
@@ -129,8 +128,11 @@ class _SimpleCache:
         serve cached `nli_ab`/`nli_ba` transposed to a reversed pair.
         """
         ha, hb = _h(a), _h(b)
-        sim_key = -1.0 if similarity is None else round(float(similarity), 4)
-        return (ha, hb, model, mode, round(float(threshold), 4), sim_key)
+        # Exact floats, never rounded: rounding to 4dp makes distinct
+        # settings collide (e.g. threshold 0.50004 vs 0.5) and serves a
+        # verdict computed under the wrong threshold/similarity.
+        sim_key = -1.0 if similarity is None else float(similarity)
+        return (ha, hb, model, mode, float(threshold), sim_key)
 
 
 class ContradictionService:
@@ -165,6 +167,7 @@ class ContradictionService:
         min_similarity: float = 0.4,
         max_pairs: int = 1000,
         persist: bool = True,
+        known_at: datetime | None = None,
     ) -> ScanResult:
         """Scan valid chunks at `as_of`, detect contradictions, persist hits.
 
@@ -190,6 +193,8 @@ class ContradictionService:
             persist: Write positive pairs (existing open rows are
                 reused, never duplicated); counts/results are
                 identical either way.
+            known_at: Knowledge-time instant for candidate generation;
+                `None` means now (current belief).
 
         Returns:
             `ScanResult` with counts, timing, per-pair results in
@@ -197,10 +202,8 @@ class ContradictionService:
             candidate set returns early with zeroed counts (but the
             configured `mode`).
 
-        Raises:
-            NLIUnavailableError: Defensive guard only — raised if the
-                batch path is somehow reached with no classifier
-                despite the explicit unavailable-error return above.
+        (The batch path asserts the classifier is present — the
+        unavailable-error return above guarantees it.)
         """
         t0 = time.perf_counter()
         as_of = as_of or date.today()
@@ -211,7 +214,11 @@ class ContradictionService:
             threshold = settings.contradiction_threshold
 
         cand = await find_candidates(
-            self.session, as_of=as_of, min_similarity=min_similarity, max_pairs=max_pairs
+            self.session,
+            as_of=as_of,
+            min_similarity=min_similarity,
+            max_pairs=max_pairs,
+            known_at=known_at,
         )
         result.n_pairs_considered = cand.n_pairs_returned
 
@@ -259,8 +266,8 @@ class ContradictionService:
 
         batch_results: list[Any] = []
         if needs_nli and nli_pairs_to_eval:
-            if self.nli is None:  # narrowed by `needs_nli` check above; explicit for -O
-                raise NLIUnavailableError("NLI classifier unavailable")
+            # Non-None guaranteed by the needs_nli guard above.
+            assert self.nli is not None
             batch_results = await self.nli.predict_batch(nli_pairs_to_eval)
             result.n_pairs_evaluated += len(nli_pairs_to_eval)
             # NLI availability sweep: any non-ok direction flags the scan.
@@ -344,11 +351,16 @@ class ContradictionService:
                         rule_conflict=rule_conflict,
                         signals=signals,
                     )
-                # Never cache error results: an unavailable result served
-                # from cache on a later scan would masquerade as a clean
-                # negative (scan-level error derives from fresh batches).
+                # Never cache error results in the cross-scan cache: an
+                # unavailable result served from cache on a later scan
+                # would masquerade as a clean negative (scan-level error
+                # derives from fresh batches). The per-scan store DOES
+                # record errors, though: a duplicate pair later in this
+                # scan must be served the same error instead of consuming
+                # the next pair's batch results (which would misalign
+                # every subsequent pair and crash with IndexError).
+                cache.store[key] = res
                 if not res.error:
-                    cache.store[key] = res
                     if len(self._nli_cache) >= self._cache_maxsize:
                         self._nli_cache.pop(next(iter(self._nli_cache)))
                     self._nli_cache[key] = res
@@ -382,7 +394,7 @@ class ContradictionService:
         Args:
             pair: Candidate pair whose chunks the row references.
             res: Detection result (score/labels/status/mode/signals
-                are stored verbatim; signals as a JSON array string).
+                are stored verbatim; signals as a JSON array value).
             as_of: Validity date of the scan, stored on the row.
 
         Returns:
@@ -421,18 +433,28 @@ class ContradictionService:
                 )
                 if existing is not None:
                     return int(existing)
+                # Canonical order (a < b): enforced by ck_chunks_ordered
+                # and the partial unique index; the unordered reuse
+                # check above already treats (a, b) and (b, a) as one.
+                # Directional fields must swap WITH the ids or the stored
+                # A->B evidence would describe the opposite direction.
+                swapped = pair.chunk_a.chunk_id > pair.chunk_b.chunk_id
+                low_id, high_id = sorted((pair.chunk_a.chunk_id, pair.chunk_b.chunk_id))
                 contradiction = Contradiction(
-                    chunk_a_id=pair.chunk_a.chunk_id,
-                    chunk_b_id=pair.chunk_b.chunk_id,
+                    chunk_a_id=low_id,
+                    chunk_b_id=high_id,
                     nli_score=res.score,
-                    nli_label=res.nli_ab,
+                    nli_label=res.nli_ba if swapped else res.nli_ab,
                     status=ContradictionStatus.PENDENTE,
                     nli_status=res.nli_status,
                     mode=res.mode,
-                    nli_score_ab=res.nli_score_ab,
-                    nli_score_ba=res.nli_score_ba,
+                    nli_score_ab=res.nli_score_ba if swapped else res.nli_score_ab,
+                    nli_score_ba=res.nli_score_ab if swapped else res.nli_score_ba,
                     as_of=as_of,
-                    signals=json.dumps(res.signals, ensure_ascii=False),
+                    # JSON/JSONB column: pass the list itself. Dumping
+                    # to a string double-encoded it, so readback was
+                    # the string '["numeric_conflict"]', not a list.
+                    signals=list(res.signals),
                 )
                 self.session.add(contradiction)
                 await self.session.flush()

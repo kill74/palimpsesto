@@ -28,6 +28,8 @@ class _FakeDB:
 
 
 def _http_request(principal: Any = None) -> Any:
+    if principal is None:
+        principal = SimpleNamespace(tenant_id="t1", subject="tester")
     return SimpleNamespace(state=SimpleNamespace(principal=principal))
 
 
@@ -61,6 +63,11 @@ async def test_export_route_streams_and_manifest(monkeypatch: pytest.MonkeyPatch
         return {"tenant": tenant, "rows": 1, "sha256": "x"}
 
     monkeypatch.setattr(admin_data.data_lifecycle, "export_tenant", _fake_export)
+
+    async def _fake_audit(*_a: Any, **_k: Any) -> None:
+        return None
+
+    monkeypatch.setattr(admin_data.data_lifecycle, "write_audit", _fake_audit)
     committed: list[bool] = []
 
     async def _commit() -> None:

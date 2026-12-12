@@ -1,63 +1,103 @@
-"""Tests for API endpoints."""
+"""Tests for API endpoints.
+
+Hermetic via a functional fake session (queued execute() results), so
+every assertion pins the EXACT status code -- accepting 500 as success
+made these tests vacuous coverage theatre.
+"""
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+from typing import Any
+
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
-from sqlalchemy.pool import StaticPool
 
 from palimpsesto import __version__
 from palimpsesto.api.main import app
-from palimpsesto.db.models import Base
+
+NOW = datetime(2025, 1, 1, tzinfo=UTC)
+
+
+class _FakeResult:
+    def __init__(self, value: Any) -> None:
+        self.value = value
+
+    def scalar_one_or_none(self) -> Any:
+        return self.value
+
+    def scalar(self) -> Any:
+        return self.value
+
+    def scalars(self) -> _FakeResult:
+        return self
+
+    def all(self) -> Any:
+        return self.value if isinstance(self.value, list) else []
+
+    def fetchall(self) -> Any:
+        return self.value if isinstance(self.value, list) else []
+
+
+class _SavepointCM:
+    async def __aenter__(self) -> None:
+        return None
+
+    async def __aexit__(self, *_exc: object) -> None:
+        return None
+
+
+class _FakeSession:
+    """Queued-results session: tests queue one result per execute()."""
+
+    def __init__(self) -> None:
+        self.results: list[Any] = []
+        self.added: list[Any] = []
+        self.info: dict[str, Any] = {}
+
+    async def execute(self, *_a: Any, **_k: Any) -> _FakeResult:
+        return _FakeResult(self.results.pop(0))
+
+    def add(self, obj: Any) -> None:
+        self.added.append(obj)
+
+    def begin_nested(self) -> _SavepointCM:
+        return _SavepointCM()
+
+    async def commit(self) -> None:
+        return None
+
+    async def rollback(self) -> None:
+        return None
+
+    async def flush(self) -> None:
+        return None
+
+    async def refresh(self, obj: Any) -> None:
+        if getattr(obj, "id", None) is None:
+            obj.id = 1
+        if getattr(obj, "created_at", None) is None:
+            obj.created_at = NOW
+        if getattr(obj, "updated_at", None) is None:
+            obj.updated_at = NOW
+
+    async def delete(self, obj: Any) -> None:
+        return None
 
 
 @pytest.fixture
-async def test_engine():
-    """Create test database engine."""
-    engine = create_async_engine(
-        "sqlite+aiosqlite:///:memory:",
-        echo=False,
-        poolclass=StaticPool,
-        connect_args={"check_same_thread": False},
-    )
-
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-
-    yield engine
-
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
-
-    await engine.dispose()
-
-
-@pytest.fixture
-async def test_session(test_engine):
-    """Create test database session."""
-    session_factory = async_sessionmaker(
-        bind=test_engine,
-        class_=AsyncSession,
-        expire_on_commit=False,
-    )
-
-    async with session_factory() as session:
-        yield session
-        await session.rollback()
-
-
-@pytest.fixture
-def client():
-    """Create test client (hermetic: DB dependency overridden, no real DB)."""
+def client() -> Any:
+    """Test client over a functional fake session (queue via .fake_session)."""
     from palimpsesto.db.session import get_db
 
-    async def _no_db():
-        # Hermetic: no real DB. Yield None; validation still runs.
-        yield None
+    fake = _FakeSession()
 
-    app.dependency_overrides[get_db] = _no_db
+    async def _db() -> Any:
+        yield fake
+
+    app.dependency_overrides[get_db] = _db
     test_client = TestClient(app, raise_server_exceptions=False)
+    test_client.fake_session = fake  # type: ignore[attr-defined]
     yield test_client
     app.dependency_overrides.clear()
 
@@ -69,9 +109,8 @@ class TestHealthEndpoint:
         """Test health endpoint returns correct response."""
         response = client.get("/health")
 
-        # Note: This will fail if database is not available
-        # In a real test, you would mock the database
-        assert response.status_code in [200, 500]
+        # /health never fails the probe: always 200 (healthy or not).
+        assert response.status_code == 200
 
     def test_root_endpoint(self, client: TestClient) -> None:
         """Test root endpoint returns correct response."""
@@ -88,11 +127,11 @@ class TestDocumentEndpoints:
 
     def test_list_documents_empty(self, client: TestClient) -> None:
         """Test listing documents when empty."""
+        client.fake_session.results = [[]]  # type: ignore[attr-defined]
         response = client.get("/documents")
 
-        # Note: This will fail if database is not available
-        # In a real test, you would mock the database
-        assert response.status_code in [200, 500]
+        assert response.status_code == 200
+        assert response.json() == []
 
     def test_create_document(self, client: TestClient) -> None:
         """Test creating a document."""
@@ -100,20 +139,18 @@ class TestDocumentEndpoints:
             "title": "Test Document",
             "source_uri": "https://example.com",
         }
-
+        client.fake_session.results = [None]  # no existing title  # type: ignore[attr-defined]
         response = client.post("/documents", json=document_data)
 
-        # Note: This will fail if database is not available
-        # In a real test, you would mock the database
-        assert response.status_code in [200, 500]
+        assert response.status_code == 200
+        assert response.json()["title"] == "Test Document"
 
     def test_get_document_not_found(self, client: TestClient) -> None:
         """Test getting a document that doesn't exist."""
+        client.fake_session.results = [None]  # type: ignore[attr-defined]
         response = client.get("/documents/999999")
 
-        # Note: This will fail if database is not available
-        # In a real test, you would mock the database
-        assert response.status_code in [404, 500]
+        assert response.status_code == 404
 
 
 class TestSearchEndpoints:
@@ -128,14 +165,15 @@ class TestSearchEndpoints:
 
     def test_search_with_query(self, client: TestClient) -> None:
         """Test search with valid query."""
+        client.fake_session.results = [[]]  # type: ignore[attr-defined]
         response = client.get("/search", params={"q": "test"})
 
-        # Note: This will fail if database is not available
-        # In a real test, you would mock the database
-        assert response.status_code in [200, 500]
+        assert response.status_code == 200
+        assert response.json()["total"] == 0
 
     def test_search_with_as_of(self, client: TestClient) -> None:
         """Test search with as_of parameter."""
+        client.fake_session.results = [[]]  # type: ignore[attr-defined]
         response = client.get(
             "/search",
             params={
@@ -144,9 +182,8 @@ class TestSearchEndpoints:
             },
         )
 
-        # Note: This will fail if database is not available
-        # In a real test, you would mock the database
-        assert response.status_code in [200, 500]
+        assert response.status_code == 200
+        assert response.json()["total"] == 0
 
 
 class TestAskEndpoints:
@@ -165,12 +202,11 @@ class TestAskEndpoints:
             "question": "How many vacation days?",
             "as_of": "2025-03-01",
         }
-
+        client.fake_session.results = [[]]  # type: ignore[attr-defined]
         response = client.post("/ask", json=request_data)
 
-        # Note: This will fail if database is not available
-        # In a real test, you would mock the database
-        assert response.status_code in [200, 500]
+        assert response.status_code == 200
+        assert response.json()["confidence"] == "no_evidence"
 
 
 class TestDiffEndpoints:
@@ -178,6 +214,7 @@ class TestDiffEndpoints:
 
     def test_diff_nonexistent_document(self, client: TestClient) -> None:
         """Test diff with nonexistent document."""
+        client.fake_session.results = [None, None]  # type: ignore[attr-defined]
         response = client.get(
             "/diff",
             params={
@@ -187,9 +224,7 @@ class TestDiffEndpoints:
             },
         )
 
-        # Note: This will fail if database is not available
-        # In a real test, you would mock the database
-        assert response.status_code in [404, 500]
+        assert response.status_code == 404
 
 
 class TestContradictionEndpoints:
@@ -197,26 +232,26 @@ class TestContradictionEndpoints:
 
     def test_list_contradictions_empty(self, client: TestClient) -> None:
         """Test listing contradictions when empty."""
+        client.fake_session.results = [0, []]  # count, page  # type: ignore[attr-defined]
         response = client.get("/contradictions")
 
-        # Note: This will fail if database is not available
-        # In a real test, you would mock the database
-        assert response.status_code in [200, 500]
+        assert response.status_code == 200
+        assert response.json() == {"contradictions": [], "total": 0}
 
     def test_list_contradictions_with_status(self, client: TestClient) -> None:
         """Test listing contradictions with status filter."""
+        client.fake_session.results = [0, []]  # type: ignore[attr-defined]
         response = client.get("/contradictions", params={"status": "pendente"})
 
-        # Note: This will fail if database is not available
-        # In a real test, you would mock the database
-        assert response.status_code in [200, 500]
+        assert response.status_code == 200
+        assert response.json()["total"] == 0
 
     def test_list_contradictions_invalid_status(self, client: TestClient) -> None:
         """Test listing contradictions with invalid status."""
         response = client.get("/contradictions", params={"status": "invalid"})
 
-        # Should return 400 for invalid status
-        assert response.status_code in [400, 500]
+        # Invalid status is a clean 400 (no DB round-trip needed).
+        assert response.status_code == 400
 
 
 class TestSupersedesEndpoints:
@@ -224,22 +259,21 @@ class TestSupersedesEndpoints:
 
     def test_get_supersedes_suggestions(self, client: TestClient) -> None:
         """Test getting supersedes suggestions."""
+        client.fake_session.results = [[]]  # no documents  # type: ignore[attr-defined]
         response = client.get("/supersedes/suggestions")
 
-        # Note: This will fail if database is not available
-        # In a real test, you would mock the database
-        assert response.status_code in [200, 500]
+        assert response.status_code == 200
+        assert response.json()["total"] == 0
 
     def test_get_supersedes_suggestions_with_document_id(self, client: TestClient) -> None:
         """Test getting supersedes suggestions for specific document."""
+        client.fake_session.results = [None]  # type: ignore[attr-defined]
         response = client.get(
             "/supersedes/suggestions",
             params={"document_id": 999999},
         )
 
-        # Note: This will fail if database is not available
-        # In a real test, you would mock the database
-        assert response.status_code in [404, 500]
+        assert response.status_code == 404
 
 
 class TestAskErrorDisclosure:

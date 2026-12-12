@@ -22,9 +22,14 @@ class _FakeDB:
         """Count a commit."""
         self.committed += 1
 
+    async def rollback(self) -> None:
+        """No-op rollback (failure-audit path)."""
+        return
+
 
 def _http_request() -> Any:
-    return SimpleNamespace(state=SimpleNamespace(principal=None))
+    principal = SimpleNamespace(tenant_id="t1", subject="tester")
+    return SimpleNamespace(state=SimpleNamespace(principal=principal))
 
 
 async def test_sync_without_credentials_is_503_and_audited(

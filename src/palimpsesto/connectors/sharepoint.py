@@ -65,9 +65,10 @@ class DriveItem:
 
         Returns:
             The first non-empty of ``e_tag`` / ``content_hash``, or the ISO
-            modification timestamp as a last resort. The fallback is the
-            weakest link: a re-delivered item whose timestamp was fabricated
-            by ``_parse_dt``'s ``now`` fallback will not dedup-match.
+            modification timestamp as a last resort. Missing/unparseable
+            timestamps normalize to the fixed :data:`UNPARSEABLE_TIMESTAMP`
+            sentinel, so the fallback key is stable across re-deliveries
+            instead of a fresh fabricated "now" that never dedups.
         """
         return self.e_tag or self.content_hash or self.last_modified.isoformat()
 
@@ -243,6 +244,15 @@ class InMemorySyncState:
         self._items.pop((tenant, drive, item_id), None)
 
 
+#: Fixed sentinel for missing/unparseable Graph timestamps. Deliberately
+#: NOT ``now``: a fabricated current time becomes ``valid_from`` in sync
+#: (superseding the true current version) and makes the idempotency
+#: fallback key differ on every delivery so the item never dedups. The
+#: sentinel sorts first, dedups stably, and lets sync quarantine the
+#: affected versions instead of ingesting them at a fabricated date.
+UNPARSEABLE_TIMESTAMP = datetime.min.replace(tzinfo=UTC)
+
+
 def _parse_dt(value: Any) -> datetime:
     """Parse a Graph ISO timestamp into an aware datetime (naive assumed UTC).
 
@@ -251,18 +261,17 @@ def _parse_dt(value: Any) -> datetime:
 
     Returns:
         The parsed aware datetime; a naive value is assumed to be UTC.
-        Non-string or unparseable input falls back to the current UTC
-        time rather than raising -- normalisation must not crash a sync
-        over one bad timestamp, at the cost of fabricating that one
-        timestamp (which then feeds ``valid_from`` and the idempotency
-        fallback key).
+        Non-string or unparseable input falls back to
+        :data:`UNPARSEABLE_TIMESTAMP` rather than raising -- normalisation
+        must not crash a sync over one bad timestamp, but the fallback
+        must not masquerade as a real modification time either.
     """
     if not isinstance(value, str):
-        return datetime.now(UTC)
+        return UNPARSEABLE_TIMESTAMP
     try:
         parsed = datetime.fromisoformat(value)
     except ValueError:
-        return datetime.now(UTC)
+        return UNPARSEABLE_TIMESTAMP
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
@@ -289,12 +298,17 @@ def normalize_item(raw: dict[str, Any]) -> DriveItem | None:
     item_id = raw.get("id")
     if not isinstance(item_id, str) or not item_id:
         return None
-    parent = (raw.get("parentReference") or {}).get("path") or ""
+
+    def _as_dict(value: Any) -> dict[str, Any]:
+        """Return ``value`` when it is a dict, else an empty dict."""
+        return value if isinstance(value, dict) else {}
+
+    parent = str(_as_dict(raw.get("parentReference")).get("path") or "")
     name = str(raw.get("name") or "")
     deleted = "deleted" in raw
     folder = "folder" in raw
-    file_facet = raw.get("file") or {}
-    hashes = file_facet.get("hashes") or {}
+    file_facet = _as_dict(raw.get("file"))
+    hashes = _as_dict(file_facet.get("hashes"))
     return DriveItem(
         item_id=item_id,
         name=name,

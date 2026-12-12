@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import asyncio
-from collections.abc import AsyncGenerator, Generator
+import os
+from collections.abc import AsyncGenerator
 from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 import pytest
 import pytest_asyncio
@@ -21,12 +21,17 @@ from sqlalchemy.pool import StaticPool
 from palimpsesto.db.models import Base
 
 
-@pytest.fixture(scope="session")
-def event_loop() -> Generator[asyncio.AbstractEventLoop, None, None]:
-    """Create an instance of the default event loop for the test session."""
-    loop = asyncio.get_event_loop_policy().new_event_loop()
-    yield loop
-    loop.close()
+def skip_or_fail_db(reason: str) -> NoReturn:
+    """Skip an integration test, or FAIL it when a DB is required.
+
+    CI sets ``PALIMPSESTO_REQUIRE_DB=1`` for the integration step: a
+    wrong credential, missing migration or broken seed must fail the
+    job, never silently skip the whole suite green. Local runs keep
+    the friendly skip.
+    """
+    if os.environ.get("PALIMPSESTO_REQUIRE_DB"):
+        pytest.fail(f"required database unavailable: {reason}")
+    pytest.skip(reason)
 
 
 @pytest_asyncio.fixture

@@ -448,7 +448,7 @@ def run(
 
 
 def main() -> None:
-    """CLI entry point."""
+    """CLI entry point (exit 1 when the control gate stopped the run)."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", default=".")
     parser.add_argument("--model", default="qwen2.5:7b")
@@ -465,26 +465,23 @@ def main() -> None:
     parser.add_argument("--pilot-n", type=int, default=policy.PILOT_N)
     parser.add_argument("--out", default="data/silver/contradictions.silver.yaml")
     args = parser.parse_args()
-    print(
-        json.dumps(
-            run(
-                Path(args.root).resolve(),
-                model=args.model,
-                model_digest=args.model_digest,
-                base_url=args.base_url,
-                policy_name=args.policy,
-                max_calls=args.max_calls,
-                samples=args.samples,
-                temperature=args.temperature,
-                seed=args.seed,
-                pilot=args.pilot,
-                pilot_n=args.pilot_n,
-                out=args.out,
-            ),
-            ensure_ascii=False,
-            indent=2,
-        )
+    result = run(
+        Path(args.root).resolve(),
+        model=args.model,
+        model_digest=args.model_digest,
+        base_url=args.base_url,
+        policy_name=args.policy,
+        max_calls=args.max_calls,
+        samples=args.samples,
+        temperature=args.temperature,
+        seed=args.seed,
+        pilot=args.pilot,
+        pilot_n=args.pilot_n,
+        out=args.out,
     )
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    if result.get("stopped"):
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

@@ -15,12 +15,15 @@ Design decisions and invariants:
   `known_at` (`known_from <= known_at < known_to`, with open
   `known_to` = current belief). Inside the CTE, `eff_valid_to`
   reconstructs what the row's valid-time end *was believed to be* at
-  `known_at`: a row already closed in knowledge keeps its stored
-  `valid_to`; a still-open row is treated as having no valid-time
-  end — *except* the future-successor cap (see `_get_valid_versions`),
-  which stops a predecessor and its already-known successor from both
-  matching beyond the successor's start. Re-querying a past knowledge
-  instant is therefore stable after later corrections (ADR 0002).
+  `known_at`: the stored `valid_to` is honoured when the successor
+  capping it was already known at `known_at`, or when no successor
+  ever starts at `valid_to` (an explicit expiry with no successor —
+  expiring documents must not match forever). When a successor
+  exists but was not yet known at `known_at`, the row is treated as
+  open-ended *as believed then*, which keeps re-querying a past
+  knowledge instant stable after later corrections (ADR 0002) and
+  stops a predecessor and its already-known successor from both
+  matching beyond the successor's start.
   Revoked versions (`status='revogada'`) never match. The tenant
   filter lives inside the CTE, joined through `documents`.
 - Modes by `hybrid_alpha`: `0` = pure BM25 (`ts_rank` over the Portuguese
@@ -49,6 +52,7 @@ Design decisions and invariants:
 from __future__ import annotations
 
 import logging
+import math
 import re
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
@@ -60,7 +64,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from palimpsesto.config import settings
 from palimpsesto.db.session import raw_tenant_params
 
-_TSQUERY_SAFE_RE = re.compile(r"[^\w\-]", re.UNICODE)
+_TSQUERY_TOKEN_RE = re.compile(r"\d+\.\d+|[\w]+(?:-[\w]+)*", re.UNICODE)
 
 # Raw SQL kept at module level so compilation is unit-testable. PostgreSQL
 # casts MUST use `CAST(:param AS type)`: `text()` cannot parse `:param::type`
@@ -90,16 +94,26 @@ BELIEF_CTE = """belief_raw AS (
         dv.status,
         d.title,
         CASE
-             WHEN dv.known_to IS NULL AND dv.valid_to IS NOT NULL
-                  AND EXISTS (
-                      SELECT 1 FROM document_versions s
-                      WHERE s.document_id = dv.document_id
-                        AND s.tenant_id = dv.tenant_id
-                        AND s.id != dv.id
-                        AND s.valid_from = dv.valid_to
-                        AND s.known_from <= :known_at
-                        AND (s.known_to IS NULL OR :known_at < s.known_to)
-                        AND s.status != 'revogada'
+             WHEN dv.valid_to IS NOT NULL
+                  AND (
+                      EXISTS (
+                          SELECT 1 FROM document_versions s
+                          WHERE s.document_id = dv.document_id
+                            AND s.tenant_id = dv.tenant_id
+                            AND s.id != dv.id
+                            AND s.valid_from = dv.valid_to
+                            AND s.known_from <= :known_at
+                            AND (s.known_to IS NULL OR :known_at < s.known_to)
+                            AND s.status != 'revogada'
+                      )
+                      OR NOT EXISTS (
+                          SELECT 1 FROM document_versions s2
+                          WHERE s2.document_id = dv.document_id
+                            AND s2.tenant_id = dv.tenant_id
+                            AND s2.id != dv.id
+                            AND s2.valid_from = dv.valid_to
+                            AND s2.status != 'revogada'
+                      )
                   )
              THEN dv.valid_to
              ELSE NULL
@@ -109,6 +123,7 @@ BELIEF_CTE = """belief_raw AS (
     WHERE dv.known_from <= :known_at
       AND (dv.known_to IS NULL OR :known_at < dv.known_to)
       AND d.tenant_id = COALESCE(:tenant_id, d.tenant_id)
+      AND dv.tenant_id = COALESCE(:tenant_id, dv.tenant_id)
 ),
 belief AS (
     SELECT
@@ -144,7 +159,7 @@ BM25_SQL = "".join(  # noqa: FLY002 - join (not f-string) keeps Bandit B608 clea
     JOIN belief b ON b.id = c.version_id
     WHERE c.tsv @@ to_tsquery('portuguese', :tsquery)
       AND c.tenant_id = COALESCE(:tenant_id, c.tenant_id)
-    ORDER BY rank DESC
+    ORDER BY rank DESC, c.id
     LIMIT :limit
     """,
     ]
@@ -169,7 +184,7 @@ VECTOR_SQL = "".join(  # noqa: FLY002 - join (not f-string) keeps Bandit B608 cl
     JOIN belief b ON b.id = c.version_id
     WHERE c.embedding IS NOT NULL
       AND c.tenant_id = COALESCE(:tenant_id, c.tenant_id)
-    ORDER BY c.embedding <=> CAST(:query_embedding AS vector)
+    ORDER BY c.embedding <=> CAST(:query_embedding AS vector), c.id
     LIMIT :limit
     """,
     ]
@@ -204,7 +219,7 @@ HYBRID_SQL = "".join(  # noqa: FLY002 - join (not f-string) keeps Bandit B608 cl
         JOIN belief b ON b.id = c.version_id
         WHERE c.embedding IS NOT NULL
           AND c.tenant_id = COALESCE(:tenant_id, c.tenant_id)
-        ORDER BY c.embedding <=> CAST(:query_embedding AS vector)
+        ORDER BY c.embedding <=> CAST(:query_embedding AS vector), c.id
         LIMIT :cand_limit
     ),
     bm AS (
@@ -223,7 +238,7 @@ HYBRID_SQL = "".join(  # noqa: FLY002 - join (not f-string) keeps Bandit B608 cl
         JOIN belief b ON b.id = c.version_id
         WHERE c.tsv @@ to_tsquery('portuguese', :tsquery)
           AND c.tenant_id = COALESCE(:tenant_id, c.tenant_id)
-        ORDER BY ts_rank(c.tsv, to_tsquery('portuguese', :tsquery)) DESC
+        ORDER BY ts_rank(c.tsv, to_tsquery('portuguese', :tsquery)) DESC, c.id
         LIMIT :cand_limit
     ),
     combined AS (
@@ -264,7 +279,7 @@ HYBRID_SQL = "".join(  # noqa: FLY002 - join (not f-string) keeps Bandit B608 cl
         text_source,
         ocr_confidence
     FROM combined
-    ORDER BY score DESC NULLS LAST
+    ORDER BY score DESC NULLS LAST, chunk_id
     LIMIT :limit
     """,
     ]
@@ -371,6 +386,10 @@ class TemporalRetriever:
         All knobs use explicit `is not None` checks (see inline comment):
         an explicit `hybrid_alpha=0` or `min_score=0` is a real choice and
         must not fall back to settings via a falsy `or`.
+
+        Raises:
+            ValueError: If `hybrid_alpha` is outside [0, 1] (it would
+                invert the blend) or `top_k` is negative.
         """
         self.session = session
         # `is None`: an explicit 0 (BM25-only / no floor) is a valid value and
@@ -379,6 +398,12 @@ class TemporalRetriever:
         self.top_k = top_k if top_k is not None else settings.retrieval_top_k
         self.min_score = min_score if min_score is not None else settings.retrieval_min_score
         self.hybrid_alpha = hybrid_alpha if hybrid_alpha is not None else settings.hybrid_alpha
+        if not 0.0 <= self.hybrid_alpha <= 1.0:
+            raise ValueError(f"hybrid_alpha must be in [0, 1], got {self.hybrid_alpha}")
+        if not isinstance(self.top_k, int) or isinstance(self.top_k, bool) or self.top_k < 0:
+            raise ValueError(f"top_k must be a non-negative int, got {self.top_k!r}")
+        if not math.isfinite(self.min_score):
+            raise ValueError(f"min_score must be finite, got {self.min_score!r}")
 
     async def search(
         self,
@@ -421,8 +446,10 @@ class TemporalRetriever:
             enrichment preserves ranking order).
 
         Raises:
-            ValueError: If `known_as_of` is naive or in the future. Raised
-                before the guarded body, so it is NOT wrapped.
+            ValueError: If `known_as_of` is naive or in the future, if
+                `hybrid_alpha` is outside [0, 1], or if `top_k` is
+                negative. Raised before the guarded body, so it is NOT
+                wrapped.
             RetrievalError: On any failure inside ranking or
                 enrichment (chained from the cause).
         """
@@ -435,6 +462,12 @@ class TemporalRetriever:
             raise ValueError("known_as_of must be timezone-aware (UTC)")
         if known_at > datetime.now(UTC):
             raise ValueError("known_as_of must not be in the future")
+        if not 0.0 <= hybrid_alpha <= 1.0:
+            raise ValueError(f"hybrid_alpha must be in [0, 1], got {hybrid_alpha}")
+        if not isinstance(top_k, int) or isinstance(top_k, bool) or top_k < 0:
+            raise ValueError(f"top_k must be a non-negative int, got {top_k!r}")
+        if not math.isfinite(min_score):
+            raise ValueError(f"min_score must be finite, got {min_score!r}")
 
         try:
             if hybrid_alpha == 0:
@@ -468,20 +501,19 @@ class TemporalRetriever:
 
         The `belief` CTE first keeps only rows whose knowledge interval
         covers `known_at`, then computes `eff_valid_to` — the valid-time
-        end *as believed then* — with three branches:
-
-        1. Row already closed in knowledge (`known_to <= known_at`): keep
-           its stored `valid_to` (that closing was already known).
-        2. Row still open in knowledge (`known_to IS NULL`) but capped by
-           an already-known successor (`s.valid_from = dv.valid_to` and
-           `s.known_from <= known_at`, same document/tenant): honour the
-           cap. Without this exception a future-scheduled successor and
-           its predecessor would both match `as_of` beyond the successor's
-           start.
-        3. Otherwise: `NULL` (open-ended as believed then) — a row whose
-           knowledge interval was still open at `known_at` was not yet
-           closed, even if a later correction has since closed it. This
-           is what makes re-querying a past instant stable (ADR 0002).
+        end *as believed then* — honouring the stored `valid_to` when
+        either (a) a successor starting exactly at `valid_to` was
+        already known at `known_at` (same document/tenant, knowledge
+        interval covering `known_at`, not revoked) — without this a
+        future-scheduled successor and its predecessor would both
+        match `as_of` beyond the successor's start — or (b) no
+        successor ever starts at `valid_to`, i.e. the end is an
+        explicit expiry rather than a successor-derived cap (without
+        this, an expiring document with no successor would match at
+        every future `as_of`). Otherwise `NULL` (open-ended as
+        believed then): a successor that only became known after
+        `known_at` must not retroactively cap the row, which is what
+        makes re-querying a past instant stable (ADR 0002).
 
         The shared `BELIEF_CTE` applies that logic (including the
         tenant filter, joined through `documents` inside `belief_raw`)
@@ -538,10 +570,19 @@ class TemporalRetriever:
             tenant taken from the session via `raw_tenant_params`
             (`None` when unscoped, making the `COALESCE` tenant clauses
             in `BELIEF_CTE` and the ranking queries no-ops).
+
+        Raises:
+            ValueError: If ``known_at`` is timezone-naive -- PostgreSQL
+                would otherwise interpret it in the session timezone,
+                silently shifting the belief instant. ``search()``
+                validates first; private callers get the same guard.
         """
+        resolved_known_at = known_at or datetime.now(UTC)
+        if resolved_known_at.tzinfo is None:
+            raise ValueError("known_at must be timezone-aware (UTC)")
         params: dict[str, Any] = {
             "as_of": as_of or date.today(),
-            "known_at": known_at or datetime.now(UTC),
+            "known_at": resolved_known_at,
         }
         params.update(raw_tenant_params(self.session))
         return params
@@ -583,6 +624,7 @@ class TemporalRetriever:
             JOIN documents d ON d.id = dv.document_id
             WHERE dv.id = ANY(:ids)
               AND d.tenant_id = COALESCE(:tenant_id, d.tenant_id)
+              AND dv.tenant_id = COALESCE(:tenant_id, dv.tenant_id)
         """)
         params: dict[str, Any] = {"ids": ids}
         params.update(raw_tenant_params(self.session))
@@ -869,6 +911,14 @@ class TemporalRetriever:
                 self.embedding_dim,
             )
             return None
+        if not all(
+            isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+            for x in vec
+        ):
+            # A NaN/Inf component would reach the pgvector CAST and fail
+            # the whole search instead of degrading by mode.
+            logger.warning("Embedding contains non-finite values; treating as unavailable")
+            return None
         return vec
 
     def _build_tsquery(self, query: str) -> str:
@@ -878,9 +928,10 @@ class TemporalRetriever:
         `to_tsquery` operand built only from word characters and hyphens
         joined by ` | `. User input can therefore never inject tsquery
         operators (`&`, `|`, `!`, `<->`, `:*`, parentheses, quotes) or
-        produce a syntax error: every token is stripped of characters
+        produce a syntax error: every token is split on characters
         outside `[^\w-]` (Unicode `\w`, so PT-PT accented letters are
-        kept), and tokens that become empty are dropped. If nothing
+        kept) and empty fragments are dropped — splitting (not deleting)
+        keeps `"22,5"` from collapsing into the `"225"` lexeme. If nothing
         survives — e.g. a query of pure punctuation — a literal
         `placeholder_no_match` term is returned, which simply matches no
         chunk instead of yielding an empty/invalid tsquery. Hyphens
@@ -938,9 +989,18 @@ class TemporalRetriever:
         if not filtered_words:
             filtered_words = words  # Fall back to all words if everything was filtered
 
-        # Sanitize: strip tsquery operators/metachars to prevent tsquery injection / malformed query.
-        safe = [_TSQUERY_SAFE_RE.sub("", w) for w in filtered_words]
-        safe = [w for w in safe if w]
+        # Sanitize by SPLITTING on tsquery metachars, never by deleting
+        # them: deletion merges numeric fragments across punctuation
+        # ("22,5%" -> "225", colliding with the query "225";
+        # "01/09/2024" -> one unmatchable lexeme), whereas splitting
+        # mirrors how PostgreSQL tokenizes chunk text.
+        # Tokenize keeping dot-decimals whole: PostgreSQL's parser types
+        # "22.5" as ONE float lexeme, so splitting on the dot (or
+        # deleting it) can never match chunk text. Commas and other
+        # punctuation still split, mirroring PG tokenization.
+        safe = [
+            part for w in filtered_words for part in _TSQUERY_TOKEN_RE.findall(w) if part.strip("-")
+        ]
         if not safe:
             safe = ["placeholder_no_match"]  # never produce empty/invalid tsquery
         return " | ".join(safe)

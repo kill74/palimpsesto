@@ -30,7 +30,7 @@ import re
 from dataclasses import dataclass
 
 from palimpsesto.llm.client import LLMError, OllamaClient
-from palimpsesto.temporal.classify import extract_numbers_and_dates
+from palimpsesto.temporal.classify import _canonical_number, extract_numbers_and_dates
 
 logger = logging.getLogger(__name__)
 
@@ -102,16 +102,13 @@ def verify_summary_grounded(
 
     haystack = f"{excerpt_before}\n{excerpt_after}"
     source_tokens = extract_numbers_and_dates(haystack)
-    # Token-set equality on canonicalized forms (comma->dot, ordinal/
-    # percent suffix stripped, same rule classify uses). No substring
-    # fallback: "2" must not pass grounding via being inside "22".
-    source_keys = {t.replace(",", ".").rstrip("ºª°%") for t in source_tokens}
+    # Token-set equality on canonicalized forms (same rule classify
+    # uses: comma->dot, thousands separators, ISO dates, numeric
+    # normalization). No substring fallback: "2" must not pass grounding
+    # via being inside "22".
+    source_keys = {_canonical_number(t) for t in source_tokens}
 
-    for token in summary_tokens:
-        canon = token.replace(",", ".").rstrip("ºª°%")
-        if canon not in source_keys:
-            return False
-    return True
+    return all(_canonical_number(token) in source_keys for token in summary_tokens)
 
 
 async def summarize_change(

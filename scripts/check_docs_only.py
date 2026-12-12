@@ -31,10 +31,22 @@ ALLOWED_METADATA_KWARGS = frozenset(
 # unless the change is comments only. Python is handled by AST equivalence.
 PURE_COMMENT_FILES = (".sql", ".yaml", ".yml", ".toml", ".cfg", ".ini")
 
-# Docs-only verification scopes to executable application/test/migration code.
-# Docs tooling added in Phase 1 (scripts/, mkdocs.yml, pyproject docs config,
-# CI docs job, make docs targets, ...) is infrastructure, not app behavior.
-CODE_SCOPES = ("src/", "tests/", "alembic/", "benchmark/")
+# Docs-only verification scopes to executable code INCLUDING the gate
+# tooling itself: a "docs-only" PR that deletes a source file, edits a
+# gate script, or rewrites pyproject/Makefile must not pass this proof.
+CODE_SCOPES = ("src/", "tests/", "alembic/", "benchmark/", "scripts/", ".github/", "deploy/")
+ROOT_CODE_FILES = {
+    "pyproject.toml",
+    "Makefile",
+    ".pre-commit-config.yaml",
+    "gates.yaml",
+    "mkdocs.yml",
+    "Dockerfile",
+    "Dockerfile.ocr",
+    "docker-compose.yml",
+    "docker-compose.production.yml",
+    "docker-init.sql",
+}
 
 
 def _git(*args: str) -> str:
@@ -54,6 +66,20 @@ def _docstring_node(body: list[ast.stmt]) -> ast.Expr | None:
 class _StripDocs(ast.NodeTransformer):
     """Remove docstrings; prune now-empty bodies to Pass; allow metadata kwargs."""
 
+    def __init__(self) -> None:
+        """Track decorator-position calls for metadata stripping."""
+        super().__init__()
+        self._decorator_call_ids: set[int] = set()
+
+    def _collect_decorators(
+        self, node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef
+    ) -> None:
+        """Record id() of every Call inside this node's decorator list."""
+        for decorator in node.decorator_list:
+            for sub in ast.walk(decorator):
+                if isinstance(sub, ast.Call):
+                    self._decorator_call_ids.add(id(sub))
+
     def _clean_body(self, body: list[ast.stmt]) -> list[ast.stmt]:
         node = _docstring_node(body)
         rest = body[1:] if node is not None else body
@@ -65,25 +91,39 @@ class _StripDocs(ast.NodeTransformer):
         return node
 
     def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.FunctionDef:
+        self._collect_decorators(node)
         node.body = self._clean_body(node.body)
         self.generic_visit(node)
         return node
 
     def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> ast.AsyncFunctionDef:
+        self._collect_decorators(node)
         node.body = self._clean_body(node.body)
         self.generic_visit(node)
         return node
 
     def visit_ClassDef(self, node: ast.ClassDef) -> ast.ClassDef:
+        self._collect_decorators(node)
         node.body = self._clean_body(node.body)
         self.generic_visit(node)
         return node
 
     def visit_Call(self, node: ast.Call) -> ast.Call:
-        # FastAPI/Field metadata kwargs are documentation, not behavior.
-        node.keywords = [
-            kw for kw in node.keywords if kw.arg not in ALLOWED_METADATA_KWARGS or kw.arg is None
-        ]
+        # FastAPI/Field metadata kwargs are documentation, not behavior --
+        # but ONLY on route decorators and Field-family calls. Stripping
+        # `description=`/`summary=` from any attribute call let real
+        # code changes hide in arbitrary methods (obj.delete(...)).
+        func = node.func
+        is_metadata_call = id(node) in self._decorator_call_ids or (
+            isinstance(func, ast.Name)
+            and func.id in {"Field", "Query", "Path", "Body", "Header", "Cookie", "Depends"}
+        )
+        if is_metadata_call:
+            node.keywords = [
+                kw
+                for kw in node.keywords
+                if kw.arg not in ALLOWED_METADATA_KWARGS or kw.arg is None
+            ]
         self.generic_visit(node)
         return node
 
@@ -126,12 +166,15 @@ def main() -> int:
     problems: list[str] = []
 
     for path in changed:
-        if not any(path.startswith(scope) for scope in CODE_SCOPES):
-            continue  # docs tooling / infra / docs pages are not app behavior
+        in_scope = any(path.startswith(scope) for scope in CODE_SCOPES) or path in ROOT_CODE_FILES
+        if not in_scope:
+            continue  # docs pages / site assets are not executable behavior
         before = _file_at(base, path)
         after = _file_at(head, path)
         if after is None:
-            continue  # deleted file
+            # Deleting code is never a documentation-only change.
+            problems.append(f"{path}: deleted in a documentation-only diff")
+            continue
         if path.endswith(".py"):
             before_src = before if before is not None else ""
             if not _ast_equivalent(before_src, after):
@@ -140,6 +183,10 @@ def main() -> int:
             before_src = before if before is not None else ""
             if _strip_comments(before_src) != _strip_comments(after):
                 problems.append(f"{path}: non-comment change")
+        elif before != after:
+            # Makefile/Dockerfile-style root files have no docstring
+            # notion: any change is a behavior change for this proof.
+            problems.append(f"{path}: non-comment change")
 
     if problems:
         print("NOT documentation-only:", file=sys.stderr)

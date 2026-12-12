@@ -420,12 +420,13 @@ def test_health_ollama_error(runner: CliRunner, monkeypatch: pytest.MonkeyPatch)
 # ---------------- display helpers ----------------
 
 
-def test_display_ask_no_evidence_and_full() -> None:
+def test_display_ask_no_evidence_and_full(capsys: pytest.CaptureFixture[str]) -> None:
     from types import SimpleNamespace
 
     from palimpsesto.cli.main import display_ask_response
 
     display_ask_response(SimpleNamespace(answer="nada", confidence="no_evidence"))
+    assert "nada" in capsys.readouterr().out
     display_ask_response(
         SimpleNamespace(
             answer="22 dias.",
@@ -437,9 +438,13 @@ def test_display_ask_no_evidence_and_full() -> None:
             warnings=[SimpleNamespace(message="atenção")],
         )
     )
+    out = capsys.readouterr().out
+    assert "22 dias." in out
+    assert "high" in out
+    assert "atenção" in out
 
 
-def test_display_diff_empty_and_verbose() -> None:
+def test_display_diff_empty_and_verbose(capsys: pytest.CaptureFixture[str]) -> None:
     from types import SimpleNamespace
 
     from palimpsesto.cli.main import display_diff_response
@@ -451,6 +456,7 @@ def test_display_diff_empty_and_verbose() -> None:
         changes=[],
     )
     display_diff_response(response, verbose=True)
+    assert "No changes" in capsys.readouterr().out
     response.changes = [
         SimpleNamespace(
             section_a="a",
@@ -468,14 +474,18 @@ def test_display_diff_empty_and_verbose() -> None:
         )
     ]
     display_diff_response(response, verbose=True)
+    out = capsys.readouterr().out
+    assert "alterada" in out
+    assert "nli_ab" in out
 
 
-def test_display_contradictions_empty_and_verbose() -> None:
+def test_display_contradictions_empty_and_verbose(capsys: pytest.CaptureFixture[str]) -> None:
     from types import SimpleNamespace
 
     from palimpsesto.cli.main import display_contradictions
 
     display_contradictions(SimpleNamespace(total=0, contradictions=[]), verbose=True)
+    assert "No contradictions" in capsys.readouterr().out
     display_contradictions(
         SimpleNamespace(
             total=1,
@@ -494,6 +504,9 @@ def test_display_contradictions_empty_and_verbose() -> None:
         ),
         verbose=True,
     )
+    out = capsys.readouterr().out
+    assert "pendente" in out
+    assert "Sinais" in out
 
 
 # ---------------- data lifecycle commands ----------------

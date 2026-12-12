@@ -4,12 +4,11 @@ Safety model, in layers (each layer alone is insufficient):
 
 1. RBAC: every route requires ``admin`` (registry in ``api/rbac.py``;
    failure is 403 before this code runs).
-2. Tenant binding (``_enforce_tenant``): in OIDC mode the body tenant
-   must equal the principal's tenant, because the lifecycle queries are
-   Core table selects/deletes that the ORM tenant listener does not
-   rewrite -- they rely on RLS, and a guard must not depend on RLS
-   alone. In single-tenant dev modes (``none``/``api_key``) the body
-   tenant is the operator's explicit scope.
+2. Tenant binding (``_enforce_tenant``): in every mode the body tenant
+   must equal the principal's tenant, because the session is bound to
+   the principal's tenant while the lifecycle queries are Core table
+   selects/deletes that the ORM tenant listener does not rewrite --
+   they rely on RLS, and a guard must not depend on RLS alone.
 3. Dry-run by default: erase/retention change nothing and write no
    audit entry unless ``dry_run=false`` *and* the exact confirmation
    token is supplied -- ``ERASE <tenant>``, ``ERASE <tenant> <doc_id>``,
@@ -18,8 +17,9 @@ Safety model, in layers (each layer alone is insufficient):
    secret). Applied operations write an audit row with the actor from
    the tenant guard (OIDC subject, or ``api:admin`` in dev modes).
 
-Export is the exception to audit coverage: it streams the tenant's
-rows as JSONL with a manifest header and writes no audit entry.
+Export streams the tenant's rows as JSONL with a manifest header and
+writes an audit entry (per-table counts) in the same transaction,
+before the connection is released for streaming.
 
 Technical controls only -- not a GDPR/compliance claim about backups,
 derived stores, or downstream copies outside this database.
@@ -51,12 +51,11 @@ def _enforce_tenant(http_request: Request, tenant: str) -> str:
     """Bind an admin operation to the caller's tenant; return the audit actor.
 
     The lifecycle queries are Core table selects/deletes, which the ORM
-    tenant listener does not rewrite -- they rely on RLS. In OIDC
-    (multi-tenant) mode an admin must therefore never name another
-    tenant in the body, RLS or not. In single-tenant dev
-    (``none``/``api_key``) the principal carries the deployment default
-    tenant, so the body tenant is the operator's explicit scope and is
-    left untouched.
+    tenant listener does not rewrite -- they rely on RLS. An admin must
+    therefore never name another tenant in the body, RLS or not, in ANY
+    mode: the session/GUC is bound to the principal's tenant, so a
+    mismatched body tenant silently returned zero rows on PostgreSQL
+    (or operated cross-tenant on SQLite) instead of failing cleanly.
 
     Args:
         http_request: Current request, carrying the principal that
@@ -76,15 +75,19 @@ def _enforce_tenant(http_request: Request, tenant: str) -> str:
             so a future remount cannot silently unbind the operation).
     """
     principal = getattr(http_request.state, "principal", None)
-    if settings.effective_auth_mode != "oidc":
-        return "api:admin"
     if principal is None:
         # Unreachable through the current router wiring (401 fires first);
         # fail closed anyway so a future remount cannot silently unbind.
         raise HTTPException(status_code=403, detail="tenant mismatch")
+    # Enforced in EVERY mode: the session is bound to the principal's
+    # tenant, so naming another tenant in the body either silently
+    # operated cross-tenant (SQLite) or 500'd inside RLS (PostgreSQL).
+    # Behavior is now identical on every backend: a clean 403.
     if tenant != principal.tenant_id:
         raise HTTPException(status_code=403, detail="tenant mismatch")
-    return str(principal.subject)
+    if settings.effective_auth_mode == "oidc":
+        return str(principal.subject)
+    return "api:admin"
 
 
 class ExportRequest(BaseModel):
@@ -102,7 +105,7 @@ class EraseRequest(BaseModel):
     """
 
     tenant: str = Field(..., min_length=1, max_length=64)
-    document_id: int | None = None
+    document_id: int | None = Field(default=None, ge=1, le=2**63 - 1)
     dry_run: bool = True
     confirm: str | None = None
 
@@ -116,7 +119,9 @@ class RetentionRequest(BaseModel):
     """
 
     tenant: str = Field(..., min_length=1, max_length=64)
-    older_than_days: int = Field(..., ge=0)
+    # Capped: unbounded values overflow timedelta arithmetic (500)
+    # instead of a clean 422.
+    older_than_days: int = Field(..., ge=0, le=36500)
     dry_run: bool = True
     confirm: str | None = None
 
@@ -141,20 +146,30 @@ async def export_data(
         header, so integrity can be verified after download. The
         tenant-sized temp file is deleted when iteration finishes --
         and also when the export itself fails before streaming starts
-        (where the streaming cleanup would never run). This endpoint
-        writes no audit entry (see the module docstring).
+        (where the streaming cleanup would never run). An audit entry
+        with the per-table counts is written before the commit below,
+        so bulk exfiltration leaves an accountability trail.
 
     Raises:
         BaseException: Any pre-stream failure (including the tenant
             guard's 403 ``tenant mismatch`` and export errors) is
             re-raised unchanged after temp-file cleanup.
     """
-    _enforce_tenant(http_request, request.tenant)
+    actor = _enforce_tenant(http_request, request.tenant)
     fd, name = tempfile.mkstemp(suffix=".jsonl")
     path = Path(name)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             manifest = await data_lifecycle.export_tenant(db, request.tenant, handle)
+        await data_lifecycle.write_audit(
+            db,
+            tenant=request.tenant,
+            actor=actor,
+            action="export",
+            scope=f"tenant:{request.tenant}",
+            counts={k: int(v) for k, v in dict(manifest.get("tables") or {}).items()},
+            request_id=uuid4().hex,
+        )
     except BaseException:
         # The streaming cleanup below only runs once iteration starts; a
         # failed export must not leave the (tenant-sized) temp file behind.

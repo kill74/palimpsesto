@@ -16,8 +16,15 @@ ALTER ROLE app PASSWORD :'app_password';
 GRANT CONNECT ON DATABASE palimpsesto TO migrator, app;
 GRANT USAGE ON SCHEMA public TO migrator, app;
 GRANT CREATE ON SCHEMA public TO migrator;
-ALTER DEFAULT PRIVILEGES FOR ROLE migrator IN SCHEMA public GRANT ALL ON TABLES TO app;
-ALTER DEFAULT PRIVILEGES FOR ROLE migrator IN SCHEMA public GRANT ALL ON SEQUENCES TO app;
+-- Least privilege: GRANT ALL would include TRUNCATE, which bypasses RLS.
+ALTER DEFAULT PRIVILEGES FOR ROLE migrator IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO app;
+ALTER DEFAULT PRIVILEGES FOR ROLE migrator IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO app;
+-- Cover tables that already exist if this runs after migrations:
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO app;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO app;
+-- Cover tables that already exist if this runs after migrations:
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO app;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO app;
 
 -- Verify: app must NOT be able to bypass RLS.
 --   SELECT pg_has_role('app', 'rls_bypass', 'member');  -- must be false

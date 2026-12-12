@@ -13,7 +13,7 @@ data directory. That is intentional — misconfiguration should surface at
 import/startup, not at the first request.
 """
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"
 
 from palimpsesto.config import Settings, settings
 

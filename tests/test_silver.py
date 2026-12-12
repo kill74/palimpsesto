@@ -360,12 +360,6 @@ def test_call_budget_never_exceeded_and_cache_roundtrip(tmp_path: Path) -> None:
     assert cache.hits >= 1
 
 
-@pytest.mark.llm
-def test_real_model_marker_placeholder() -> None:
-    """Real-model tests are marked `-m llm` (manual); skipped in default CI."""
-    assert True
-
-
 # ---------- silver evaluation ----------
 
 
@@ -452,7 +446,9 @@ def test_b8_refusal_still_nonzero_at_zero_human_verified() -> None:
         capture_output=True,
         text=True,
     )
-    assert result.returncode != 0 or '"blocked": true' in result.stdout
+    # Both halves of the refusal contract: nonzero exit AND the reason.
+    assert result.returncode != 0
+    assert '"blocked": true' in result.stdout
 
 
 def test_constructed_eval_helpers() -> None:

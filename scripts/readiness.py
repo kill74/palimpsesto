@@ -75,6 +75,12 @@ def run_gate(gate: dict[str, Any]) -> dict[str, Any]:
     )  # noqa: S603
     expect = gate.get("expect", "zero")
     ok = (result.returncode == 0) if expect == "zero" else (result.returncode != 0)
+    wanted = gate.get("expect_output_contains")
+    if wanted:
+        combined = (result.stdout or "") + (result.stderr or "")
+        # A nonzero exit alone is not a refusal: any crash (import
+        # error, bad path) would otherwise PASS an expect:nonzero gate.
+        ok = ok and str(wanted) in combined
     return {
         **base,
         "status": "PASS" if ok else "FAIL",
@@ -89,7 +95,8 @@ def summarize(results: list[dict[str, Any]]) -> dict[str, int]:
     """Count statuses."""
     counts = {"PASS": 0, "FAIL": 0, "NOT_VERIFIED": 0}
     for result in results:
-        counts[str(result["status"])] += 1
+        # A tampered/unknown recorded status must not crash --write.
+        counts[str(result["status"])] = counts.get(str(result["status"]), 0) + 1
     return counts
 
 
@@ -126,21 +133,49 @@ def _detail(result: dict[str, Any]) -> str:
 
 
 def save_record(results: list[dict[str, Any]], path: Path = STATUS_FILE) -> None:
-    """Persist observed gate statuses bound to the tree hash."""
+    """Persist observed gate statuses bound to the tree hash.
+
+    Merges into any existing record instead of replacing it: running a
+    subset (``--gate lint --record``) must never erase the other gates'
+    statuses and shrink the verdict to whatever subset ran. Gates with
+    no recorded row yet are written as NOT_VERIFIED so a newly declared
+    gate can never be invisible in the generated pages.
+    """
+    merged: dict[str, dict[str, Any]] = {}
+    if path.exists():
+        existing = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        for row in existing.get("gates", []):
+            merged[str(row.get("id"))] = {
+                "id": str(row.get("id")),
+                "status": str(row.get("status")),
+                "owner": str(row.get("owner", "")),
+                "detail": str(row.get("detail") or ""),
+            }
+    for r in results:
+        merged[str(r["id"])] = {
+            "id": str(r["id"]),
+            "status": str(r["status"]),
+            "owner": str(r.get("owner", "")),
+            "detail": _detail(r),
+        }
+    declared = {g["id"]: g for g in load_gates()}
+    final: list[dict[str, Any]] = []
+    for gate_id, gate in declared.items():
+        row = merged.get(gate_id)
+        if row is None:
+            row = {
+                "id": gate_id,
+                "status": "NOT_VERIFIED",
+                "owner": str(gate.get("owner", "unknown")),
+                "detail": gate_inputs(gate),
+            }
+        final.append(row)
     record = {
         "version": 1,
         "tree_hash": tree_hash(),
         "generated_at": datetime.now(UTC).isoformat(timespec="seconds"),
-        "counts": summarize(results),
-        "gates": [
-            {
-                "id": r["id"],
-                "status": r["status"],
-                "owner": r.get("owner", ""),
-                "detail": _detail(r),
-            }
-            for r in results
-        ],
+        "counts": summarize(final),
+        "gates": final,
     }
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(yaml.safe_dump(record, allow_unicode=True, sort_keys=False), encoding="utf-8")
@@ -165,25 +200,34 @@ def declared_results() -> list[dict[str, Any]]:
 
 
 def load_record(path: Path = STATUS_FILE) -> list[dict[str, Any]]:
-    """Load the last recorded gate statuses; absent record means NOT_VERIFIED."""
+    """Load recorded statuses UNION declared gates.
+
+    Every gate in ``gates.yaml`` appears exactly once, in declaration
+    order: recorded rows overlay the NOT_VERIFIED defaults, and a gate
+    declared after the record was written still shows up (as
+    NOT_VERIFIED) instead of vanishing from the verdict and pages.
+    """
+    declared = declared_results()
     if not path.exists():
-        return declared_results()
+        return declared
     data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    gates = load_gates()
-    by_id = {g["id"]: g for g in gates}
+    recorded = {str(row.get("id")): row for row in data.get("gates", [])}
     results = []
-    for row in data.get("gates", []):
-        gate = by_id.get(str(row.get("id")), {})
+    for base in declared:
+        row = recorded.get(str(base["id"]))
+        if row is None:
+            results.append(base)
+            continue
+        recorded_status = str(row.get("status"))
         results.append(
             {
-                "id": str(row.get("id")),
-                "status": str(row.get("status")),
-                "owner": str(row.get("owner") or gate.get("owner", "")),
-                "kind": gate.get("kind", "unknown"),
-                "inputs_needed": gate_inputs(gate),
-                "verify_command": str(gate.get("verify_command") or ""),
-                "runbook": str(gate.get("runbook") or ""),
-                "expected_evidence": str(gate.get("expected_evidence") or ""),
+                **base,
+                # A tampered/unknown recorded status is a FAIL, never a
+                # silent pass (or a KeyError crash in summarize).
+                "status": recorded_status
+                if recorded_status in {"PASS", "FAIL", "NOT_VERIFIED"}
+                else "FAIL",
+                "owner": str(row.get("owner") or base.get("owner", "")),
                 "output": str(row.get("detail") or ""),
             }
         )
@@ -284,8 +328,10 @@ def main() -> None:
             f"\nPASS {counts['PASS']} · FAIL {counts['FAIL']} · NOT_VERIFIED {counts['NOT_VERIFIED']}"
         )
         print(f"Verdict: {verdict(results)} · agent-owned gates {agent_pass}/{len(agent)} PASS")
-    ran_gates = bool(args.gate or args.record or not args.write)
-    failed = ran_gates and counts["FAIL"] > 0
+    # A recorded FAIL fails every invocation mode -- including
+    # `--write` page regeneration, which previously exited 0 and let
+    # docs drift checks pass over a red record.
+    failed = counts["FAIL"] > 0
     not_verified = counts["NOT_VERIFIED"] > 0
     sys.exit(1 if failed or (args.require_all and not_verified) else 0)
 

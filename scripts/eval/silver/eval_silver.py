@@ -300,6 +300,8 @@ def main() -> None:
         )
     )
     print(json.dumps(report, ensure_ascii=False, indent=2))
+    if report.get("blocked"):
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

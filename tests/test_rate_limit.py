@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 from palimpsesto.api.ratelimit import RateLimiter, RateLimitMiddleware
 from palimpsesto.config import settings
+from tests.conftest import skip_or_fail_db
 
 # --- RateLimiter unit -----------------------------------------------------------
 
@@ -173,7 +174,7 @@ async def test_redis_store_against_real_server() -> None:
         client = redis.from_url(url, decode_responses=True)
         await client.ping()
     except Exception as exc:  # noqa: BLE001
-        pytest.skip(f"no redis at {url}: {exc}")
+        skip_or_fail_db(f"no redis at {url}: {exc}")
     store = RedisStore(url=url, max_requests=2, window_seconds=30)
     await store.reset()
     assert (await store.check("ip"))[0] is True

@@ -32,8 +32,10 @@ def _chunk(chunk_id: int, doc_id: int, emb: list[float] | None, text: str = "x")
 @pytest.fixture
 def _patch_chunks(monkeypatch: pytest.MonkeyPatch) -> Any:
     def _install(chunks: list[CandidateChunk]) -> None:
-        async def _fake(session: object, as_of: date) -> list[CandidateChunk]:
-            del session, as_of
+        async def _fake(
+            session: object, as_of: date, known_at: object = None
+        ) -> list[CandidateChunk]:
+            del session, as_of, known_at
             return chunks
 
         monkeypatch.setattr(candidates_mod, "_get_vigent_chunks", _fake)

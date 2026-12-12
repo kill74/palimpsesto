@@ -22,6 +22,7 @@ import asyncio
 import json
 import random
 import statistics
+import sys
 import time
 from dataclasses import dataclass
 from datetime import date
@@ -196,6 +197,8 @@ async def run_eval(
         "gold": gold_path,
     }
 
+    retrieval_errors: list[str] = []
+
     async with db.session() as session:
         for baseline in BASELINES:
             per_seed_metrics: list[dict[str, float]] = []
@@ -210,8 +213,16 @@ async def run_eval(
                     t0 = time.perf_counter()
                     try:
                         results = await _retrieve(session, q.text, q.as_of, baseline, k)
-                    except Exception:  # noqa: BLE001
-                        results = []
+                    except Exception as exc:  # noqa: BLE001
+                        # A DB/Ollama outage must not masquerade as
+                        # zero-recall metrics: count it, report it,
+                        # and exclude the question from the denominators.
+                        retrieval_errors.append(f"{baseline}: {exc}")
+                        print(
+                            f"run_eval: retrieval failed for question {q.text[:40]!r}: {exc}",
+                            file=sys.stderr,
+                        )
+                        continue
                     latencies.append((time.perf_counter() - t0) * 1000.0)
                     n += 1
 
@@ -268,6 +279,15 @@ async def run_eval(
                 "accuracy": None,  # requires LLM judge; not fabricated
             }
 
+    report["retrieval_errors"] = len(retrieval_errors)
+    report["retrieval_error_details"] = retrieval_errors[:5]
+    if retrieval_errors and all(
+        (m.get("recall_at_k") or {}).get("mean") is None for m in report["baselines"].values()
+    ):
+        # Total retrieval outage: null metrics are NOT a successful eval.
+        report["blocked"] = True
+        report["blocked_reason"] = "all retrievals failed (backend unavailable)"
+
     # reuse phase-2/3 evals if data present (not inventing)
     report["note"] = (
         "Synthetic smoke vs real eval distinguished; `accuracy` not fabricated; NOT production."
@@ -292,20 +312,26 @@ async def run_eval(
                         "g": None,
                     },
                 )
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as exc:  # noqa: BLE001
+            print(f"run_eval: could not persist eval_run: {exc}", file=sys.stderr)
 
     await db.close()
     return report
 
 
 def main() -> None:
-    """CLI entry point."""
-    import sys
+    """CLI entry point.
 
+    The first positional argument is the gold questions path. Flags
+    (``--baseline`` kept for Makefile compatibility -- every run
+    computes all baselines B0-B3 anyway) are skipped, never mistaken
+    for the gold path.
+    """
     gold = GOLD_QUESTIONS_PATH
-    if len(sys.argv) > 1:
-        gold = sys.argv[1]
+    for arg in sys.argv[1:]:
+        if not arg.startswith("-"):
+            gold = arg
+            break
     result = asyncio.run(run_eval(gold))
     print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
     if result.get("blocked"):

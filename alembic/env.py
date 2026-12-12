@@ -21,12 +21,31 @@ from palimpsesto.db.models import Base  # noqa: E402
 # access to the values within the .ini file in use.
 config = context.config
 
-# Set sqlalchemy.url from environment if not set in alembic.ini
-database_url = os.environ.get(
-    "DATABASE_URL", "postgresql+asyncpg://palimpsesto:palimpsesto_dev@localhost:5432/palimpsesto"
-)
+# Resolve the migration URL: DATABASE_URL wins, then the app's own
+# PALIMPSESTO_DATABASE_URL (read directly -- Settings would also work
+# but importing it builds data dirs), then fail loudly. There is NO
+# hardcoded credential default: silently migrating as the dev
+# superuser produced tables owned by `palimpsesto` that the `app`
+# role could not even read.
+database_url = os.environ.get("DATABASE_URL") or os.environ.get("PALIMPSESTO_DATABASE_URL") or None
+if not database_url:
+    # Fall back to the app settings value (which itself defaults to
+    # the documented dev URL) only when explicitly opted in for local
+    # development; production-shaped runs must name a target.
+    if os.environ.get("PALIMPSESTO_ALEMBIC_ALLOW_DEFAULT_URL") == "1":
+        from palimpsesto.config import settings as _app_settings
+
+        database_url = _app_settings.database_url
+    else:
+        raise RuntimeError(
+            "Alembic: no database URL configured — set DATABASE_URL or "
+            "PALIMPSESTO_DATABASE_URL (or PALIMPSESTO_ALEMBIC_ALLOW_DEFAULT_URL=1 "
+            "for local dev)"
+        )
 # Convert async URL to sync for Alembic
-sync_url = database_url.replace("+asyncpg", "+psycopg2").replace("postgresql+psycopg2", "postgresql+psycopg2")
+sync_url = database_url.replace("+asyncpg", "+psycopg2").replace(
+    "postgresql+psycopg2", "postgresql+psycopg2"
+)
 config.set_main_option("sqlalchemy.url", sync_url)
 
 # Interpret the config file for Python logging.
@@ -44,13 +63,39 @@ target_metadata = Base.metadata
 # ... etc.
 
 
-def include_object(object: object, name: str | None, type_: str, reflected: bool, compare_to: object) -> bool:
+# Migration-created indexes that the ORM deliberately does not declare
+# (perf-tuned in migrations 001/003/006/007/008). Model-declared
+# indexes (idx_dv_tenant_known_from, ix_contradictions_*) ARE compared.
+_MIGRATION_ONLY_INDEXES = {
+    "idx_audit_log_tenant_created",
+    "idx_chunks_embedding",
+    "idx_chunks_position",
+    "idx_chunks_tsv",
+    "idx_chunks_version_id",
+    "idx_document_versions_content_hash",
+    "idx_document_versions_document_id",
+    "idx_document_versions_status",
+    "idx_document_versions_supersedes_id",
+    "idx_document_versions_valid_from",
+    "idx_document_versions_valid_to",
+    "idx_dv_document_valid_known",
+    "idx_sync_state_tenant",
+}
+# Migration 003 created idx_<table>_tenant_id per tenant table.
+_MIGRATION_ONLY_CONSTRAINTS = {"excl_dv_current_valid_overlap"}
+
+
+def include_object(
+    object: object, name: str | None, type_: str, reflected: bool, compare_to: object
+) -> bool:
     """Autogenerate filter for migration-owned physical objects.
 
-    Indexes are created/tuned by migrations (the ORM declares none) and
-    `chunks.tsv` is maintained by a PostgreSQL trigger, so both are excluded
-    from `alembic check`/autogenerate comparisons. Everything else (tables,
-    columns, types, nullability) IS compared.
+    Only the named PostgreSQL-only objects are excluded: the tsvector
+    column + GiST/ivfflat indexes + exclusion constraint (maintained
+    by triggers/GiST, no ORM counterpart) and the perf indexes listed
+    above. Everything else -- tables, columns, types, nullability,
+    declared indexes, uniques, checks, server defaults -- IS compared,
+    so `alembic check` can actually see model/migration drift.
 
     Args:
         object: The schema object being compared.
@@ -63,9 +108,16 @@ def include_object(object: object, name: str | None, type_: str, reflected: bool
         True to include the object in the comparison.
     """
     del object, reflected, compare_to
-    if type_ == "index":
+    if type_ == "column" and name == "tsv":
         return False
-    return not (type_ == "column" and name == "tsv")
+    if name in _MIGRATION_ONLY_CONSTRAINTS:
+        return False
+    if type_ == "index" and (
+        name in _MIGRATION_ONLY_INDEXES
+        or ((name or "").startswith("idx_") and (name or "").endswith("_tenant_id"))
+    ):
+        return False
+    return True
 
 
 def run_migrations_offline() -> None:
@@ -86,6 +138,8 @@ def run_migrations_offline() -> None:
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
         include_object=include_object,
+        compare_check_constraints=True,
+        compare_server_defaults=True,
     )
 
     with context.begin_transaction():
@@ -106,10 +160,17 @@ def run_migrations_online() -> None:
 
     with connectable.connect() as connection:
         # WP1 RLS is FAIL-CLOSED: migrations must run on an explicit,
-        # restricted role (`migrator`, member of `rls_bypass`). Audit in a
-        # dedicated micro-transaction that commits BEFORE alembic's own,
-        # so no extra connection-level state leaks into migration state.
-        try:
+        # restricted role (`migrator`, member of `rls_bypass`). Running
+        # as any other PG role makes the RLS backfill UPDATEs silently
+        # match 0 rows (wrong known_from, then constraint failures) or
+        # leaves tables owned by a role `app` cannot read -- so on
+        # PostgreSQL this now RAISES instead of logging. Opt out only
+        # for throwaway local databases via
+        # PALIMPSESTO_ALEMBIC_ALLOW_NON_BYPASS=1. Audit in a dedicated
+        # micro-transaction that commits BEFORE alembic's own, so no
+        # extra connection-level state leaks into migration state.
+        dialect = connection.dialect.name
+        if dialect == "postgresql":
             with connection.begin():
                 current_user = connection.execute(text("SELECT current_user")).scalar()
                 bypass = connection.execute(
@@ -118,13 +179,22 @@ def run_migrations_online() -> None:
             audit_logger.warning(
                 "Alembic migration role=%s rls_bypass_member=%s", current_user, bypass
             )
-        except Exception:  # noqa: BLE001 - non-PG backends have no roles/RLS
+            if not bypass and os.environ.get("PALIMPSESTO_ALEMBIC_ALLOW_NON_BYPASS") != "1":
+                raise RuntimeError(
+                    f"Alembic refused: role {current_user!r} is not a member of "
+                    "rls_bypass — connect as `migrator` (RLS backfills silently "
+                    "match 0 rows otherwise). For a throwaway local DB set "
+                    "PALIMPSESTO_ALEMBIC_ALLOW_NON_BYPASS=1."
+                )
+        else:
             audit_logger.warning("Alembic migration on a non-PG backend; RLS not applicable")
 
         context.configure(
             connection=connection,
             target_metadata=target_metadata,
             include_object=include_object,
+            compare_check_constraints=True,
+            compare_server_defaults=True,
         )
 
         with context.begin_transaction():

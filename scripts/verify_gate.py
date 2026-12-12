@@ -80,21 +80,61 @@ def gate_b8_annotations(args: argparse.Namespace) -> None:
     ]
     if llm_ids:
         fail("LLM ids cannot count as human annotations", sorted(set(llm_ids)))
+    # Count only genuinely human-verified gold pairs: label_source must
+    # say human_verified, a non-LLM annotator + date must be present,
+    # synthetic pairs never count, and the pair id must cross-match a
+    # real human review in this profile's state. (Counting raw rows
+    # let a copy of the synthetic gold plus a hand-made state pass.)
+    human_review_ids = {
+        str(item_id)
+        for item_id, r in state.get("reviews", {}).items()
+        if str(r.get("annotator") or "")
+        and r.get("date")
+        and not _is_llm_id(r.get("annotator", ""))
+    }
     gold = root / "benchmark/data/contradiction_gold.yaml"
     pairs = 0
     if gold.exists():
         import yaml
 
         data = yaml.safe_load(gold.read_text(encoding="utf-8")) or {}
-        pairs = len(data.get("pairs", []))
+        counted_ids: set[str] = set()
+        for pair in data.get("pairs", []):
+            if not isinstance(pair, dict):
+                continue
+            annotator = str(pair.get("annotator") or "")
+            pair_id = str(pair.get("id"))
+            review = state.get("reviews", {}).get(pair_id, {})
+            try:
+                from datetime import date as _date
+
+                _date.fromisoformat(str(pair.get("date") or ""))
+                date_ok = True
+            except ValueError:
+                date_ok = False
+            if (
+                pair.get("label_source") == "human_verified"
+                and not pair.get("synthetic")
+                and annotator
+                and annotator == str(review.get("annotator") or "")
+                and not _is_llm_id(annotator)
+                and date_ok
+                and pair_id in human_review_ids
+                and pair_id not in counted_ids
+                and pair.get("gold_label") == review.get("label")
+            ):
+                counted_ids.add(pair_id)
+                pairs += 1
+    human_verified_reviews = len(human_review_ids)
     details = [
-        f"{info['verified']}/{info['gate']} reviewed (class balance: {info['class_balance']})",
+        f"{human_verified_reviews}/{info['gate']} human-reviewed "
+        f"(class balance: {info['class_balance']})",
         f"gold file: {pairs} human_verified pairs ({gold.relative_to(root)})",
         f"ESTIMATE: ~{info['estimated_minutes_left']} min left ({info['estimate_note']})",
     ]
-    if not info["gate_met"] or pairs < GATE:
+    if human_verified_reviews < GATE or pairs < GATE:
         not_verified(
-            f"B8 gate not met ({info['verified']}/{GATE} reviewed, {pairs}/{GATE} in gold)",
+            f"B8 gate not met ({human_verified_reviews}/{GATE} reviewed, {pairs}/{GATE} in gold)",
             [
                 "make annotate-sample N=40",
                 f"make annotate-contradictions ANNOTATOR=<human-id> PROFILE={args.profile}",
@@ -175,6 +215,19 @@ def gate_question_review(args: argparse.Namespace) -> None:
                 f"fill decisions for: {', '.join(missing[:10])}"
                 + (" ..." if len(missing) > 10 else "")
             ],
+        )
+    # A decision without a named human reviewer (or an llm:* reviewer)
+    # is not human-reviewed, whatever it decides.
+    bad_reviewer = [
+        str(i.get("id"))
+        for i in items
+        if not str((decisions.get(str(i.get("id"))) or {}).get("reviewer") or "").strip()
+        or _is_llm_id(str((decisions.get(str(i.get("id"))) or {}).get("reviewer") or ""))
+    ]
+    if bad_reviewer:
+        not_verified(
+            f"{len(bad_reviewer)}/{len(items)} decisions lack a named human reviewer",
+            [f"name a human reviewer (never llm:*) for: {', '.join(bad_reviewer[:10])}"],
         )
     accepted = []
     for item in items:
@@ -294,20 +347,30 @@ def gate_oidc(_args: argparse.Namespace) -> None:
         fail(f"IdP unreachable: {type(exc).__name__}", [issuer])
     token = os.environ.get("PALIMPSESTO_VERIFY_TOKEN")
     details = [f"issuer {issuer}", f"jwks keys {len(keys)}"]
-    if token:
-        header = jwt.get_unverified_header(token)
-        allowed = {"RS256", "RS384", "RS512", "ES256", "PS256"}
-        if str(header.get("alg")) not in allowed:
-            fail(f"token alg {header.get('alg')!r} is not allowed")
-        key = PyJWK.from_dict(keys[0]).key
-        try:
-            jwt.decode(token, key, algorithms=sorted(allowed), audience=audience, issuer=issuer)
-        except jwt.InvalidTokenError as exc:
-            fail(f"token rejected: {type(exc).__name__}")  # never echoes the token
-        details.append("token claims validated (not printed)")
-    else:
-        details.append("no PALIMPSESTO_VERIFY_TOKEN supplied: claims not checked")
-    done("IdP discovery and JWKS verified", details)
+    if not token:
+        # Discovery+JWKS alone does not prove token validation works;
+        # the gate's expected evidence includes token claims.
+        not_verified(
+            "no PALIMPSESTO_VERIFY_TOKEN supplied: token claims not checked",
+            ["PALIMPSESTO_VERIFY_TOKEN=<a real token issued by this IdP>"],
+        )
+    header = jwt.get_unverified_header(token)
+    allowed = {"RS256", "RS384", "RS512", "ES256", "PS256"}
+    if str(header.get("alg")) not in allowed:
+        fail(f"token alg {header.get('alg')!r} is not allowed")
+    kid = header.get("kid")
+    key_entry = next((k for k in keys if isinstance(k, dict) and k.get("kid") == kid), None)
+    if key_entry is None and kid is None and len(keys) == 1:
+        key_entry = keys[0]
+    if key_entry is None:
+        fail(f"token kid {kid!r} not found in JWKS (rotation selects by kid, never keys[0])")
+    key = PyJWK.from_dict(key_entry).key
+    try:
+        jwt.decode(token, key, algorithms=sorted(allowed), audience=audience, issuer=issuer)
+    except jwt.InvalidTokenError as exc:
+        fail(f"token rejected: {type(exc).__name__}")  # never echoes the token
+    details.append("token claims validated (not printed)")
+    done("IdP discovery, JWKS and token claims verified", details)
 
 
 # ---------------------------------------------------------------------------
@@ -534,11 +597,29 @@ def gate_gdpr(args: argparse.Namespace) -> None:
         )
     data = _load_yaml(decisions) or {}
     tables_decided = data.get("tables", {})
+    if not isinstance(tables_decided, dict):
+        tables_decided = {}
     missing = [t.name for t in tables if t.name not in tables_decided]
     if missing:
         not_verified(
             f"{len(missing)} tables still need a retention decision",
             [", ".join(missing[:10])],
+        )
+    # Key presence is not a decision: every entry must carry actual
+    # values (purpose/legal_basis/retention/owner), template blanks fail.
+    blank = [
+        name
+        for name, entry in tables_decided.items()
+        if not isinstance(entry, dict)
+        or not str(entry.get("retention") or "").strip()
+        or not str(entry.get("legal_basis") or "").strip()
+        or not str(entry.get("purpose") or "").strip()
+        or not str(entry.get("owner") or "").strip()
+    ]
+    if blank:
+        not_verified(
+            f"{len(blank)} tables have empty retention/legal_basis values",
+            [", ".join(sorted(blank)[:10])],
         )
     done(f"retention decisions present for {len(tables)} tables", ["not legal advice"])
 

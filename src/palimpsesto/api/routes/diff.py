@@ -19,9 +19,16 @@ from __future__ import annotations
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from palimpsesto.api.schemas import ChangeResponse, DiffRequest, DiffResponse, VersionResponse
+from palimpsesto.api.schemas import (
+    I64_MAX,
+    ChangeResponse,
+    DiffRequest,
+    DiffResponse,
+    VersionResponse,
+)
 from palimpsesto.db.session import get_db
 from palimpsesto.temporal.analyzer import TemporalAnalyzer, TemporalError
 
@@ -32,9 +39,9 @@ router = APIRouter(prefix="/diff", tags=["diff"])
 
 @router.get("", response_model=DiffResponse)
 async def diff(
-    doc: int = Query(..., description="Document ID"),
-    from_version: int = Query(..., description="From version number"),
-    to_version: int = Query(..., description="To version number"),
+    doc: int = Query(..., ge=1, le=I64_MAX, description="Document ID"),
+    from_version: int = Query(..., ge=1, le=I64_MAX, description="From version number"),
+    to_version: int = Query(..., ge=1, le=I64_MAX, description="To version number"),
     db: AsyncSession = Depends(get_db),
 ) -> DiffResponse:
     """Compare two versions of one document and return aligned changes.
@@ -134,10 +141,19 @@ async def diff(
         raise  # Deliberate statuses (404) must not become generic 500s.
     except TemporalError as e:
         # Fixed detail: TemporalError text can embed DB/driver errors.
+        # A DB/driver cause is a backend failure (503, like ingestion),
+        # not a client-caused 400 -- inspect the chained cause.
         logger.exception("Diff failed")
+        cause: BaseException | None = e
+        while cause is not None:
+            if isinstance(cause, SQLAlchemyError):
+                raise HTTPException(status_code=503, detail="diff backend unavailable") from e
+            cause = cause.__cause__ or cause.__context__
         raise HTTPException(status_code=400, detail="diff failed") from e
     except Exception as exc:
         logger.exception("Diff failed")
+        if isinstance(exc, SQLAlchemyError):
+            raise HTTPException(status_code=503, detail="diff backend unavailable") from exc
         raise HTTPException(status_code=500, detail="Internal server error") from exc
 
 

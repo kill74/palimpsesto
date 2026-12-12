@@ -207,18 +207,40 @@ def _clean_wikitext(text: str) -> str:
     return text.strip()
 
 
-def download_dump(client: PoliteClient, url: str, target: Path) -> Path:
-    """Download a compressed dump politely with resumable hash verification.
+def download_dump(
+    client: PoliteClient, url: str, target: Path, expected_sha256: str | None = None
+) -> Path:
+    """Stream a compressed dump to disk politely, verifying its hash.
+
+    The body is streamed (never buffered whole in memory -- dumps are
+    multi-GB) while a SHA-256 is computed; when ``expected_sha256`` is
+    given a mismatch raises instead of leaving a corrupt dump behind
+    to fail later at decompression time.
 
     Args:
         client: Configured polite HTTP client.
         url: Dump URL.
         target: Destination path (parent created if needed).
+        expected_sha256: Optional hex digest the download must match.
 
     Returns:
         The destination path.
+
+    Raises:
+        ValueError: If the downloaded bytes do not match
+            ``expected_sha256`` (the partial file is removed).
     """
     target.parent.mkdir(parents=True, exist_ok=True)
-    response = client.get(url)
-    target.write_bytes(response.content)
+    try:
+        _written, digest = client.stream_to_file(url, target)
+    except BaseException:
+        # Never leave a partial dump behind, whatever client is behind
+        # the stream_to_file contract (callers reuse existing targets).
+        target.unlink(missing_ok=True)
+        raise
+    if expected_sha256 is not None and digest.lower() != expected_sha256.lower():
+        target.unlink(missing_ok=True)
+        raise ValueError(
+            f"dump sha256 mismatch for {url}: got {digest}, expected {expected_sha256.lower()}"
+        )
     return target

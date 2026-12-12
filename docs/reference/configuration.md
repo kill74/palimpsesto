@@ -18,6 +18,10 @@
 | `PALIMPSESTO_EMBEDDING_DIM` | `int` | `1024` | Embedding vector dimension (bge-m3: 1024) |
 | `PALIMPSESTO_EMBEDDING_MODEL` | `str` | `'bge-m3'` | Embedding model name (multilingual) |
 | `PALIMPSESTO_ENVIRONMENT` | `Literal` | `'development'` | development \| production \| staging |
+| `PALIMPSESTO_GRAPH_DRIVE_ID` | `str | None` | `None` | SharePoint drive/library ID for Graph sync |
+| `PALIMPSESTO_GRAPH_SITE_ID` | `str | None` | `None` | SharePoint site ID for Graph sync |
+| `PALIMPSESTO_GRAPH_TENANT_ID` | `str | None` | `None` | Tenant scope for Graph sync sessions |
+| `PALIMPSESTO_GRAPH_TOKEN` | `str | None` | `None` | Microsoft Graph bearer token for sync |
 | `PALIMPSESTO_HYBRID_ALPHA` | `float` | `0.5` | Hybrid search weight (0=BM25, 1=vector) |
 | `PALIMPSESTO_LLM_MAX_TOKENS` | `int` | `1024` | Maximum tokens for LLM generation |
 | `PALIMPSESTO_LLM_MODEL` | `str` | `'qwen2.5:14b'` | LLM model name for generation |
@@ -28,7 +32,7 @@
 | `PALIMPSESTO_MAX_INGEST_BYTES` | `int` | `52428800` | Maximum ingest source file size in bytes; larger files are rejected before parsing |
 | `PALIMPSESTO_METRICS_API_KEY` | `str | None` | `None` | Optional key required (X-API-Key/Bearer) to scrape /metrics; required in production when metrics are enabled |
 | `PALIMPSESTO_METRICS_ENABLED` | `bool` | `False` | Expose Prometheus /metrics (internal network only; default off) |
-| `PALIMPSESTO_NLI_BACKEND` | `str` | `'transformers'` | NLI backend: transformers \| ollama \| fake |
+| `PALIMPSESTO_NLI_BACKEND` | `Literal` | `'transformers'` | NLI backend: transformers \| ollama \| fake |
 | `PALIMPSESTO_NLI_MODEL` | `str` | `'MoritzLaurer/mDeBERTa-v3-base-mnli-xnli'` | NLI model name for contradiction detection |
 | `PALIMPSESTO_OCR_ENABLED` | `bool` | `False` | Opt-in OCR for scanned PDF pages |
 | `PALIMPSESTO_OCR_LANG` | `str` | `'por'` | Tesseract language(s) for OCR |
@@ -61,5 +65,6 @@
 | `PALIMPSESTO_RETENTION_DEFAULT_DAYS` | `int` | `365` | Default retention window (days) for fully expired documents |
 | `PALIMPSESTO_RETRIEVAL_MIN_SCORE` | `float` | `0.3` | Minimum similarity score for retrieval |
 | `PALIMPSESTO_RETRIEVAL_TOP_K` | `int` | `10` | Number of chunks to retrieve for search |
+| `PALIMPSESTO_SECRETS_DIR` | `str | None` | `None` | Directory of file-backed secrets (PALIMPSESTO_SECRETS_DIR) |
 
 **Regra produção:** `PALIMPSESTO_ENVIRONMENT=production` → `fail_fast_if_insecure_production` (auth `none` recusado; `api_key` exige chave; `oidc` exige issuer/audience/JWKS; `alg=none` nunca; CORS `*` recusado; `PALIMPSESTO_REQUIRE_RLS` recomendado `true`; role BD não-superuser). Fonte: `palimpsesto.config` + `palimpsesto.api.auth`.

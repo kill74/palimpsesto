@@ -1,6 +1,10 @@
 # Changelog
 
-Todas as mudanças notáveis. Keep a Changelog; reconstruído do histórico git; **nada inventado**; ver `docs/hardening/REPORT.md`. Versões reais (`__version__=0.4.0`, dynamic version; dist editable re-resolve após install). O detalhe completo das versões mais recentes está em `CHANGELOG.md` (raiz).
+Todas as mudanças notáveis. Keep a Changelog; reconstruído do histórico git; **nada inventado**; ver `docs/hardening/REPORT.md`. Versões reais (`__version__=0.5.0`, dynamic version; dist editable re-resolve após install). O detalhe completo das versões mais recentes está em `CHANGELOG.md` (raiz).
+
+## [0.5.0] — 2026-12-12
+
+**NOT production ready.** B8 / Fase 4 continua HUMAN-BLOCKED (0/40 `human_verified`). Auditoria swarm em três ondas (auditoria, verificação adversarial, cobertura): ~100 defeitos corrigidos em retrieval temporal, ingestão, API/auth, DB/migrações, gates e infra; cobertura de linhas+ramos a **100%** com gate elevado (`fail_under=100`). Migração `012_tenant_fk_privileges`: FKs compostas por tenant, revogação de `TRUNCATE` do papel `app`, trigger de `TRUNCATE` no `audit_log`, índices únicos de backstop — **executar `alembic upgrade head` ao implantar**. Destaques: documentos expirados já não casam no futuro (`eff_valid_to`), purga de snapshots só após commit, `GET /contradictions` sem 500, listener de tenant cobre subqueries e DML em massa, CLI `search`/`contradictions` funcionais contra as rotas reais, imagem Docker de produção sem dependências de desenvolvimento.
 
 ## [0.4.0] — 2026-12-10
 

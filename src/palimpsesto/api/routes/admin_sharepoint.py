@@ -81,7 +81,9 @@ async def trigger_sync(
     actor = _enforce_tenant(http_request, request.tenant)
     request_id = uuid4().hex
     scope = f"{request.site_id}/{request.drive_id}"
-    token = os.environ.get("PALIMPSESTO_GRAPH_TOKEN")
+    from palimpsesto.config import settings as _settings
+
+    token = os.environ.get("PALIMPSESTO_GRAPH_TOKEN") or _settings.graph_token
     if not token:
         await write_audit(
             db,
@@ -144,6 +146,12 @@ async def trigger_sync(
         logger.exception("SharePoint sync failed")
         try:
             await db.rollback()
+            # The rollback ended the transaction and killed the
+            # transaction-local RLS GUC: rebind before the audit INSERT
+            # or it fails the policy check and the failure audit is lost.
+            from palimpsesto.db.session import rebind_rls_tenant
+
+            await rebind_rls_tenant(db)
             await write_audit(
                 db,
                 tenant=request.tenant,

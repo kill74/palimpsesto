@@ -23,5 +23,13 @@ GRANT USAGE ON SCHEMA public TO migrator, app;
 GRANT CREATE ON SCHEMA public TO migrator;  -- Alembic creates tables as migrator
 
 -- `app` reads/writes data (never DDL); tables are owned by `migrator`.
-ALTER DEFAULT PRIVILEGES FOR ROLE migrator IN SCHEMA public GRANT ALL ON TABLES TO app;
-ALTER DEFAULT PRIVILEGES FOR ROLE migrator IN SCHEMA public GRANT ALL ON SEQUENCES TO app;
+-- Least privilege: GRANT ALL would include TRUNCATE, which bypasses
+-- RLS entirely (one TRUNCATE ... CASCADE would wipe every tenant).
+ALTER DEFAULT PRIVILEGES FOR ROLE migrator IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO app;
+ALTER DEFAULT PRIVILEGES FOR ROLE migrator IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO app;
+-- Cover tables that already exist if this runs after migrations:
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO app;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO app;
+-- Cover tables that already exist if this runs after migrations:
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO app;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO app;

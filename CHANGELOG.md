@@ -4,6 +4,40 @@ All notable changes. Conventional Commits. Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.5.0] — 2026-12-12
+
+**NOT production ready.** B8 / Phase 4 remains HUMAN-BLOCKED: 0/40 `human_verified` (unchanged). Theme: **three-wave swarm audit + verification + 100% coverage** — six audit agents, three adversarial verification agents, and six coverage agents worked the tree area by area; every confirmed defect is fixed and the suite now enforces **100% line+branch coverage** (`fail_under=100`). **Migration `012_tenant_fk_privileges` is included: run `alembic upgrade head` when deploying** (composite tenant FKs, privilege revokes, uniqueness backstops; pre-existing duplicates/cross-tenant rows are cleaned transactionally).
+
+### Added
+- Migration `012_tenant_fk_privileges`: composite `(tenant_id, parent_id)` FKs (child rows can no longer diverge cross-tenant), `TRUNCATE/REFERENCES/TRIGGER` + sequence-UPDATE revokes for `app` (TRUNCATE bypassed RLS), statement-level audit-log TRUNCATE trigger, uniqueness backstops (`chunks(version_id, position)`, `document_versions(document_id, content_hash)`, canonical contradiction pair order + partial unique index over open pairs incl. NULL modes, `(tenant_id, source_uri)`), duplicate-check cleanup.
+- Coverage suites `tests/test_cov_*.py` (~460 tests) bringing every module to 100% line+branch; `tests/test_swarm_regressions.py` pins the audit fixes.
+- `PALIMPSESTO_REQUIRE_DB=1` strict mode for integration tests (fail instead of skip when the DB is required).
+- Graph settings (`PALIMPSESTO_GRAPH_*`, `PALIMPSESTO_SECRETS_DIR`) are now declared settings: accepted from `.env` like every other variable instead of crashing import.
+
+### Changed (breaking-ish)
+- **Admin tenant binding enforced in all auth modes:** admin data routes require body tenant == principal tenant (previously OIDC-only; non-OIDC operators now scope via `default_tenant`).
+- **`embedding_dim` pinned to 1024** at startup (the `chunks.embedding` column is fixed-width; other values previously failed late at the PG flush).
+- **Tenant claims validated** (single safe segment, no traversal) at OIDC principal construction and on `default_tenant`; ingest roots bind to the exact tenant segment (symlink hops rejected).
+- **SharePoint sync:** folders/unsupported types are skipped with keys recorded, versions ingest oldest-first, permanent per-item failures dead-letter instead of wedging the delta token, tombstones delete the mapped local document, unparseable timestamps are quarantined (fixed sentinel, never fabricated "now").
+- **Contradiction persistence:** pairs are stored in canonical `(low, high)` order with directional NLI fields swapped to match; `signals` stored as a JSON array (not a double-encoded string).
+- **Snapshot purge deferred to after-commit** (savepoint-aware): a rolled-back erasure no longer deletes snapshot files its DB rows still point at.
+- Empty/zero-chunk documents are rejected at ingest instead of replacing the current belief with a 0-chunk version; `ingest_folder` attempts every file, then raises naming failures (CLI commits successes, then exits nonzero).
+- Docker runtime image ships only `.[ratelimit]` deps (no dev tooling, no tests/benchmarks); tests run in a separate `test` stage. Production compose unpublishes db/ollama, requires `POSTGRES_PASSWORD`, and takes the database URL from the secret file only.
+
+### Fixed
+- **Retrieval:** explicitly expiring documents no longer match at every future `as_of` (`eff_valid_to` honors stored ends without a successor; revogada successors excluded); tsquery tokenization splits on punctuation while keeping dot-decimals as single PG float lexemes; deterministic tie-breakers in all ranking SQL; NaN/inf embedding and parameter validation (`hybrid_alpha`, `top_k`, `min_score`).
+- **Temporal classification:** equivalent date formats and PT/EN thousands separators canonicalize equal (no more false `alterada_no_significado`/score-1.0 numeric conflicts); indefinite articles are no longer numerals; negation accent folding; word-boundary distinguishing keywords; signed numbers captured.
+- **Contradictions:** knowledge-closed versions no longer generate stale candidates; historical scans mirror retrieval's belief reconstruction; duplicated error pairs no longer misalign the NLI batch (was: wrong verdicts + `IndexError`); cache keys no longer round threshold/similarity.
+- **API:** `GET /contradictions` 500 on any matching row fixed; list `total` no longer counts other tenants; review attribution comes from the principal (client `reviewed_by` ignored) with compare-and-swap transitions (409 on concurrent reviews); non-ASCII API/metrics keys authenticate instead of 500ing; malformed OIDC role claims fail closed with 401; `/ask` releases its DB connection before the LLM call; diff/supersedes backend failures map to 503; unbounded integer params (incl. pagination `skip`) are clean 422s.
+- **DB/session:** tenant listener covers subquery/`exists()`/compound selects and bulk UPDATE/DELETE; explicit foreign-tenant inserts are overwritten to the session tenant; SQLite connections enforce FK cascades; RLS GUC is rebound after manual commit/rollback (`rebind_rls_tenant`); `verify_rls_binding` checks ENABLE+FORCE, policy GUC expressions, and extra permissive policies; `get_sync_engine` maps asyncpg→psycopg2 (bare URLs resolved to absent psycopg3).
+- **Ingest/parsing:** chunking no longer drops spans when overlap < word-boundary trim; DOCX tables (incl. nested) parsed instead of silently dropped; DOCX decompressed-size + PDF page/character caps (zip-bomb bounds); cp1252/BOM text decoding; markdown fence run-length tracking; OCR empty-output rejected on the PDF path with a pre-render pixel guard; PDF provenance stamped from the body's first page; source-file TOCTOU signature checks + snapshot hash verification; snapshot path-traversal validation and filename truncation.
+- **LLM/CLI/config:** CLI `search` and `contradictions list` work against the real route functions (explicit params instead of FastAPI `Query` defaults); Rich markup in document text can no longer crash/mangle output; export writes via temp-file + rename (failures never truncate a previous export); NaN/malformed NLI payloads degrade to `unavailable` never confident verdicts; prompt-delimiter neutralization in NLI/generation contexts; `repr(Settings)` no longer exposes secrets; production rejects weak (<32-char) and duplicate credentials, treats `staging` as production, and fails fast at app construction.
+- **Gates/CI:** B8 gate counts only distinct, cross-matched, human-verified pairs (synthetic/duplicate/label-mismatch copies no longer pass); OIDC verifier selects JWKS keys by `kid` and requires a token; eval CLIs exit nonzero when blocked; readiness record unions declared gates and merges subset records; nightly restore drill propagates failures (`pipefail`); release workflow mirrors CI gates and verifies tag == `__version__` without importing the package.
+
+### Tests
+- **1566 unit tests passed, 6 skipped** at 100% line+branch coverage (unit-only measurement; PG integration suite: 25 passed under `PALIMPSESTO_REQUIRE_DB=1`), up from 996 at 0.4.0. Release verification (Postgres migrations + integration tests) runs in CI before publish, as in 0.3.0/0.4.0.
+
+
 ## [0.4.0] — 2026-12-10
 
 **NOT production ready.** B8 / Phase 4 remains HUMAN-BLOCKED: 0/40 `human_verified` (unchanged). Theme: **scale + production hardening**, implemented by a three-agent swarm (retrieval, production hardening, ingest) with independent slice verification. **Migration `011_tenant_known_index` is included: run `alembic upgrade head` when deploying.**

@@ -21,14 +21,18 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from pathlib import Path
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import Path as APIPath
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from palimpsesto.api.schemas import (
+    I64_MAX,
     DocumentCreate,
     DocumentResponse,
     VersionCreate,
@@ -94,7 +98,7 @@ async def create_document(
 
 @router.get("/{document_id}", response_model=DocumentResponse)
 async def get_document(
-    document_id: int,
+    document_id: Annotated[int, APIPath(ge=1, le=I64_MAX)],
     db: AsyncSession = Depends(get_db),
 ) -> Document:
     """Fetch one document by id within the caller's tenant.
@@ -121,7 +125,7 @@ async def get_document(
 
 @router.get("", response_model=list[DocumentResponse])
 async def list_documents(
-    skip: int = Query(0, ge=0),
+    skip: int = Query(0, ge=0, le=I64_MAX),
     limit: int = Query(100, ge=1, le=1000),
     db: AsyncSession = Depends(get_db),
 ) -> list[Document]:
@@ -142,7 +146,7 @@ async def list_documents(
 
 @router.post("/{document_id}/versions", response_model=VersionResponse)
 async def create_version(
-    document_id: int,
+    document_id: Annotated[int, APIPath(ge=1, le=I64_MAX)],
     version: VersionCreate,
     http_request: Request,
     db: AsyncSession = Depends(get_db),
@@ -244,8 +248,8 @@ async def create_version(
 
 @router.get("/{document_id}/versions", response_model=list[VersionResponse])
 async def list_versions(
-    document_id: int,
-    skip: int = Query(0, ge=0),
+    document_id: Annotated[int, APIPath(ge=1, le=I64_MAX)],
+    skip: int = Query(0, ge=0, le=I64_MAX),
     limit: int = Query(1000, ge=1, le=1000),
     db: AsyncSession = Depends(get_db),
 ) -> list[DocumentVersion]:
@@ -276,8 +280,8 @@ async def list_versions(
 
 @router.get("/{document_id}/versions/{version_id}", response_model=VersionResponse)
 async def get_version(
-    document_id: int,
-    version_id: int,
+    document_id: Annotated[int, APIPath(ge=1, le=I64_MAX)],
+    version_id: Annotated[int, APIPath(ge=1, le=I64_MAX)],
     db: AsyncSession = Depends(get_db),
 ) -> DocumentVersion:
     """Fetch one version, scoped to its owning document.
@@ -311,7 +315,7 @@ async def get_version(
 
 @router.delete("/{document_id}", status_code=204)
 async def delete_document(
-    document_id: int,
+    document_id: Annotated[int, APIPath(ge=1, le=I64_MAX)],
     db: AsyncSession = Depends(get_db),
 ) -> None:
     """Hard-delete a document (cascading to versions/chunks) in this tenant.
@@ -368,8 +372,25 @@ def _resolve_ingest_path(raw: str, data_dir: Path, tenant_id: str) -> Path:
             detail for the missing-file case echoes the client-supplied
             ``raw`` value only.
     """
+    # Tenant must be ONE safe path segment. Normalization-equivalents
+    # ("a/../victim", "./victim") resolve to a real tenant dir, so the
+    # resolved-parent comparison below is what actually binds the root
+    # to the claimed tenant (and rejects symlink hops to a sibling).
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.\-]*", tenant_id) or ".." in tenant_id:
+        raise HTTPException(
+            status_code=400,
+            detail="file_path must be within the tenant ingest directory",
+        )
     file_path = Path(raw).resolve()
     allowed_root = (data_dir / tenant_id / "incoming").resolve()
+    # Depth + identity check: the root must be exactly
+    # <data_dir>/<tenant>/incoming with the tenant segment intact
+    # after resolution (no ".." collapse, no symlink hop).
+    if allowed_root.parent.parent != data_dir.resolve() or allowed_root.parent.name != tenant_id:
+        raise HTTPException(
+            status_code=400,
+            detail="file_path must be within the tenant ingest directory",
+        )
     if not _is_within_root(file_path, allowed_root):
         raise HTTPException(
             status_code=400,

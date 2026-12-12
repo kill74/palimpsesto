@@ -91,7 +91,24 @@ def test_human_progress_passes_with_40_human_pairs(tmp_path: Path) -> None:
     gold = tmp_path / "benchmark/data/contradiction_gold.yaml"
     gold.parent.mkdir(parents=True, exist_ok=True)
     gold.write_text(
-        yaml.safe_dump({"pairs": [{"id": f"c-{i}"} for i in range(40)]}), encoding="utf-8"
+        yaml.safe_dump(
+            {
+                "pairs": [
+                    {
+                        "id": f"c-{i:03d}",
+                        "label_source": "human_verified",
+                        "annotator": "ana",
+                        "date": "2026-12-08",
+                        "synthetic": False,
+                        "text_a": "a",
+                        "text_b": "b",
+                        "gold_label": "contradiction" if i % 2 else "neutral",
+                    }
+                    for i in range(40)
+                ]
+            }
+        ),
+        encoding="utf-8",
     )
     result = _run("b8_annotations", "--root", str(tmp_path))
     assert result.returncode == 0, result.stdout + result.stderr
@@ -230,4 +247,6 @@ def test_oidc_mock_idp(monkeypatch: pytest.MonkeyPatch) -> None:
         )
         with pytest.raises(SystemExit) as exc:
             gate_oidc(args)
-    assert exc.value.code == 0
+    # Discovery+JWKS alone no longer PASSes: without a token to check
+    # claims against the gate is NOT_VERIFIED (exit 3).
+    assert exc.value.code == 3

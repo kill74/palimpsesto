@@ -16,17 +16,32 @@ from sqlalchemy import text
 from palimpsesto.db.session import db
 from palimpsesto.ingest.pipeline import IngestionPipeline
 from palimpsesto.retrieval.temporal import TemporalRetriever
+from tests.conftest import skip_or_fail_db
 
 pytestmark = pytest.mark.integration
 
 EXAMPLES = Path(__file__).parent.parent / "examples"
 
+MIGRATOR_URL = "postgresql+asyncpg://migrator:migrator_dev@localhost:5432/palimpsesto"
+
+
+async def _truncate_as_migrator() -> None:
+    """Reset documents as the owner role (`app` holds no TRUNCATE)."""
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    engine = create_async_engine(MIGRATOR_URL)
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(text("TRUNCATE documents CASCADE"))
+    finally:
+        await engine.dispose()
+
 
 async def _seed() -> None:
     """Load the férias example, then free the pool for the next event loop."""
+    await _truncate_as_migrator()
     async with db.session() as s:
         await s.execute(text("SELECT 1"))
-        await s.execute(text("TRUNCATE documents CASCADE"))
         pipe = IngestionPipeline(s)
         await pipe.ingest_document(
             EXAMPLES / "ferias_v1.md", "Regulamento de Férias", date(2023, 1, 1)
@@ -43,7 +58,7 @@ def test_bm25_search_returns_results() -> None:
     try:
         asyncio.run(_seed())
     except Exception as e:  # noqa: BLE001
-        pytest.skip(f"no real database available: {e}")
+        skip_or_fail_db(f"no real database available: {e}")
 
     async def _search() -> list:
         async with db.session() as s:

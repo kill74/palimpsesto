@@ -4,20 +4,24 @@ Rows are scoped to the caller's tenant by ``get_db``. Review follows a
 strict state machine (``pendente`` -> ``confirmada``/``rejeitada`` ->
 ``resolvida``): an invalid *value* is a 400/422, an invalid
 *transition* is a 409, and a missing row is a 404. Successful reviews
-stamp ``reviewed_by`` (as supplied by the client) and a server-side
-UTC ``reviewed_at``.
+stamp ``reviewed_by`` from the authenticated principal (never the
+client-supplied value) and a server-side UTC ``reviewed_at``; the
+transition itself is a compare-and-swap on the status just read.
 """
 
 from __future__ import annotations
 
 import logging
 from datetime import UTC, date
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import Path as APIPath
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from palimpsesto.api.schemas import (
+    I64_MAX,
     ContradictionListResponse,
     ContradictionResponse,
     ContradictionUpdate,
@@ -34,7 +38,7 @@ router = APIRouter(prefix="/contradictions", tags=["contradictions"])
 async def list_contradictions(
     status: str | None = Query(None, description="Filter by status"),
     as_of: date | None = Query(None, description="Filter contradictions at a date (as_of)"),
-    skip: int = Query(0, ge=0, description="Skip count"),
+    skip: int = Query(0, ge=0, le=I64_MAX, description="Skip count"),
     limit: int = Query(100, ge=1, le=1000, description="Limit count"),
     db: AsyncSession = Depends(get_db),
 ) -> ContradictionListResponse:
@@ -58,12 +62,11 @@ async def list_contradictions(
     Raises:
         HTTPException: 400 on an unrecognized ``status`` value.
     """
-    query = select(Contradiction)
-
+    filters = []
     if status:
         try:
             status_enum = ContradictionStatus(status)
-            query = query.where(Contradiction.status == status_enum)
+            filters.append(Contradiction.status == status_enum)
         except ValueError as exc:
             raise HTTPException(
                 status_code=400,
@@ -71,16 +74,24 @@ async def list_contradictions(
             ) from exc
 
     if as_of is not None:
-        query = query.where((Contradiction.as_of.is_(None)) | (Contradiction.as_of == as_of))
+        filters.append((Contradiction.as_of.is_(None)) | (Contradiction.as_of == as_of))
+
+    query = select(Contradiction).where(*filters)
 
     from sqlalchemy import func
 
-    # Count over the filtered subquery: total is pre-pagination by design.
-    count_query = select(func.count()).select_from(query.subquery())
+    # Count with a column-select over the SAME filters: the ORM tenant
+    # listener scopes entity/column selects, but a `func.count()` over
+    # a subquery carries no entity in its column descriptions and was
+    # counted across ALL tenants (wrong totals + cross-tenant leak on
+    # non-RLS backends). Total stays pre-pagination by design.
+    count_query = select(func.count(Contradiction.id)).where(*filters)
     total = (await db.execute(count_query)).scalar()
 
     result = await db.execute(
-        query.offset(skip).limit(limit).order_by(Contradiction.created_at.desc())
+        query.offset(skip)
+        .limit(limit)
+        .order_by(Contradiction.created_at.desc(), Contradiction.id.desc())
     )
     contradictions = result.scalars().all()
 
@@ -92,7 +103,7 @@ async def list_contradictions(
 
 @router.get("/{contradiction_id}", response_model=ContradictionResponse)
 async def get_contradiction(
-    contradiction_id: int,
+    contradiction_id: Annotated[int, APIPath(ge=1, le=I64_MAX)],
     db: AsyncSession = Depends(get_db),
 ) -> Contradiction:
     """Fetch one contradiction by id within the caller's tenant.
@@ -118,8 +129,9 @@ async def get_contradiction(
 
 @router.patch("/{contradiction_id}", response_model=ContradictionResponse)
 async def update_contradiction(
-    contradiction_id: int,
+    contradiction_id: Annotated[int, APIPath(ge=1, le=I64_MAX)],
     update: ContradictionUpdate,
+    http_request: Request,
     db: AsyncSession = Depends(get_db),
 ) -> Contradiction:
     """Transition a contradiction's lifecycle status (editor role).
@@ -127,9 +139,9 @@ async def update_contradiction(
     Args:
         contradiction_id: Contradiction to review.
         update: Desired ``status`` (schema-restricted to the lifecycle
-            values) and optional ``reviewed_by`` attribution, stored
-            verbatim. ``reviewed_at`` is always stamped server-side
-            (UTC now); clients cannot backdate a review.
+            values). Its ``reviewed_by`` field is ignored: attribution
+            always comes from the authenticated principal.
+        http_request: Current request, carrying the principal.
         db: Tenant-scoped session.
 
     Returns:
@@ -141,7 +153,8 @@ async def update_contradiction(
             value (defense in depth behind the schema pattern); 409
             with the state-machine message when the transition from
             the current status is illegal (e.g. re-reviewing a resolved
-            contradiction).
+            contradiction), or when a concurrent review moved the row
+            first (compare-and-swap on the status just read).
     """
     result = await db.execute(select(Contradiction).where(Contradiction.id == contradiction_id))
     contradiction = result.scalar_one_or_none()
@@ -164,11 +177,42 @@ async def update_contradiction(
     except InvalidTransitionError as e:
         raise HTTPException(status_code=409, detail=str(e)) from e
 
-    contradiction.status = new_status
-    contradiction.reviewed_by = update.reviewed_by
+    if new_status == contradiction.status:
+        # Idempotent replay: return the row WITHOUT restamping
+        # reviewed_by/reviewed_at (a second editor must not overwrite
+        # the original reviewer's attribution).
+        return contradiction
+
+    principal = getattr(http_request.state, "principal", None)
+    actor = str(getattr(principal, "subject", None) or "unknown")
     from datetime import datetime
 
-    contradiction.reviewed_at = datetime.now(UTC)
+    from sqlalchemy import update as sa_update
+
+    reviewed_at = datetime.now(UTC)
+    # Compare-and-swap: only transition the exact status just read, so
+    # two concurrent reviews cannot both pass the state-machine check
+    # and silently overwrite each other (last commit used to win).
+    cas = await db.execute(
+        sa_update(Contradiction)
+        .where(
+            Contradiction.id == contradiction_id,
+            Contradiction.status == contradiction.status,
+        )
+        .values(
+            status=new_status,
+            reviewed_by=actor[:255],
+            reviewed_at=reviewed_at,
+        )
+    )
+    if getattr(cas, "rowcount", 0) == 0:
+        raise HTTPException(
+            status_code=409, detail="contradiction status changed concurrently; retry"
+        )
+
+    contradiction.status = new_status
+    contradiction.reviewed_by = actor[:255]
+    contradiction.reviewed_at = reviewed_at
 
     await db.flush()
     await db.refresh(contradiction)
@@ -178,7 +222,7 @@ async def update_contradiction(
 
 @router.delete("/{contradiction_id}", status_code=204)
 async def delete_contradiction(
-    contradiction_id: int,
+    contradiction_id: Annotated[int, APIPath(ge=1, le=I64_MAX)],
     db: AsyncSession = Depends(get_db),
 ) -> None:
     """Hard-delete one contradiction in the caller's tenant (admin only).

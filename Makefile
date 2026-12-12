@@ -48,12 +48,12 @@ logs: ## Show logs from all services
 # Testing
 test: ## Run tests
 	@echo "$(YELLOW)Running tests...$(NC)"
-	pytest tests/ -v --tb=short -m "not integration"
+	pytest tests/ -v --tb=short -m "not integration and not llm and not live"
 	@echo "$(GREEN)Tests passed$(NC)"
 
 test-unit: ## Run unit tests only
 	@echo "$(YELLOW)Running unit tests...$(NC)"
-	pytest tests/ -v --tb=short -m "not integration"
+	pytest tests/ -v --tb=short -m "not integration and not llm and not live"
 	@echo "$(GREEN)Unit tests passed$(NC)"
 
 test-integration: ## Run integration tests only
@@ -63,7 +63,7 @@ test-integration: ## Run integration tests only
 
 test-cov: ## Run tests with coverage
 	@echo "$(YELLOW)Running tests with coverage...$(NC)"
-	pytest tests/ -v --tb=short --cov=palimpsesto --cov-report=term-missing --cov-report=html
+	pytest tests/ -v --tb=short -m "not integration and not llm and not live" --cov=palimpsesto --cov-report=term-missing --cov-report=html
 	@echo "$(GREEN)Coverage report generated$(NC)"
 
 # WP2.7 dependency audit (skips the local editable package itself)
@@ -130,13 +130,13 @@ gdpr-inventory: ## H10: generate the GDPR data inventory from the schema
 
 lint: ## Run linters
 	@echo "$(YELLOW)Running linters...$(NC)"
-	ruff check src/ tests/ benchmark/
+	ruff check src/ tests/ benchmark/ scripts/
 	@echo "$(GREEN)Lint passed$(NC)"
 
 format: ## Format code
 	@echo "$(YELLOW)Formatting code...$(NC)"
-	ruff check --fix src/ tests/ benchmark/
-	ruff format src/ tests/ benchmark/
+	ruff check --fix src/ tests/ benchmark/ scripts/
+	ruff format src/ tests/ benchmark/ scripts/
 	@echo "$(GREEN)Format complete$(NC)"
 
 typecheck: ## Run type checking

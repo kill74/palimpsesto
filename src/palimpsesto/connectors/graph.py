@@ -31,10 +31,11 @@ on success.
 from __future__ import annotations
 
 import asyncio
+import json
 import random
 from collections.abc import AsyncIterator
 from typing import Any
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import SplitResult, urljoin, urlsplit
 
 import httpx
 
@@ -46,6 +47,10 @@ _REDIRECT_STATUS = {301, 302, 303, 307, 308}
 # Download redirects: enough for Graph -> pre-signed URL, few enough that a
 # redirect loop cannot pin the connection.
 _MAX_REDIRECTS = 3
+# JSON pages are metadata-only; bounding them far above any real Graph
+# page keeps a hostile/broken body from buffering without limit (the
+# streaming equivalent of get_bytes' download cap).
+_MAX_JSON_BYTES = 16 * 1024 * 1024
 
 
 class GraphError(RuntimeError):
@@ -67,13 +72,31 @@ def validate_graph_url(url: str) -> str:
         The same URL string, unmodified, when allowed.
 
     Raises:
-        GraphError: If the scheme is not ``https`` or the hostname is not
-            ``graph.microsoft.com``.
+        GraphError: If the scheme is not ``https``, the hostname is not
+            ``graph.microsoft.com``, or the port is invalid/non-default
+            (reading ``.port`` raises ``ValueError`` for out-of-range
+            ports, which must stay inside the ``GraphError`` contract).
     """
     parts = urlsplit(url)
     if parts.scheme != "https" or parts.hostname != GRAPH_HOST:
         raise GraphError(f"refusing non-Graph URL: {url}")
+    if _safe_port(parts, url) not in (None, 443):
+        raise GraphError(f"refusing non-default Graph port: {url}")
     return url
+
+
+def _safe_port(parts: SplitResult, url: str) -> int | None:
+    """Return ``parts.port``, converting out-of-range-port ``ValueError``.
+
+    ``SplitResult.port`` raises ``ValueError`` for ports > 65535; every
+    URL the client touches funnels through here so that failure stays a
+    ``GraphError`` instead of escaping as a bare ``ValueError`` (or an
+    httpx ``ExceptionGroup``) past callers that only catch ``GraphError``.
+    """
+    try:
+        return parts.port
+    except ValueError as exc:
+        raise GraphError(f"invalid port in URL: {url}") from exc
 
 
 class GraphClient:
@@ -180,26 +203,40 @@ class GraphClient:
             if delay:
                 delay += random.uniform(0, delay * 0.1)
             try:
-                response = await self._client.get(
-                    url, headers=headers, timeout=self._timeout, follow_redirects=False
-                )
+                async with self._client.stream(
+                    "GET",
+                    url,
+                    headers=headers,
+                    timeout=self._timeout,
+                    follow_redirects=False,
+                ) as response:
+                    if response.status_code < 300:
+                        chunks: list[bytes] = []
+                        total = 0
+                        async for chunk in response.aiter_bytes():
+                            total += len(chunk)
+                            if total > _MAX_JSON_BYTES:
+                                raise GraphError(f"Graph JSON body exceeds {_MAX_JSON_BYTES} bytes")
+                            chunks.append(chunk)
+                        try:
+                            data = json.loads(b"".join(chunks))
+                        except ValueError as exc:
+                            raise GraphError("Graph returned invalid JSON") from exc
+                        if not isinstance(data, dict):
+                            raise GraphError("Graph returned a non-object JSON payload")
+                        return data
+                    last = f"HTTP {response.status_code}"
+                    if response.status_code not in _RETRYABLE:
+                        raise GraphError(f"Graph request failed: {last}")
+                    retry_after = response.headers.get("Retry-After", "")
+                    if isinstance(retry_after, str) and retry_after.strip().isdigit() and len(retry_after.strip()) <= 6:
+                        delay = float(min(int(retry_after), 60))
+            except GraphError:
+                raise
+            except httpx.InvalidURL as exc:
+                raise GraphError(f"invalid Graph URL: {url}") from exc
             except httpx.HTTPError as exc:
                 last = f"transport error: {exc}"
-            else:
-                if response.status_code < 300:
-                    try:
-                        data = response.json()
-                    except ValueError as exc:
-                        raise GraphError("Graph returned invalid JSON") from exc
-                    if not isinstance(data, dict):
-                        raise GraphError("Graph returned a non-object JSON payload")
-                    return data
-                last = f"HTTP {response.status_code}"
-                if response.status_code not in _RETRYABLE:
-                    raise GraphError(f"Graph request failed: {last}")
-                retry_after = response.headers.get("Retry-After", "")
-                if isinstance(retry_after, str) and retry_after.strip().isdigit():
-                    delay = float(min(int(retry_after), 60))
             if attempt < self._max_retries:
                 await asyncio.sleep(delay)
         raise GraphError(f"Graph request failed after retries: {last}")
@@ -271,9 +308,12 @@ class GraphClient:
                             if parts.scheme != "https" or not parts.hostname:
                                 raise GraphError("refusing non-https Graph redirect")
                             current_parts = urlsplit(current_url)
-                            origin_changed = (parts.hostname, parts.port or 443) != (
+                            origin_changed = (
+                                parts.hostname,
+                                _safe_port(parts, next_url) or 443,
+                            ) != (
                                 current_parts.hostname,
-                                current_parts.port or 443,
+                                _safe_port(current_parts, current_url) or 443,
                             )
                             if origin_changed or parts.username or parts.password:
                                 headers.pop("Authorization", None)
@@ -295,9 +335,13 @@ class GraphClient:
                         if response.status_code not in _RETRYABLE:
                             raise GraphError(f"Graph request failed: {last}")
                         retry_after = response.headers.get("Retry-After", "")
-                        if isinstance(retry_after, str) and retry_after.strip().isdigit():
+                        if isinstance(retry_after, str) and retry_after.strip().isdigit() and len(retry_after.strip()) <= 6:
                             delay = float(min(int(retry_after), 60))
                         break
+                except GraphError:
+                    raise
+                except httpx.InvalidURL as exc:
+                    raise GraphError(f"invalid Graph URL: {current_url}") from exc
                 except httpx.HTTPError as exc:
                     last = f"transport error: {exc}"
                     break

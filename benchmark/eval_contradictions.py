@@ -264,7 +264,7 @@ async def evaluate(
         # ---- TEST: evaluate with chosen threshold (no tuning on test) ----
         # NLI-unavailable pairs are UNVERIFIED: excluded from the metrics (never
         # counted as a "no contradiction" prediction), but reported.
-        scored: list[tuple[bool, bool, str]] = []  # (gold, pred, pred_label)
+        scored: list[tuple[bool, bool, str, str]] = []  # (gold, pred, pred_label, gold_label)
         nli_ok_test = True
         unscored = 0
         for p in test:
@@ -273,11 +273,12 @@ async def evaluate(
                 nli_ok_test = False
                 unscored += 1
                 continue
-            scored.append((p.is_contradiction_gold, is_c, lab))
+            scored.append((p.is_contradiction_gold, is_c, lab, p.gold_label))
 
-        gold_eval = [g for g, _, _ in scored]
-        pred_eval = [c for _, c, _ in scored]
-        pred_labels = [lab for _, _, lab in scored]
+        gold_eval = [g for g, _, _, _ in scored]
+        pred_eval = [c for _, c, _, _ in scored]
+        pred_labels = [lab for _, _, lab, _ in scored]
+        gold_labels = [gl for _, _, _, gl in scored]
         tp, fp, fn = _confusion(gold_eval, pred_eval)
         prec, rec, f1 = prf(tp, fp, fn)
         ci = bootstrap_ci(gold_eval, pred_eval)
@@ -300,9 +301,7 @@ async def evaluate(
             "n_test_scored": len(scored),
             "n_test_unscored": unscored,
             "unverified_rate": round(unscored / len(test), 4) if test else 0.0,
-            "accuracy_per_label": accuracy_per_label(
-                [p.gold_label for p, _, _ in scored], pred_labels
-            ),
+            "accuracy_per_label": accuracy_per_label(gold_labels, pred_labels),
         }
 
     report["nli_available_overall"] = nli_available_overall
@@ -350,6 +349,11 @@ def main() -> None:
 
     result = asyncio.run(evaluate(gold, nli_mode, nli_model))
     print(json.dumps(result, ensure_ascii=False, indent=2))
+    if result.get("blocked"):
+        # Blocked (< MIN_GOLD_PAIRS) is a refusal, not a successful eval:
+        # `make eval-contradictions` and the readiness gate rely on the
+        # nonzero exit together with the printed reason.
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

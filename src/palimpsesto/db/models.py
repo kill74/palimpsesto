@@ -15,17 +15,23 @@ independent half-open ranges:
   answerable — see ``docs/adr/0002-bitemporal-known-time.md``).
 
 Where constraints live (important drift boundary): the ORM declares the
-uniqueness rules, ``ck_valid_to_after_valid_from``
-(``valid_to > valid_from`` when set) and ``ck_chunks_different``, plus
-the contradiction indexes. The knowledge-interval check
-``ck_dv_known_interval`` (``known_to > known_from``), the current-belief
-exclusion constraint ``excl_dv_current_valid_overlap`` (no two
-current-belief rows of one document may have overlapping valid ranges;
-GiST + ``btree_gist``, migration 006) and ``idx_dv_document_valid_known``
-exist **only in migrated PostgreSQL databases**. A database built with
-``Base.metadata.create_all()`` (SQLite tests) therefore has *weaker*
-guarantees than production: application code must not assume the
-database rejects overlapping current-belief ranges there.
+uniqueness rules, the interval/order/provenance checks
+(``ck_valid_to_after_valid_from``, ``ck_dv_known_interval``,
+``ck_chunks_different``, ``ck_chunks_ordered``, ``ck_chunks_text_source``,
+``ck_chunks_ocr_confidence``), composite tenant-consistency FKs
+(``(tenant_id, parent_id)`` references parent ``(tenant_id, id)`` so a
+child row can never point cross-tenant), uniqueness backstops
+(``uq_chunks_version_position``, ``uq_dv_document_content_hash``, the
+partial ``uq_contradictions_open_pair``), and the contradiction indexes
+-- all mirrored by migrations for migrated databases. What exists
+**only in migrated PostgreSQL databases** is the exclusion constraint
+``excl_dv_current_valid_overlap`` (no two current-belief rows of one
+document may have overlapping valid ranges; GiST + ``btree_gist``,
+migration 006) and ``idx_dv_document_valid_known``. A database built
+with ``Base.metadata.create_all()`` (SQLite tests) therefore has
+*weaker* guarantees than production in that one respect: application
+code must not assume the database rejects overlapping current-belief
+ranges there.
 
 Tenant scoping: every product table carries ``tenant_id`` with a Python
 and server default of ``"default"`` so unscoped (test/CLI) inserts keep
@@ -54,12 +60,14 @@ from sqlalchemy import (
     Enum,
     Float,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     String,
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import (
@@ -135,7 +143,20 @@ class Document(Base):
     """
 
     __tablename__ = "documents"
-    __table_args__ = (UniqueConstraint("tenant_id", "title", name="uq_documents_tenant_title"),)
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "title", name="uq_documents_tenant_title"),
+        # One local document per (tenant, remote source identity).
+        Index(
+            "uq_documents_source_uri",
+            "tenant_id",
+            "source_uri",
+            unique=True,
+            postgresql_where=text("source_uri IS NOT NULL"),
+            sqlite_where=text("source_uri IS NOT NULL"),
+        ),
+        # Referenced by document_versions' composite tenant FK.
+        UniqueConstraint("tenant_id", "id", name="uq_documents_tenant_id_id"),
+    )
 
     id: Mapped[int] = mapped_column(BigIntId, primary_key=True, autoincrement=True)
     title: Mapped[str] = mapped_column(String(500), nullable=False)
@@ -177,8 +198,9 @@ class DocumentVersion(Base):
       system believed this row. ``known_to=None`` = current belief.
       Closing a belief sets ``known_to`` instead of deleting the row, so
       historical ("as known at T") queries remain possible. The matching
-      check constraint and the current-belief overlap exclusion exist
-      only in PostgreSQL migration 006 — see the module docstring.
+      check constraint is declared here (and in migration 006); the
+      current-belief overlap exclusion exists only in PostgreSQL --
+      see the module docstring.
 
     ``supersedes_id`` points at the version this one replaces (its
     knowledge-time predecessor), independently of the valid-time chain.
@@ -187,17 +209,33 @@ class DocumentVersion(Base):
     __tablename__ = "document_versions"
     __table_args__ = (
         UniqueConstraint("document_id", "version_no", name="uq_document_version"),
+        # Referenced by chunks' composite tenant FK.
+        UniqueConstraint("tenant_id", "id", name="uq_document_versions_tenant_id_id"),
+        # Hash dedup is enforced by the pipeline; this is the DB
+        # backstop so concurrent identical ingests cannot create two
+        # rows (which then broke _find_version_by_hash forever).
+        UniqueConstraint("document_id", "content_hash", name="uq_dv_document_content_hash"),
         CheckConstraint(
             "valid_to IS NULL OR valid_to > valid_from",
             name="ck_valid_to_after_valid_from",
+        ),
+        CheckConstraint(
+            "known_to IS NULL OR known_to > known_from",
+            name="ck_dv_known_interval",
+        ),
+        # Tenant consistency: a version's tenant must equal its
+        # document's tenant (bare-id FKs let explicit inserts diverge).
+        ForeignKeyConstraint(
+            ["tenant_id", "document_id"],
+            ["documents.tenant_id", "documents.id"],
+            ondelete="CASCADE",
+            name="fk_dv_document_tenant",
         ),
         Index("idx_dv_tenant_known_from", "tenant_id", "known_from"),
     )
 
     id: Mapped[int] = mapped_column(BigIntId, primary_key=True, autoincrement=True)
-    document_id: Mapped[int] = mapped_column(
-        BigInteger, ForeignKey("documents.id", ondelete="CASCADE"), nullable=False
-    )
+    document_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
     tenant_id: Mapped[str] = mapped_column(
         String(64), nullable=False, default="default", server_default="default"
     )
@@ -218,12 +256,13 @@ class DocumentVersion(Base):
     )
     known_to: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     supersedes_id: Mapped[int | None] = mapped_column(
-        BigInteger, ForeignKey("document_versions.id")
+        BigInteger, ForeignKey("document_versions.id", ondelete="SET NULL")
     )
     status: Mapped[VersionStatus] = mapped_column(
         Enum(VersionStatus, name="version_status", values_callable=lambda x: [e.value for e in x]),
         nullable=False,
         default=VersionStatus.AGENDADA,
+        server_default="agendada",
     )
     raw_path: Mapped[str | None] = mapped_column(Text)
 
@@ -283,13 +322,25 @@ class Chunk(Base):
     """
 
     __tablename__ = "chunks"
+    __table_args__ = (
+        UniqueConstraint("version_id", "position", name="uq_chunks_version_position"),
+        # Referenced by contradictions' composite tenant FKs.
+        UniqueConstraint("tenant_id", "id", name="uq_chunks_tenant_id_id"),
+        ForeignKeyConstraint(
+            ["tenant_id", "version_id"],
+            ["document_versions.tenant_id", "document_versions.id"],
+            ondelete="CASCADE",
+            name="fk_chunks_version_tenant",
+        ),
+        CheckConstraint("text_source IN ('native', 'ocr')", name="ck_chunks_text_source"),
+        CheckConstraint(
+            "ocr_confidence IS NULL OR (ocr_confidence >= 0 AND ocr_confidence <= 1)",
+            name="ck_chunks_ocr_confidence",
+        ),
+    )
 
     id: Mapped[int] = mapped_column(BigIntId, primary_key=True, autoincrement=True)
-    version_id: Mapped[int] = mapped_column(
-        BigInteger,
-        ForeignKey("document_versions.id", ondelete="CASCADE"),
-        nullable=False,
-    )
+    version_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
     tenant_id: Mapped[str] = mapped_column(
         String(64), nullable=False, default="default", server_default="default"
     )
@@ -336,20 +387,44 @@ class Contradiction(Base):
     __tablename__ = "contradictions"
     __table_args__ = (
         CheckConstraint("chunk_a_id != chunk_b_id", name="ck_chunks_different"),
+        # Canonical pair order (a < b) so (1,2) and (2,1) are one row,
+        # enforced by the partial unique index below for open states.
+        CheckConstraint("chunk_a_id < chunk_b_id", name="ck_chunks_ordered"),
+        ForeignKeyConstraint(
+            ["tenant_id", "chunk_a_id"],
+            ["chunks.tenant_id", "chunks.id"],
+            ondelete="CASCADE",
+            name="fk_contradictions_chunk_a_tenant",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "chunk_b_id"],
+            ["chunks.tenant_id", "chunks.id"],
+            ondelete="CASCADE",
+            name="fk_contradictions_chunk_b_tenant",
+        ),
         # /ask warning lookup + contradiction list filters/order (also in
         # migration 010 for migrated databases).
         Index("ix_contradictions_chunk_a_status", "chunk_a_id", "status"),
         Index("ix_contradictions_chunk_b_status", "chunk_b_id", "status"),
         Index("ix_contradictions_tenant_status_created", "tenant_id", "status", "created_at"),
+        # DB backstop for the service-level check-then-insert dedup:
+        # concurrent scans cannot create duplicate OPEN rows. The
+        # COALESCE expression makes NULL-mode rows dedupe too (a plain
+        # unique index treats NULLs as distinct and would let them in).
+        Index(
+            "uq_contradictions_open_pair",
+            "chunk_a_id",
+            "chunk_b_id",
+            text("coalesce(mode, '')"),
+            unique=True,
+            postgresql_where=text("status IN ('candidata', 'pendente', 'confirmada')"),
+            sqlite_where=text("status IN ('candidata', 'pendente', 'confirmada')"),
+        ),
     )
 
     id: Mapped[int] = mapped_column(BigIntId, primary_key=True, autoincrement=True)
-    chunk_a_id: Mapped[int] = mapped_column(
-        BigInteger, ForeignKey("chunks.id", ondelete="CASCADE"), nullable=False
-    )
-    chunk_b_id: Mapped[int] = mapped_column(
-        BigInteger, ForeignKey("chunks.id", ondelete="CASCADE"), nullable=False
-    )
+    chunk_a_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    chunk_b_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
     tenant_id: Mapped[str] = mapped_column(
         String(64), nullable=False, default="default", server_default="default"
     )
@@ -363,6 +438,7 @@ class Contradiction(Base):
         ),
         nullable=False,
         default=ContradictionStatus.CANDIDATA,
+        server_default="candidata",
     )
     reviewed_by: Mapped[str | None] = mapped_column(String(255))
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -398,12 +474,14 @@ class Contradiction(Base):
 class AuditLog(Base):
     """Append-only record of data-lifecycle actions (no content or secrets).
 
-    Append-only is a convention enforced by the writers (insert +
-    flush in ``data_lifecycle.write_audit``) and by erasure policy
-    (``ERASE_EXEMPT`` keeps these rows when a tenant is erased), not by
-    a database trigger — nothing here stops a rogue UPDATE. ``counts``
-    stores per-table row counts only, so the audit trail itself never
-    becomes a copy of the erased content.
+    Append-only is enforced in migrated PostgreSQL databases by a
+    BEFORE UPDATE/DELETE/TRUNCATE trigger (migration 007, extended by
+    012) plus revoked UPDATE/DELETE/TRUNCATE grants for ``app``, and by
+    erasure policy (``ERASE_EXEMPT`` keeps these rows when a tenant is
+    erased). ``create_all`` databases have no trigger — the writers
+    (insert + flush in ``data_lifecycle.write_audit``) are the only
+    guard there. ``counts`` stores per-table row counts only, so the
+    audit trail itself never becomes a copy of the erased content.
     """
 
     __tablename__ = "audit_log"

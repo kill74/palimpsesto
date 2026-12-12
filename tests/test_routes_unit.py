@@ -27,6 +27,8 @@ NOW = datetime(2025, 1, 1, tzinfo=UTC)
 
 
 class _Res:
+    rowcount = 1
+
     def __init__(self, value: Any) -> None:
         self.value = value
 
@@ -571,19 +573,23 @@ async def test_patch_invalid_status_is_400() -> None:
         await update_contradiction(
             contradiction_id=1,
             update=SimpleNamespace(status="nope", reviewed_by=None),  # type: ignore[arg-type]
+            http_request=SimpleNamespace(state=SimpleNamespace(principal=None)),  # type: ignore[arg-type]
             db=_FakeSession([_contradiction()]),
         )
     assert getattr(exc_info.value, "status_code", None) == 400
 
 
 def test_patch_success_records_reviewer() -> None:
-    client = _client(_FakeSession([_contradiction()]))
+    # Second queued result serves the compare-and-swap UPDATE execute.
+    client = _client(_FakeSession([_contradiction(), 1]))
     response = client.patch(
         "/contradictions/1", json={"status": "confirmada", "reviewed_by": "human-1"}
     )
     assert response.status_code == 200
     assert response.json()["status"] == "confirmada"
-    assert response.json()["reviewed_by"] == "human-1"
+    # Attribution comes from the principal (none mode -> "anonymous"),
+    # never the client-supplied reviewed_by ("human-1" is ignored).
+    assert response.json()["reviewed_by"] == "anonymous"
 
 
 def test_diff_success_and_post(monkeypatch: pytest.MonkeyPatch) -> None:

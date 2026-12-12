@@ -10,15 +10,36 @@ repos:
       - id: check-merge-conflict
 
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.5.0
+    rev: v0.6.9
     hooks:
       - id: ruff
         args: [--fix]
       - id: ruff-format
 
   - repo: https://github.com/pre-commit/mirrors-mypy
-    rev: v1.10.0
+    rev: v1.11.2
     hooks:
       - id: mypy
-        args: [--strict, --ignore-missing-imports]
-        additional_dependencies: [types-requests]
+        # CI parity: pyproject carries strict=true; scope to src/ only
+        # (tests/ are not strict-checked in CI either).
+        files: ^src/palimpsesto/
+        args: [--ignore-missing-imports]
+        # Match the CI environment (project deps present) so the hook
+        # can actually reproduce the CI typecheck instead of failing
+        # on unresolved pydantic/sqlalchemy/fastapi imports.
+        additional_dependencies:
+          - pydantic>=2.8
+          - pydantic-settings>=2.4
+          - sqlalchemy[asyncio]>=2.0
+          - fastapi>=0.165
+          - httpx>=0.27
+          - pyyaml>=6
+          - pyjwt[crypto]>=2.13
+          - pgvector>=0.3
+          - typer>=0.12
+          - scipy>=1.13
+          - numpy>=1.26
+          - rich>=13
+          - uvicorn[standard]>=0.30
+          - pdfplumber>=0.11
+          - python-docx>=1.1
