@@ -137,7 +137,7 @@ async def test_export_streams_jsonl_with_manifest() -> None:
     text_out = buffer.getvalue()
     assert manifest["tenant"] == "t" and manifest["rows"] == 1
     assert manifest["sha256"] == hashlib.sha256(text_out.encode("utf-8")).hexdigest()
-    assert '"table"' in text_out and '"tenant_id":"t"' in text_out
+    assert '"table"' in text_out and '"tenant_id": "t"' in text_out
     # every exportable table is reported, even when empty
     assert set(manifest["tables"]) == set(exportable_tables())
 

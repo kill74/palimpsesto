@@ -34,13 +34,13 @@ so erased content does not survive on disk.
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, TextIO
 
-import orjson
 from sqlalchemy import delete, func, literal, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -192,14 +192,17 @@ async def export_tenant(session: AsyncSession, tenant: str, out: TextIO) -> dict
         )
         try:
             async for row in result:
-                # orjson: ~9x faster than stdlib json per row on
-                # embedding-heavy tables; non-native DB values (Decimal,
-                # bytes, dates) still go through `_json_default`.
+                # Stdlib json deliberately: orjson was evaluated (~9x on
+                # embedding-heavy rows) but rejected — PYSEC-2026-4403..4406
+                # are unpatched heap overflows in orjson.dumps() triggered
+                # by attacker-controlled list contents, exactly this
+                # tenant-row shape. Revisit only on a fixed orjson release.
                 line = (
-                    orjson.dumps(
+                    json.dumps(
                         {"table": name, "row": dict(row._mapping)},
+                        ensure_ascii=False,
                         default=_json_default,
-                    ).decode("utf-8")
+                    )
                     + "\n"
                 )
                 out.write(line)
