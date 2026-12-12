@@ -41,7 +41,7 @@
 | `src/palimpsesto/ingest/hash.py` | Content hashing for document versioning and deduplication. | 3 | 4/4 | — |
 | `src/palimpsesto/ingest/ocr.py` | Opt-in OCR for scanned pages (requires the ``[ocr]`` extra). | 9 | 11/11 | — |
 | `src/palimpsesto/ingest/parsing.py` | Parse supported files (PDF, DOCX, Markdown, TXT) into text plus sections. | 9 | 14/14 | — |
-| `src/palimpsesto/ingest/pipeline.py` | Ingestion pipeline: one source file in, one versioned, embedded DB version out. | 6 | 21/21 | — |
+| `src/palimpsesto/ingest/pipeline.py` | Ingestion pipeline: one source file in, one versioned, embedded DB version out. | 6 | 22/22 | — |
 | `src/palimpsesto/ingest/sharepoint_sync.py` | Drive one SharePoint delta sync into the normal ingestion pipeline. | 4 | 5/5 | — |
 | `src/palimpsesto/ingest/snapshot.py` | On-disk raw-file snapshots, one per ingested document version. | 7 | 12/12 | — |
 | `src/palimpsesto/llm/__init__.py` | LLM and NLI entry points. | 0 | 1/1 | — |
@@ -85,7 +85,7 @@
 | `tests/test_cov_api.py` | Targeted coverage tests for API route/schema error and edge branches. | 35 | 1/128 | — |
 | `tests/test_cov_cli.py` | Coverage-targeted tests for CLI, retrieval, temporal and observability edges. | 53 | 20/131 | — |
 | `tests/test_cov_db.py` | Coverage-targeted tests for db/session, db/models, data_lifecycle, config. | 45 | 12/75 | — |
-| `tests/test_cov_ingest.py` | Coverage tests for ingest pipeline / snapshot / SharePoint sync error paths. | 113 | 5/159 | — |
+| `tests/test_cov_ingest.py` | Coverage tests for ingest pipeline / snapshot / SharePoint sync error paths. | 117 | 5/164 | — |
 | `tests/test_cov_llm.py` | Coverage tests for Graph, SharePoint, LLM client and NLI backends. | 69 | 3/150 | — |
 | `tests/test_cov_parsing.py` | Coverage tests for ingest parsing/OCR/chunking branches missed elsewhere. | 98 | 5/151 | — |
 | `tests/test_data_fetch.py` | Tests for the data-acquisition layer (DA0/DA1). No live network in CI. | 14 | 15/17 | — |

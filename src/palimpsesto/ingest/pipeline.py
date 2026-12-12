@@ -8,9 +8,12 @@ not incidental:
    checks included) on a large or scanned document. This reads the file
    twice (parse, then hash); correctness (hash-first dedup) was chosen
    over saving one read.
-2. Get-or-create the ``Document`` (race-safe via savepoint), assign the
-   next version number, and deduplicate by content hash -- a known hash
-   returns the existing version before any snapshot or embedding work.
+2. Take a per-document advisory lock (PostgreSQL; serializes
+   same-title ingests so creation/version/close races cannot
+   deadlock), get-or-create the ``Document`` (race-safe via
+   savepoint), assign the next version number, and deduplicate by
+   content hash -- a known hash returns the existing version before
+   any snapshot or embedding work.
 3. Chunk (thread) and reject empty results *before* any belief is
    closed: a blank/corrupt source must never replace a good current
    version with a 0-chunk one.
@@ -54,6 +57,7 @@ import logging
 from datetime import date
 from pathlib import Path
 
+from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -222,6 +226,7 @@ class IngestionPipeline:
             content_hash = await asyncio.to_thread(compute_file_hash, file_path)
             await _assert_source_unchanged()
 
+            await self._lock_document_for_ingest(title)
             document = await self._get_or_create_document(title, source_uri)
 
             version_no = version_no or await self._get_next_version_no(document.id)
@@ -445,6 +450,36 @@ class IngestionPipeline:
                 vectors = list(await asyncio.gather(*[_one(t) for t in batch]))
             results.extend(vectors)
         return results
+
+    async def _lock_document_for_ingest(self, title: str) -> None:
+        """Serialize concurrent ingests of the same document (PostgreSQL).
+
+        Same-title ingests otherwise race on document creation, next
+        version-number assignment, hash dedup and closing the previous
+        belief; under interleaving those row/index locks can form a
+        cycle and PostgreSQL aborts one transaction with a deadlock —
+        surfacing as a generic `IngestionError` instead of the
+        retryable `VersionConflictError` contract. A transaction-scoped
+        advisory lock keyed by (tenant, title) makes same-document
+        ingests run strictly one at a time while different documents
+        stay fully parallel; it is released automatically at the
+        caller's commit/rollback. No-op on non-PostgreSQL dialects
+        (SQLite serializes writers at the database level).
+
+        Args:
+            title: Document title being ingested (lock key component).
+        """
+        # `.bind` (not `get_bind()`): a plain attribute on AsyncSession,
+        # synchronously readable; duck-typed test doubles simply yield
+        # a non-matching dialect name and skip the lock.
+        bind = getattr(self.session, "bind", None)
+        if bind is None or bind.dialect.name != "postgresql":
+            return
+        tenant = self.session.info.get("tenant_id")
+        key = f"{tenant if isinstance(tenant, str) else settings.default_tenant}:{title}"
+        await self.session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": key}
+        )
 
     async def _get_or_create_document(
         self,

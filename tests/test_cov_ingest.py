@@ -440,6 +440,38 @@ class TestEmbedChunk:
         assert vec is not None and len(vec) == settings.embedding_dim
 
 
+class TestLockDocumentForIngest:
+    def _pipe_with_bind(self, dialect_name: str, info: dict[str, Any]) -> Any:
+        session = SimpleNamespace(
+            info=info,
+            bind=SimpleNamespace(dialect=SimpleNamespace(name=dialect_name)),
+            execute=AsyncMock(),
+        )
+        return IngestionPipeline(session), session  # type: ignore[arg-type]
+
+    @pytest.mark.asyncio
+    async def test_postgresql_executes_advisory_lock_with_tenant_key(self) -> None:
+        pipe, session = self._pipe_with_bind("postgresql", {"tenant_id": "t1"})
+        await pipe._lock_document_for_ingest("Regulamento")
+        session.execute.assert_awaited_once()
+        statement, params = session.execute.await_args.args
+        assert "pg_advisory_xact_lock" in str(statement)
+        assert params == {"key": "t1:Regulamento"}
+
+    @pytest.mark.asyncio
+    async def test_missing_tenant_falls_back_to_default(self) -> None:
+        pipe, session = self._pipe_with_bind("postgresql", {})
+        await pipe._lock_document_for_ingest("Regulamento")
+        _statement, params = session.execute.await_args.args
+        assert params == {"key": f"{settings.default_tenant}:Regulamento"}
+
+    @pytest.mark.asyncio
+    async def test_non_postgresql_skips_lock(self) -> None:
+        pipe, session = self._pipe_with_bind("sqlite", {"tenant_id": "t1"})
+        await pipe._lock_document_for_ingest("Regulamento")
+        session.execute.assert_not_awaited()
+
+
 class TestEmbedChunksBatch:
     @pytest.mark.asyncio
     async def test_empty_texts_short_circuits(self, tmp_path: Path) -> None:
