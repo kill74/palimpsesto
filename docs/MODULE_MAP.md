@@ -54,7 +54,7 @@
 | `src/palimpsesto/retrieval/temporal.py` | Temporal retrieval engine with hybrid search (BM25 + vectors). | 6 | 19/19 | — |
 | `src/palimpsesto/temporal/__init__.py` | Temporal package: version diffing and supersedes detection. | 0 | 1/1 | — |
 | `src/palimpsesto/temporal/align.py` | Section alignment between two document versions. | 10 | 20/20 | — |
-| `src/palimpsesto/temporal/analyzer.py` | Temporal operations: version diff and supersedes candidate detection. | 7 | 23/23 | — |
+| `src/palimpsesto/temporal/analyzer.py` | Temporal operations: version diff and supersedes candidate detection. | 7 | 19/19 | — |
 | `src/palimpsesto/temporal/classify.py` | Classification of section changes between document versions. | 11 | 20/20 | — |
 | `src/palimpsesto/temporal/summarize.py` | Semantic summary for `alterada_no_significado` changes, with grounding. | 3 | 5/5 | — |
 | `tests/__init__.py` | Tests package. | 0 | 1/1 | — |
@@ -132,7 +132,7 @@
 | `tests/test_summarize.py` | Fase 2 tests: semantic summary + grounding verification. | 19 | 1/21 | — |
 | `tests/test_supersedes_route.py` | Supersedes route behaviour (DB-free, analyzer mocked). | 5 | 3/23 | — |
 | `tests/test_swarm_regressions.py` | Regression tests for the 2026-12-12 swarm bug audit. | 57 | 58/82 | — |
-| `tests/test_temporal.py` | Tests for temporal analyzer. | 37 | 26/38 | — |
+| `tests/test_temporal.py` | Tests for temporal analyzer. | 24 | 20/25 | — |
 | `tests/test_tenant_scoping.py` | WP1: tenant scoping in the session layer (data layer, not routes). | 21 | 8/27 | — |
 | `tests/test_verify_gate.py` | Tests for the human-gate verifiers (scripts/verify_gate.py). | 11 | 1/16 | — |
 | `tests/test_wikipedia_fetch.py` | Tests for the Wikipedia dump fetcher (DA1). Synthetic XML only; no network. | 6 | 7/9 | — |
