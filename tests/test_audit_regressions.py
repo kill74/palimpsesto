@@ -620,9 +620,6 @@ async def test_rate_limit_fails_open_on_store_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A broken rate-limit store must not 500 every request."""
-    from starlette.requests import Request
-    from starlette.responses import PlainTextResponse
-
     from palimpsesto.api.ratelimit import RateLimitMiddleware
 
     monkeypatch.setattr(settings, "rate_limit_enabled", True)
@@ -640,20 +637,32 @@ async def test_rate_limit_fails_open_on_store_error(
             return None
 
     middleware._auth = _BoomStore()  # type: ignore[attr-defined]
-    scope = {
-        "type": "http",
-        "method": "GET",
-        "path": "/documents",
-        "headers": [],
-        "client": ("203.0.113.1", 1234),
-    }
-    request = Request(scope)
 
-    async def _call_next(req: Any) -> Any:
-        return PlainTextResponse("ok")
+    async def _downstream(_scope: Any, _receive: Any, send: Any) -> None:
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b"ok"})
 
-    response = await middleware.dispatch(request, _call_next)
-    assert response.status_code == 200
+    middleware.app = _downstream  # type: ignore[attr-defined]
+    sent: list[dict[str, Any]] = []
+
+    async def _receive() -> dict[str, Any]:
+        return {"type": "http.request"}
+
+    async def _send(message: dict[str, Any]) -> None:
+        sent.append(message)
+
+    await middleware(
+        {
+            "type": "http",
+            "method": "GET",
+            "path": "/documents",
+            "headers": [],
+            "client": ("203.0.113.1", 1234),
+        },
+        _receive,
+        _send,
+    )
+    assert sent[0]["status"] == 200
 
 
 async def test_erase_tenant_purges_snapshot_files(tmp_path: Path) -> None:

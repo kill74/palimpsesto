@@ -23,11 +23,6 @@ Design decisions:
   degrades conservatively and records it per change
   (`nli_available`/`nli_status`).
 
-Legacy note: `_compare_sections`/`_meaning_changed`/`_calculate_similarity`
-are the pre-Fase-2 implementation, retained unused; the live path is
-`_diff_sections`. Their English change-type strings (`added`,
-`modified_meaning`, ...) explain why `_generate_summary` accepts both
-vocabularies.
 """
 
 from __future__ import annotations
@@ -66,8 +61,7 @@ class Change:
     """A single section change between versions.
 
     `change_type` is the PT-PT canonical string (see
-    `temporal.classify.ChangeType`); the two vocabularies in
-    `_generate_summary` exist only for legacy rows. The `nli_*` fields
+    `temporal.classify.ChangeType`). The `nli_*` fields
     mirror the directional classification evidence (`None` labels when
     NLI was unavailable/not consulted — then `nli_available` is False
     and `nli_status` says why); `nli_score` is the max of the two
@@ -468,116 +462,6 @@ class TemporalAnalyzer:
 
         return changes
 
-    def _compare_sections(
-        self,
-        chunks_a: list[Chunk],
-        chunks_b: list[Chunk],
-    ) -> list[Change]:
-        """Legacy pre-Fase-2 section comparison (unused; see module docstring).
-
-        Matches sections by exact name and labels differences with the
-        old English vocabulary (`added`/`removed`/`modified_meaning`/
-        `reformulated`) via the `_meaning_changed` Jaccard heuristic.
-        Retained for reference/back-compat of `_generate_summary`'s
-        dual-vocabulary counting; the live diff path is
-        `_diff_sections`.
-        """
-        changes = []
-
-        # Create section maps
-        sections_a: dict[str, list[Chunk]] = {}
-        for chunk in chunks_a:
-            key = chunk.section or f"section_{chunk.position}"
-            if key not in sections_a:
-                sections_a[key] = []
-            sections_a[key].append(chunk)
-
-        sections_b: dict[str, list[Chunk]] = {}
-        for chunk in chunks_b:
-            key = chunk.section or f"section_{chunk.position}"
-            if key not in sections_b:
-                sections_b[key] = []
-            sections_b[key].append(chunk)
-
-        # Find added sections (in B but not in A)
-        for section_key, chunks in sections_b.items():
-            if section_key not in sections_a:
-                changes.append(
-                    Change(
-                        change_type="added",
-                        section_b=section_key,
-                        text_b="\n".join([c.text for c in chunks]),
-                        description=f"Section '{section_key}' was added",
-                    )
-                )
-
-        # Find removed sections (in A but not in B)
-        for section_key, chunks in sections_a.items():
-            if section_key not in sections_b:
-                changes.append(
-                    Change(
-                        change_type="removed",
-                        section_a=section_key,
-                        text_a="\n".join([c.text for c in chunks]),
-                        description=f"Section '{section_key}' was removed",
-                    )
-                )
-
-        # Compare common sections
-        for section_key in set(sections_a.keys()) & set(sections_b.keys()):
-            text_a = "\n".join([c.text for c in sections_a[section_key]])
-            text_b = "\n".join([c.text for c in sections_b[section_key]])
-
-            if text_a != text_b:
-                # Determine if meaning changed or just reformulation
-                if self._meaning_changed(text_a, text_b):
-                    changes.append(
-                        Change(
-                            change_type="modified_meaning",
-                            section_a=section_key,
-                            section_b=section_key,
-                            text_a=text_a,
-                            text_b=text_b,
-                            description=f"Section '{section_key}' changed in meaning",
-                        )
-                    )
-                else:
-                    changes.append(
-                        Change(
-                            change_type="reformulated",
-                            section_a=section_key,
-                            section_b=section_key,
-                            text_a=text_a,
-                            text_b=text_b,
-                            description=f"Section '{section_key}' reformulated (same meaning)",
-                        )
-                    )
-
-        return changes
-
-    def _meaning_changed(self, text_a: str, text_b: str) -> bool:
-        """Legacy heuristic: True iff token-Jaccard overlap is below 0.5.
-
-        Only used by the dead `_compare_sections` path. Texts with no
-        tokens on either side count as changed. The live classifier
-        (signature rules + bidirectional NLI) supersedes this.
-        """
-        # Simple heuristic: check for key differences
-        # Remove common words and compare
-        words_a = set(text_a.lower().split())
-        words_b = set(text_b.lower().split())
-
-        # Calculate Jaccard similarity
-        if not words_a or not words_b:
-            return True
-
-        intersection = len(words_a & words_b)
-
-        similarity = intersection / (len(words_a) + len(words_b) - intersection)
-
-        # If similarity is low, meaning likely changed
-        return similarity < 0.5
-
     async def _get_chunk_texts_by_version(self, version_ids: list[int]) -> dict[int, list[str]]:
         """Load chunk texts for many versions in ONE query (texts only).
 
@@ -603,42 +487,6 @@ class TemporalAnalyzer:
             texts.setdefault(int(version_id), []).append(str(text))
         return texts
 
-    @staticmethod
-    def _similarity_from_texts(texts_a: list[str], texts_b: list[str]) -> float:
-        """Jaccard word-overlap similarity between two chunk-text sets.
-
-        Args:
-            texts_a: Old/lower side chunk texts.
-            texts_b: New/higher side chunk texts.
-
-        Returns:
-            |words ∩| / |words ∪| over lowercased whitespace tokens of
-            the concatenated texts; 0.0 when either side is empty or
-            tokenless (so empty versions never qualify as supersedes
-            candidates at any positive threshold).
-        """
-        if not texts_a or not texts_b:
-            return 0.0
-        words_a = set(" ".join(texts_a).lower().split())
-        words_b = set(" ".join(texts_b).lower().split())
-        if not words_a or not words_b:
-            return 0.0
-        inter = len(words_a & words_b)
-        return inter / (len(words_a) + len(words_b) - inter)
-
-    def _calculate_similarity(
-        self,
-        chunks_a: list[Chunk],
-        chunks_b: list[Chunk],
-    ) -> float:
-        """Legacy wrapper: Jaccard similarity between two chunk sets' texts.
-
-        Unused (superseded by the `_similarity_from_texts` preload in
-        `find_supersedes_candidates`); kept delegating so semantics
-        stay identical.
-        """
-        return self._similarity_from_texts([c.text for c in chunks_a], [c.text for c in chunks_b])
-
     def _generate_summary(
         self,
         changes: list[Change],
@@ -656,21 +504,17 @@ class TemporalAnalyzer:
         Returns:
             `"No changes between vA and vB"` when nothing remains, else
             `"Changes from vA to vB: ..."` counting added/removed/
-            meaning-changed/reformulated. Both the PT-PT canonical and
-            legacy English change-type strings are counted.
+            meaning-changed/reformulated (PT-PT canonical types only —
+            the live pipeline never emits the legacy English strings).
         """
         changes = [c for c in changes if not c.is_metadata]
         if not changes:
             return f"No changes between v{version_a.version_no} and v{version_b.version_no}"
 
-        added = sum(1 for c in changes if c.change_type in ("added", "adicionada"))
-        removed = sum(1 for c in changes if c.change_type in ("removed", "removida"))
-        modified = sum(
-            1 for c in changes if c.change_type in ("modified_meaning", "alterada_no_significado")
-        )
-        reformulated = sum(
-            1 for c in changes if c.change_type in ("reformulated", "reformulada_mesmo_significado")
-        )
+        added = sum(1 for c in changes if c.change_type == "adicionada")
+        removed = sum(1 for c in changes if c.change_type == "removida")
+        modified = sum(1 for c in changes if c.change_type == "alterada_no_significado")
+        reformulated = sum(1 for c in changes if c.change_type == "reformulada_mesmo_significado")
 
         parts = []
         if added:
