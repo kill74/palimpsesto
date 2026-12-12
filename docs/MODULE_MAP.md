@@ -51,7 +51,7 @@
 | `src/palimpsesto/log_config.py` | Logging configuration (text or structured JSON). | 3 | 6/6 | — |
 | `src/palimpsesto/observability.py` | OpenTelemetry tracing (API-only instrumentation; SDK optional). | 4 | 8/8 | — |
 | `src/palimpsesto/retrieval/__init__.py` | Temporal retrieval entry points. | 0 | 1/1 | — |
-| `src/palimpsesto/retrieval/temporal.py` | Temporal retrieval engine with hybrid search (BM25 + vectors). | 5 | 17/17 | — |
+| `src/palimpsesto/retrieval/temporal.py` | Temporal retrieval engine with hybrid search (BM25 + vectors). | 6 | 19/19 | — |
 | `src/palimpsesto/temporal/__init__.py` | Temporal package: version diffing and supersedes detection. | 0 | 1/1 | — |
 | `src/palimpsesto/temporal/align.py` | Section alignment between two document versions. | 10 | 20/20 | — |
 | `src/palimpsesto/temporal/analyzer.py` | Temporal operations: version diff and supersedes candidate detection. | 7 | 23/23 | — |
@@ -65,7 +65,7 @@
 | `tests/test_align.py` | Fase 2 tests: section alignment. | 41 | 3/49 | — |
 | `tests/test_annotate.py` | Tests for the human annotation CLI (DA5). State machine only; no human data. | 9 | 10/10 | — |
 | `tests/test_api.py` | Tests for API endpoints. | 42 | 31/81 | — |
-| `tests/test_ask_route.py` | Unit tests for the /ask route with fake retriever/LLM/DB (no network). | 8 | 2/37 | — |
+| `tests/test_ask_route.py` | Unit tests for the /ask route with fake retriever/LLM/DB (no network). | 9 | 3/39 | — |
 | `tests/test_audit_regressions.py` | Regression tests for the senior audit fixes (leaks/bugs/perf/security). | 26 | 27/43 | — |
 | `tests/test_auth_oidc.py` | WP1: OIDC/JWT authentication + principal model unit tests. | 54 | 14/65 | — |
 | `tests/test_authz_matrix.py` | WP1-C6: auth matrix parametrized over the OpenAPI route list. | 17 | 6/21 | — |
@@ -82,7 +82,7 @@
 | `tests/test_constructed_questions.py` | Tests for the constructed QA pipeline (DA3). Synthetic fixtures only. | 5 | 4/7 | — |
 | `tests/test_contradiction_service_unit.py` | Unit tests for ContradictionService.scan (no DB, no NLI model). | 11 | 5/33 | — |
 | `tests/test_cors.py` | WP2.1 CORS allowlist: production forbids `*` origins; default retrocompatível. | 4 | 1/5 | — |
-| `tests/test_cov_api.py` | Targeted coverage tests for API route/schema error and edge branches. | 35 | 1/127 | — |
+| `tests/test_cov_api.py` | Targeted coverage tests for API route/schema error and edge branches. | 35 | 1/128 | — |
 | `tests/test_cov_cli.py` | Coverage-targeted tests for CLI, retrieval, temporal and observability edges. | 49 | 15/123 | — |
 | `tests/test_cov_db.py` | Coverage-targeted tests for db/session, db/models, data_lifecycle, config. | 45 | 12/75 | — |
 | `tests/test_cov_ingest.py` | Coverage tests for ingest pipeline / snapshot / SharePoint sync error paths. | 113 | 5/159 | — |
@@ -94,6 +94,7 @@
 | `tests/test_diff_integration.py` | Fase 2 integration test (marked; skipped if no DB/Ollama). | 2 | 3/3 | — |
 | `tests/test_e2e_api_integration.py` | End-to-end integration: ingest férias v1->v3, GET /diff via API (real DB + Ollama). | 1 | 2/4 | — |
 | `tests/test_edge_branches.py` | Targeted branch/edge tests for modules with partial branches. | 15 | 1/17 | — |
+| `tests/test_embedding_pooling.py` | Embedding waits must not pin pooled DB connections (routes/search+ask). | 5 | 5/19 | — |
 | `tests/test_eval_contradictions.py` | Tests for eval_contradictions (tooling, synthetic; no real gold; B8 still blocked). | 8 | 2/10 | — |
 | `tests/test_external_nli.py` | Tests for external NLI proxy evaluation (DA4). Synthetic stand-in only. | 5 | 6/7 | — |
 | `tests/test_forbidden_wording.py` | Forbidden-wording guard (LS8.4). | 1 | 2/2 | — |
@@ -118,7 +119,7 @@
 | `tests/test_rate_limit.py` | WP2.2 in-memory rate limiting: sliding window, 429 + Retry-After, two tiers. | 14 | 5/24 | — |
 | `tests/test_rbac.py` | WP1: RBAC registry coverage + endpoint role enforcement (fail-closed). | 20 | 7/27 | — |
 | `tests/test_readiness.py` | Tests for the readiness gate runner (package 7). | 5 | 2/7 | — |
-| `tests/test_retrieval.py` | Tests for retrieval engine. | 40 | 35/45 | — |
+| `tests/test_retrieval.py` | Tests for retrieval engine. | 44 | 38/49 | — |
 | `tests/test_rls.py` | Row-level security wiring — unit tests (no Postgres required). | 9 | 6/14 | — |
 | `tests/test_rls_integration.py` | Row-level security against real Postgres — tenant isolation layer 3 (fail-closed). | 11 | 14/16 | — |
 | `tests/test_routes_unit.py` | Unit tests for documents/diff/contradictions route branches (fake DB). | 38 | 4/72 | — |
