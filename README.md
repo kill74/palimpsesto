@@ -371,7 +371,7 @@ make typecheck         # mypy strict
 make lint              # ruff + mypy
 ```
 
-**996 unit tests passed, 7 skipped** (integration tests run in CI against real PostgreSQL). Hermetic DB; `FakeNLI`; mocks. Unit-only branch-aware coverage **92%**, `fail_under=90` (ratchet; critical modules >=95%). Mutation testing on `temporal/classify.py`: 77.12% raw killed, **92.07% adjusted** after 44 mechanically proven annotation-only exclusions (`scripts/annotation_mutants.py`).
+**1566 unit tests passed, 6 skipped** (integration tests run in CI against real PostgreSQL). Hermetic DB; `FakeNLI`; mocks. Unit-only branch-aware coverage **100%**, `fail_under=100`. Mutation testing on `temporal/classify.py`: 77.12% raw killed, **92.07% adjusted** after 44 mechanically proven annotation-only exclusions (`scripts/annotation_mutants.py`).
 
 ## Development and deployment
 
