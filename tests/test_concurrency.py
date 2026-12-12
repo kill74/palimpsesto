@@ -8,11 +8,15 @@ from pathlib import Path
 
 import pytest
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import create_async_engine
 
 from palimpsesto.db.session import db
 from palimpsesto.ingest.pipeline import IngestionPipeline, VersionConflictError
+from tests.conftest import skip_or_fail_db
 
 pytestmark = pytest.mark.integration
+
+MIGRATOR_URL = "postgresql+asyncpg://migrator:migrator_dev@localhost:5432/palimpsesto"
 
 
 @pytest.fixture
@@ -21,15 +25,20 @@ async def pg() -> bool:
         async with db.engine.begin() as conn:
             await conn.execute(text("SELECT 1"))
     except Exception:  # noqa: BLE001
-        pytest.skip("no real database available")
+        skip_or_fail_db("no real database available")
     return True
 
 
 async def test_concurrent_ingest_is_consistent_and_retryable(pg: bool, tmp_path: Path) -> None:
     """Losers get a retryable VersionConflictError (never a generic IngestionError)."""
-    async with db.session(tenant_id="stress") as session:
-        await session.execute(text("TRUNCATE documents CASCADE"))
-        await session.commit()
+    # Cleanup as migrator (owner): `app` no longer holds TRUNCATE
+    # (least-privilege grants, migration 012) -- by design.
+    engine = create_async_engine(MIGRATOR_URL)
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(text("TRUNCATE documents CASCADE"))
+    finally:
+        await engine.dispose()
 
     paths = []
     for i in range(6):

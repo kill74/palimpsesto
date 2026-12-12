@@ -180,7 +180,12 @@ def write_gold(root: Path, items: list[dict[str, Any]], state: dict[str, Any], o
 
 
 def kappa_humans(state_a: dict[str, Any], state_b: dict[str, Any]) -> float | None:
-    """Cohen's κ on the overlap of **two human** profiles; None if unavailable."""
+    """Cohen's κ on the overlap of **two human** profiles; None if unavailable.
+
+    None also when κ is mathematically undefined: a single-category
+    overlap has expected agreement 1.0 (0/0), which must not be
+    reported as perfect agreement (1.0).
+    """
     common = set(state_a.get("reviews", {})) & set(state_b.get("reviews", {}))
     if len(common) < 2:
         return None
@@ -191,7 +196,7 @@ def kappa_humans(state_a: dict[str, Any], state_b: dict[str, Any]) -> float | No
     observed = sum(1 for x, y in zip(a, b, strict=False) if x == y) / n
     expected = sum((a.count(k) / n) * (b.count(k) / n) for k in labels)
     if expected >= 1.0:
-        return 1.0
+        return None
     return round((observed - expected) / (1 - expected), 4)
 
 

@@ -24,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from palimpsesto.db.models import Base
 from palimpsesto.db.session import db, set_rls_bypass, verify_rls_binding
+from tests.conftest import skip_or_fail_db
 
 pytestmark = pytest.mark.integration
 
@@ -81,7 +82,7 @@ async def _scalar_count(session: AsyncSession, sql: str) -> int:
 async def pg() -> bool:
     """Skip when Postgres/migration is unavailable; warn if running as a bypass role."""
     if not await _reachable():
-        pytest.skip("no real database available")
+        skip_or_fail_db("no real database available")
     async with db.engine.begin() as conn:
         policies = (
             await conn.execute(
@@ -89,7 +90,7 @@ async def pg() -> bool:
             )
         ).scalar()
     if (policies or 0) < len(TENANT_TABLES):
-        pytest.skip("migration 004_rls not applied (alembic upgrade head)")
+        skip_or_fail_db("migration 004_rls not applied (alembic upgrade head)")
     return True
 
 

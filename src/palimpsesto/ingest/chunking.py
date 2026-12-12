@@ -21,9 +21,10 @@ Invariants callers rely on:
   looping forever or failing an otherwise ingestible document.
 * Word-boundary trimming only looks back 50 characters from the nominal
   end; with no space there, the cut is hard and may split a word. The
-  stride is unaffected by trimming (it always advances by
-  ``chunk_size - chunk_overlap``), so trimming widens the effective overlap
-  rather than shifting the grid.
+  next window starts at ``trimmed_end - chunk_overlap`` (never before
+  ``start + 1``), so trimming can never leave an uncovered gap between
+  consecutive chunks — with a fixed stride, an overlap smaller than the
+  trim silently dropped up to ~49 characters per boundary.
 """
 
 from __future__ import annotations
@@ -152,7 +153,7 @@ def chunk_by_section(
         if len(section_text) <= chunk_size:
             chunks.append(
                 Chunk(
-                    text=section_text,
+                    text=section_text.strip(),
                     section=section.title,
                     position=position,
                     page=section.page,
@@ -241,9 +242,11 @@ def chunk_by_fixed_size(
             )
             position += 1
 
-        # Stride is independent of any word-boundary trim above, keeping the
-        # window grid (and thus chunk density) predictable.
-        start += chunk_size - chunk_overlap
+        # Advance from the (possibly trimmed) end so the next window
+        # overlaps this chunk by chunk_overlap and no span is skipped;
+        # the max() guarantees progress even when the trim cut the
+        # window shorter than the overlap.
+        start = max(start + 1, end - chunk_overlap)
 
     return chunks
 
@@ -310,6 +313,6 @@ def _split_text(
             )
             position += 1
 
-        start += chunk_size - chunk_overlap
+        start = max(start + 1, end - chunk_overlap)
 
     return chunks

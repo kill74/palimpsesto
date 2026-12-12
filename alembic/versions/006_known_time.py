@@ -43,11 +43,18 @@ def upgrade() -> None:
     # Backfill: knowledge began when the version was ingested.
     op.execute("UPDATE document_versions SET known_from = COALESCE(ingested_at, now())")
     # Every non-latest version stopped being current belief when its successor
-    # was learned (successor known_from = its ingested_at).
+    # was learned (successor known_from = its ingested_at). Clamp: bulk
+    # imports share one transaction timestamp (PG now() is constant per
+    # transaction), so next_from can equal -- or predate -- known_from;
+    # writing it verbatim violated ck_dv_known_interval and wedged the
+    # upgrade at 005 on populated databases.
     op.execute(
         """
         UPDATE document_versions dv
-        SET known_to = sub.next_from
+        SET known_to = CASE
+            WHEN sub.next_from > dv.known_from THEN sub.next_from
+            ELSE dv.known_from + interval '1 microsecond'
+        END
         FROM (
             SELECT v.id, MIN(v2.known_from) AS next_from
             FROM document_versions v
@@ -61,9 +68,9 @@ def upgrade() -> None:
     op.create_check_constraint(
         "ck_dv_known_interval", "document_versions", "known_to IS NULL OR known_to > known_from"
     )
-    op.create_check_constraint(
-        "ck_dv_valid_interval", "document_versions", "valid_to IS NULL OR valid_to > valid_from"
-    )
+    # NOTE: no ck_dv_valid_interval here -- migration 001 already created
+    # the identical ck_valid_to_after_valid_from; the duplicate (added
+    # by an earlier revision of this file) is dropped by migration 012.
     # Current belief only: a document cannot believe two overlapping valid
     # intervals at once. Explicitly valid_to-ranged rows may coexist.
     op.execute(
@@ -90,7 +97,9 @@ def downgrade() -> None:
     op.execute(
         "ALTER TABLE document_versions DROP CONSTRAINT IF EXISTS excl_dv_current_valid_overlap"
     )
-    op.drop_constraint("ck_dv_valid_interval", "document_versions", type_="check")
     op.drop_constraint("ck_dv_known_interval", "document_versions", type_="check")
+    # Drop the historical duplicate too if this database got it from an
+    # earlier revision of this migration.
+    op.execute("ALTER TABLE document_versions DROP CONSTRAINT IF EXISTS ck_dv_valid_interval")
     op.drop_column("document_versions", "known_to")
     op.drop_column("document_versions", "known_from")

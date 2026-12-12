@@ -497,7 +497,7 @@
         "type": "object"
       },
       "ContradictionUpdate": {
-        "description": "Payload for ``PATCH /contradictions/{id}`` (editor role or above).\n\n``status`` accepts only the lifecycle values enforced by the\npattern (422 otherwise); whether the *transition* from the current\nstatus is legal is a separate state-machine check in the route\n(409 when it is not). ``reviewed_by`` is stored as supplied.",
+        "description": "Payload for ``PATCH /contradictions/{id}`` (editor role or above).\n\n``status`` accepts only the lifecycle values enforced by the\npattern (422 otherwise); whether the *transition* from the current\nstatus is legal is a separate state-machine check in the route\n(409 when it is not). ``reviewed_by`` is accepted for backwards\ncompatibility but IGNORED: attribution always comes from the\nauthenticated principal, never from a client-supplied string.",
         "properties": {
           "reviewed_by": {
             "anyOf": [
@@ -527,14 +527,20 @@
         "description": "Payload for ``POST /diff``: two version *numbers* of one document.\n\nThe route resolves numbers to version rows within the caller's\ntenant (404 when either is absent); the GET form takes the same\ntriple as query parameters.",
         "properties": {
           "document_id": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 1.0,
             "title": "Document Id",
             "type": "integer"
           },
           "from_version": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 1.0,
             "title": "From Version",
             "type": "integer"
           },
           "to_version": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 1.0,
             "title": "To Version",
             "type": "integer"
           }
@@ -670,6 +676,8 @@
           "document_id": {
             "anyOf": [
               {
+                "maximum": 9.223372036854776e+18,
+                "minimum": 1.0,
                 "type": "integer"
               },
               {
@@ -745,6 +753,7 @@
             "type": "boolean"
           },
           "older_than_days": {
+            "maximum": 36500.0,
             "minimum": 0.0,
             "title": "Older Than Days",
             "type": "integer"
@@ -1152,6 +1161,7 @@
             "title": "Valid To"
           },
           "version_no": {
+            "maximum": 9.223372036854776e+18,
             "minimum": 1.0,
             "title": "Version No",
             "type": "integer"
@@ -1390,7 +1400,7 @@
     },
     "/admin/data/export": {
       "post": {
-        "description": "Stream one tenant's exportable tables as JSON Lines (NDJSON).\n\nArgs:\n    request: Tenant to export (bound by ``_enforce_tenant``).\n    http_request: Current request, for the tenant guard.\n    db: Tenant-scoped session the export streams from.\n\nReturns:\n    A streaming ``application/x-ndjson`` response; per-table row\n    counts, total, generation time, and the SHA-256 of the exact\n    body bytes travel in the ``X-Palimpsesto-Manifest`` JSON\n    header, so integrity can be verified after download. The\n    tenant-sized temp file is deleted when iteration finishes --\n    and also when the export itself fails before streaming starts\n    (where the streaming cleanup would never run). This endpoint\n    writes no audit entry (see the module docstring).\n\nRaises:\n    BaseException: Any pre-stream failure (including the tenant\n        guard's 403 ``tenant mismatch`` and export errors) is\n        re-raised unchanged after temp-file cleanup.",
+        "description": "Stream one tenant's exportable tables as JSON Lines (NDJSON).\n\nArgs:\n    request: Tenant to export (bound by ``_enforce_tenant``).\n    http_request: Current request, for the tenant guard.\n    db: Tenant-scoped session the export streams from.\n\nReturns:\n    A streaming ``application/x-ndjson`` response; per-table row\n    counts, total, generation time, and the SHA-256 of the exact\n    body bytes travel in the ``X-Palimpsesto-Manifest`` JSON\n    header, so integrity can be verified after download. The\n    tenant-sized temp file is deleted when iteration finishes --\n    and also when the export itself fails before streaming starts\n    (where the streaming cleanup would never run). An audit entry\n    with the per-table counts is written before the commit below,\n    so bulk exfiltration leaves an accountability trail.\n\nRaises:\n    BaseException: Any pre-stream failure (including the tenant\n        guard's 403 ``tenant mismatch`` and export errors) is\n        re-raised unchanged after temp-file cleanup.",
         "operationId": "export_data_admin_data_export_post",
         "parameters": [
           {
@@ -1834,6 +1844,8 @@
             "name": "contradiction_id",
             "required": true,
             "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
               "title": "Contradiction Id",
               "type": "integer"
             }
@@ -1900,6 +1912,8 @@
             "name": "contradiction_id",
             "required": true,
             "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
               "title": "Contradiction Id",
               "type": "integer"
             }
@@ -1965,7 +1979,7 @@
         ]
       },
       "patch": {
-        "description": "Transition a contradiction's lifecycle status (editor role).\n\nArgs:\n    contradiction_id: Contradiction to review.\n    update: Desired ``status`` (schema-restricted to the lifecycle\n        values) and optional ``reviewed_by`` attribution, stored\n        verbatim. ``reviewed_at`` is always stamped server-side\n        (UTC now); clients cannot backdate a review.\n    db: Tenant-scoped session.\n\nReturns:\n    The updated contradiction after flush/refresh (projected by\n    ``response_model``); committed by the ``get_db`` session.\n\nRaises:\n    HTTPException: 404 when absent; 400 on an unrecognized status\n        value (defense in depth behind the schema pattern); 409\n        with the state-machine message when the transition from\n        the current status is illegal (e.g. re-reviewing a resolved\n        contradiction).",
+        "description": "Transition a contradiction's lifecycle status (editor role).\n\nArgs:\n    contradiction_id: Contradiction to review.\n    update: Desired ``status`` (schema-restricted to the lifecycle\n        values). Its ``reviewed_by`` field is ignored: attribution\n        always comes from the authenticated principal.\n    http_request: Current request, carrying the principal.\n    db: Tenant-scoped session.\n\nReturns:\n    The updated contradiction after flush/refresh (projected by\n    ``response_model``); committed by the ``get_db`` session.\n\nRaises:\n    HTTPException: 404 when absent; 400 on an unrecognized status\n        value (defense in depth behind the schema pattern); 409\n        with the state-machine message when the transition from\n        the current status is illegal (e.g. re-reviewing a resolved\n        contradiction), or when a concurrent review moved the row\n        first (compare-and-swap on the status just read).",
         "operationId": "update_contradiction_contradictions__contradiction_id__patch",
         "parameters": [
           {
@@ -1973,6 +1987,8 @@
             "name": "contradiction_id",
             "required": true,
             "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
               "title": "Contradiction Id",
               "type": "integer"
             }
@@ -2060,6 +2076,8 @@
             "required": true,
             "schema": {
               "description": "Document ID",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
               "title": "Doc",
               "type": "integer"
             }
@@ -2071,6 +2089,8 @@
             "required": true,
             "schema": {
               "description": "From version number",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
               "title": "From Version",
               "type": "integer"
             }
@@ -2082,6 +2102,8 @@
             "required": true,
             "schema": {
               "description": "To version number",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
               "title": "To Version",
               "type": "integer"
             }
@@ -2398,6 +2420,8 @@
             "name": "document_id",
             "required": true,
             "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
               "title": "Document Id",
               "type": "integer"
             }
@@ -2464,6 +2488,8 @@
             "name": "document_id",
             "required": true,
             "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
               "title": "Document Id",
               "type": "integer"
             }
@@ -2539,6 +2565,8 @@
             "name": "document_id",
             "required": true,
             "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
               "title": "Document Id",
               "type": "integer"
             }
@@ -2639,6 +2667,8 @@
             "name": "document_id",
             "required": true,
             "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
               "title": "Document Id",
               "type": "integer"
             }
@@ -2724,6 +2754,8 @@
             "name": "document_id",
             "required": true,
             "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
               "title": "Document Id",
               "type": "integer"
             }
@@ -2733,6 +2765,8 @@
             "name": "version_id",
             "required": true,
             "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
               "title": "Version Id",
               "type": "integer"
             }
@@ -3069,6 +3103,8 @@
             "schema": {
               "anyOf": [
                 {
+                  "maximum": 9223372036854775807,
+                  "minimum": 1,
                   "type": "integer"
                 },
                 {

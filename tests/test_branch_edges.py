@@ -61,10 +61,10 @@ def test_text_and_markdown_errors(monkeypatch: pytest.MonkeyPatch, tmp_path: Pat
     path = tmp_path / "x.txt"
     path.write_text("x", encoding="utf-8")
 
-    def _boom(*_a: object, **_k: object) -> str:
+    def _boom(*_a: object, **_k: object) -> bytes:
         raise OSError("disk error")
 
-    monkeypatch.setattr(Path, "read_text", _boom)
+    monkeypatch.setattr(Path, "read_bytes", _boom)
     with pytest.raises(ParseError, match="text file"):
         parse_text(path)
     with pytest.raises(ParseError, match="Markdown"):

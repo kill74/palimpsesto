@@ -342,13 +342,23 @@ def _mean_embedding(vectors: list[list[float] | None]) -> list[float] | None:
     Returns:
         The element-wise mean of the present vectors, or `None` when no
         vector is present. Vectors whose dimension differs from the
-        first present vector are skipped rather than averaged in, so a
-        stray mismatched embedding cannot corrupt the mean.
+        majority dimension among present vectors are skipped rather
+        than averaged in, so a stray mismatched embedding cannot
+        corrupt the mean.
     """
     present = [v for v in vectors if v]
     if not present:
         return None
+    # Majority dimension wins: keying off the first present vector lets a
+    # single stray mismatched embedding poison the whole section. Ties
+    # keep the earliest-occurring dimension (first present wins).
+    dim_counts: dict[int, int] = {}
+    for vector in present:
+        dim_counts[len(vector)] = dim_counts.get(len(vector), 0) + 1
     dim = len(present[0])
+    for candidate, count in dim_counts.items():
+        if count > dim_counts[dim]:
+            dim = candidate
     rows = [v for v in present if len(v) == dim]
     if not rows:
         return None
@@ -380,6 +390,11 @@ def cosine_similarity(a: list[float], b: list[float]) -> float | None:
     if norm_a == 0.0 or norm_b == 0.0:
         return None
     sim = dot / (norm_a * norm_b)
+    if not math.isfinite(sim):
+        # NaN/Inf must be unscorable (None): the clamp below would turn
+        # NaN into a perfect 1.0 (NaN comparisons are all False, so
+        # min(1.0, nan) keeps 1.0).
+        return None
     return max(-1.0, min(1.0, sim))
 
 

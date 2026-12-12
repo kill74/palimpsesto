@@ -68,6 +68,12 @@ class _FakeDB:
     async def execute(self, *_args: Any, **_kwargs: Any) -> _FakeResult:
         return _FakeResult()
 
+    async def commit(self) -> None:
+        return None
+
+    async def rollback(self) -> None:
+        return None
+
 
 @pytest.fixture
 def client() -> Any:

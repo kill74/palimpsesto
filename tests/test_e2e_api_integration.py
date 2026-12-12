@@ -16,16 +16,31 @@ from sqlalchemy import text
 from palimpsesto.api.main import app
 from palimpsesto.db.session import db
 from palimpsesto.ingest.pipeline import IngestionPipeline
+from tests.conftest import skip_or_fail_db
 
 pytestmark = pytest.mark.integration
 
 EXAMPLES = Path(__file__).parent.parent / "examples"
 
+MIGRATOR_URL = "postgresql+asyncpg://migrator:migrator_dev@localhost:5432/palimpsesto"
+
+
+async def _truncate_as_migrator() -> None:
+    """Reset documents as the owner role (`app` holds no TRUNCATE)."""
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    engine = create_async_engine(MIGRATOR_URL)
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(text("TRUNCATE documents CASCADE"))
+    finally:
+        await engine.dispose()
+
 
 async def _setup() -> int:
+    await _truncate_as_migrator()
     async with db.session() as s:
         await s.execute(text("SELECT 1"))
-        await s.execute(text("TRUNCATE documents CASCADE"))
         pipe = IngestionPipeline(s)
         await pipe.ingest_document(
             EXAMPLES / "ferias_v1.md", "Regulamento de Férias", date(2023, 1, 1), date(2024, 8, 31)
@@ -47,7 +62,7 @@ def test_e2e_ferias_v1_v3_diff_via_api() -> None:
     try:
         doc_id = asyncio.run(_setup())
     except Exception as e:  # noqa: BLE001
-        pytest.skip(f"no real database available: {e}")
+        skip_or_fail_db(f"no real database available: {e}")
 
     with TestClient(app, raise_server_exceptions=False) as client:
         resp = client.get("/diff", params={"doc": doc_id, "from_version": 1, "to_version": 3})
@@ -77,10 +92,5 @@ def test_e2e_ferias_v1_v3_diff_via_api() -> None:
             if c["nli_status"] == "unavailable":
                 assert c["nli_available"] is False
 
-    # cleanup
-    async def _cleanup() -> None:
-        async with db.session() as s:
-            await s.execute(text("TRUNCATE documents CASCADE"))
-        await db.close()
-
-    asyncio.run(_cleanup())
+    # cleanup (as migrator: `app` holds no TRUNCATE by design)
+    asyncio.run(_truncate_as_migrator())

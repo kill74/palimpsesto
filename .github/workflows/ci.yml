@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [ main, develop ]
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -60,12 +63,12 @@ jobs:
 
     - name: Security scan (bandit)
       run: |
-        pip install bandit
+        pip install bandit==1.8.0
         bandit -r src/ -ll
 
     - name: Dependency audit (pip-audit)
       run: |
-        pip install pip-audit
+        pip install pip-audit==2.7.3
         pip-audit --skip-editable
 
     - name: Provision PostgreSQL roles (RLS + separated migrator/app)
@@ -89,13 +92,14 @@ jobs:
 
     - name: Run unit tests (coverage gate)
       run: |
-        pytest tests/ -v --tb=short -m "not integration" --cov=palimpsesto --cov-branch --cov-report=term-missing --cov-fail-under=90
+        pytest tests/ -v --tb=short -m "not integration and not llm and not live" --cov=palimpsesto --cov-branch --cov-report=term-missing --cov-fail-under=90
 
     # Separate process: async tests share the global engine; mixing unit +
     # integration in one run trips "Future attached to a different loop".
     # Integration tests run as the non-superuser `app` role (RLS is real).
     - name: Run integration tests (real Postgres, as app)
       env:
+        PALIMPSESTO_REQUIRE_DB: "1"
         PALIMPSESTO_DATABASE_URL: postgresql+asyncpg://app:app_dev@localhost:5432/palimpsesto
       run: |
         pytest tests/ -v --tb=short -m integration --cov=palimpsesto --cov-append --cov-report=term-missing
@@ -120,7 +124,7 @@ jobs:
 
     - name: No fetched corpus content committed
       run: |
-        if git ls-files | grep -E '^(data/|benchmark/data/)'; then
+        if git ls-files | grep -E '^(data/|benchmark/data/)' | grep -vE '^benchmark/data/(contradiction_gold|questions)\.yaml$'; then
           echo "Fetched/generated data must not be committed" >&2
           exit 1
         fi
@@ -138,7 +142,7 @@ jobs:
       run: |
         python -m pip install --upgrade pip
         pip install -e ".[dev,docs]"
-        pip install bandit pip-audit
+        pip install pip-audit==2.7.3
     - name: Documentation gates (see codebase brief §6)
       run: make docs-check
     - name: Docs-only proof (no executable code changed)
@@ -160,9 +164,10 @@ jobs:
       run: |
         docker build -t palimpsesto:latest .
 
-    - name: Run tests in Docker
+    - name: Build test image and run tests in Docker
       run: |
-        docker run --rm palimpsesto:latest pytest tests/ -v
+        docker build --target test -t palimpsesto-test:latest .
+        docker run --rm palimpsesto-test:latest
 
     - name: Scan image for HIGH/CRITICAL vulnerabilities (trivy)
       uses: aquasecurity/trivy-action@v0.36.0

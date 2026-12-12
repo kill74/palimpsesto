@@ -33,9 +33,11 @@ Failure modes / bypasses, deliberately:
   sessionmakers) carry no tenant in ``session.info`` and are therefore
   unscoped — hermetic tests only. SQLite has no RLS, so layer 3 does
   not exist there at all.
-* An explicit ``tenant_id`` on a new row is never overwritten by the
-  insert listener; on PostgreSQL the RLS ``WITH CHECK`` clause is the
-  backstop against writing another tenant's id.
+* An explicit ``tenant_id`` on a new row that differs from the session
+  tenant is overwritten (with a warning) by the insert listener; on
+  PostgreSQL the RLS ``WITH CHECK`` clause is the backstop for sessions
+  the listener cannot see. Bulk ORM UPDATE/DELETE statements are
+  tenant-filtered by the same listener.
 * The listeners are registered once, globally, on SQLAlchemy's
   ``Session`` class at import time, so they apply to every session in
   the process that carries a tenant in ``session.info``.
@@ -48,7 +50,7 @@ from __future__ import annotations
 import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from typing import Any
+from typing import Any, cast
 
 from fastapi import Request
 from sqlalchemy import create_engine, event, func, select, text
@@ -89,42 +91,89 @@ def _session_tenant(session: Session) -> str | None:
 
 
 def _tenant_scope_selects(execute_state: ORMExecuteState) -> None:
-    """Inject `tenant_id = :tenant` into every ORM SELECT on a scoped session.
+    """Inject `tenant_id = :tenant` into ORM SELECTs and bulk DML.
 
     This is layer 1 and runs for entity, column and relationship-load
     SELECTs alike (lazy loads are SELECTs too). Entities are collected
-    from the statement's ``column_descriptions`` and de-duplicated (the
-    dict is used as an ordered set), then one loader criterion per
-    tenant-carrying entity is attached with ``include_aliases=True`` so
-    aliased entities/joins are filtered as well. A duplicate criterion
-    (handler already filtered by tenant) is harmless — it is just
-    another AND.
+    from the statement's ``column_descriptions`` AND from every nested
+    ``Select`` reachable by traversal (subquery counts like
+    ``select(func.count()).select_from(query.subquery())`` and
+    ``exists(...)`` carry their entity only in the inner statement --
+    missing those leaked cross-tenant counts on non-RLS backends), then
+    de-duplicated (the dict is used as an ordered set), and one loader
+    criterion per tenant-carrying entity is attached with
+    ``include_aliases=True`` so aliased entities/joins are filtered as
+    well. A duplicate criterion (handler already filtered by tenant) is
+    harmless — it is just another AND.
 
-    Skipped, by design: unscoped sessions, non-SELECT statements,
-    non-``Select`` statements (Core ``select(table)`` and ``text()`` —
-    raw SQL must bind the tenant explicitly; see ``raw_tenant_params``
-    and the static guard test), and SELECTs touching no tenant table.
+    Bulk ORM ``UPDATE``/``DELETE`` statements get the equivalent
+    ``WHERE tenant_id = :tenant`` clause on their target table, so a
+    future handler using ``delete(Model).where(id=…)`` cannot cross
+    tenants on non-RLS connections either.
+
+    Skipped, by design: unscoped sessions, non-``Select`` statements
+    (Core ``select(table)`` and ``text()`` — raw SQL must bind the
+    tenant explicitly; see ``raw_tenant_params`` and the static guard
+    test), and SELECTs touching no tenant table.
 
     Args:
         execute_state: SQLAlchemy's ORM execute state for the statement
             about to run; its ``statement`` is rewritten in place.
     """
     tenant = _session_tenant(execute_state.session)
-    if tenant is None or not execute_state.is_select:
+    if tenant is None:
         return
 
     statement = execute_state.statement
+
+    if execute_state.is_update or execute_state.is_delete:
+        table = getattr(statement, "table", None)
+        columns = getattr(table, "columns", None)
+        if columns is not None and "tenant_id" in columns:
+            execute_state.statement = cast(Any, statement).where(columns["tenant_id"] == tenant)
+        return
+
+    if not execute_state.is_select:
+        return
+
     if not isinstance(statement, Select):
         return
 
-    # Entities in this statement that carry a tenant column.
+    # Entities in this statement (and nested selects) that carry a
+    # tenant column.
+    from sqlalchemy.sql.visitors import iterate
+
     entities: dict[Any, None] = {}
-    for description in statement.column_descriptions:
-        entity = description.get("entity")
+    tenant_tables: dict[str, Any] = {}
+    for mapper in Base.registry.mappers:
+        if "tenant_id" in mapper.local_table.columns:
+            table_name: Any = getattr(mapper.local_table, "name", None) or str(mapper.local_table)
+            tenant_tables[str(table_name)] = mapper.class_
+
+    def _maybe_add(entity: Any) -> None:
+        """Add ``entity`` to the criteria set when it carries a tenant."""
         if entity is None or not hasattr(entity, "__table__"):
-            continue
+            return
         if "tenant_id" in entity.__table__.columns:
             entities[entity] = None
+
+    for element in iterate(statement):
+        if isinstance(element, Select):
+            for description in element.column_descriptions:
+                _maybe_add(description.get("entity"))
+        name = getattr(element, "name", None)
+        try:
+            columns = getattr(element, "columns", None)
+        except Exception:  # noqa: BLE001 - scalar selects raise on .columns
+            columns = None
+        if (
+            isinstance(name, str)
+            and name in tenant_tables
+            and columns is not None
+            and "tenant_id" in columns
+            and hasattr(element, "c")
+        ):
+            _maybe_add(tenant_tables[name])
 
     if not entities:
         return
@@ -142,11 +191,13 @@ def _tenant_scope_selects(execute_state: ORMExecuteState) -> None:
 def _tenant_fill_inserts(session: Session, _flush_context: Any, _instances: Any) -> None:
     """Stamp the session tenant onto newly inserted tenant-scoped rows.
 
-    Layer 2: only pending inserts (``session.new``) with a ``tenant_id``
-    column and a currently-None tenant are filled, so an explicitly set
-    tenant is never silently rewritten (RLS ``WITH CHECK`` is the
-    PostgreSQL backstop for that case). Unscoped sessions and tables
-    without a tenant column (e.g. global ``eval_runs``) are skipped.
+    Layer 2: pending inserts (``session.new``) with a ``tenant_id``
+    column get the session tenant stamped when unset, and overwritten
+    (with a warning) when explicitly set to a different tenant — the
+    session tenant is authoritative for its own transaction, and RLS
+    ``WITH CHECK`` remains the PostgreSQL backstop for unscoped
+    sessions. Unscoped sessions and tables without a tenant column
+    (e.g. global ``eval_runs``) are skipped.
 
     Args:
         session: Session being flushed; its ``info`` carries the tenant.
@@ -161,7 +212,19 @@ def _tenant_fill_inserts(session: Session, _flush_context: Any, _instances: Any)
         table = getattr(obj, "__table__", None)
         if table is None or "tenant_id" not in table.columns:
             continue  # e.g. eval_runs (global) has no tenant column
-        if getattr(obj, "tenant_id", None) is None:
+        current = getattr(obj, "tenant_id", None)
+        if current is None:
+            obj.tenant_id = tenant
+        elif current != tenant:
+            # An explicit foreign tenant on a scoped session would land
+            # the row in another tenant's scope on non-RLS backends
+            # (and fail WITH CHECK on PostgreSQL). Overwrite it: the
+            # session tenant is authoritative for its own transaction.
+            logging.getLogger(__name__).warning(
+                "overwriting explicit tenant_id %r with session tenant %r on insert",
+                current,
+                tenant,
+            )
             obj.tenant_id = tenant
 
 
@@ -219,6 +282,22 @@ class Database:
         # Layer 3 (RLS) is a Postgres feature; SQLite — used by hermetic
         # tests — has no policies, so the GUC is only bound on Postgres.
         self.rls_dialect = self.engine.dialect.name == "postgresql"
+        if _is_sqlite_url(self.database_url):
+
+            def _enable_sqlite_fk(dbapi_connection: Any, _record: Any) -> None:
+                """Enable FK enforcement (off by default in SQLite).
+
+                Core-delete cascades silently orphan child rows without
+                it, so erasure on SQLite would leave versions/chunks
+                behind after their document row is gone.
+                """
+                cursor = dbapi_connection.cursor()
+                try:
+                    cursor.execute("PRAGMA foreign_keys=ON")
+                finally:
+                    cursor.close()
+
+            event.listen(self.engine.sync_engine, "connect", _enable_sqlite_fk)
 
     @asynccontextmanager
     async def session(self, tenant_id: str | None = None) -> AsyncGenerator[AsyncSession, None]:
@@ -353,6 +432,29 @@ async def _bind_rls_tenant(session: AsyncSession, tenant: str) -> None:
     await session.execute(select(func.set_config("app.tenant_id", tenant, True)))
 
 
+async def rebind_rls_tenant(session: AsyncSession) -> None:
+    """Re-bind the RLS GUC after a mid-session commit/rollback.
+
+    ``set_config(..., is_local=true)`` dies at transaction end, so any
+    caller that commits or rolls back inside a ``Database.session()``
+    block (failure-audit paths, routes that end the transaction before
+    a long downstream call) silently loses the tenant binding: later
+    SELECTs return zero rows and INSERTs fail the RLS check. Call this
+    immediately after such a manual commit/rollback on PostgreSQL
+    sessions; it is a no-op for SQLite and unscoped sessions.
+    """
+    sync_session = getattr(session, "sync_session", None)
+    if sync_session is None:
+        return  # test doubles / non-ORM sessions have no GUC to rebind
+    tenant = _session_tenant(sync_session)
+    if tenant is None:
+        return
+    bind = sync_session.get_bind()
+    if bind is None or bind.dialect.name != "postgresql":
+        return
+    await _bind_rls_tenant(session, tenant)
+
+
 async def set_rls_bypass(session: AsyncSession, *, actor: str, reason: str) -> None:
     """Audit-gate an RLS bypass for migrations/admin paths; change no privileges.
 
@@ -469,6 +571,48 @@ async def verify_rls_binding(session: AsyncSession) -> None:
             "PALIMPSESTO_REQUIRE_RLS: tenant_isolation policies missing on "
             f"{', '.join(missing)} — run `alembic upgrade head` (migration "
             "004_rls) before starting"
+        )
+
+    # A policy NAME alone proves nothing: RLS must be ENABLED + FORCED
+    # on every tenant table (the owner bypasses unforced RLS), and the
+    # policy expression must actually test the app.tenant_id GUC --
+    # `USING (true)` under the right name would otherwise pass startup.
+    flags = {
+        row[0]: (bool(row[1]), bool(row[2]))
+        for row in (
+            await session.execute(
+                text(
+                    "SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity "
+                    "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+                    "WHERE n.nspname = 'public' AND c.relname = ANY(:tables)"
+                ),
+                {"tables": sorted(tenant_tables)},
+            )
+        ).all()
+    }
+    not_forced = sorted(
+        name
+        for name in tenant_tables
+        if not (flags.get(name, (False, False))[0] and flags.get(name, (False, False))[1])
+    )
+    if not_forced:
+        raise RuntimeError(
+            "PALIMPSESTO_REQUIRE_RLS: row-level security not ENABLED+FORCED on "
+            f"{', '.join(not_forced)} — run `alembic upgrade head` before starting"
+        )
+    policy_rows = (
+        await session.execute(
+            text(
+                "SELECT tablename, coalesce(qual, '') FROM pg_policies "
+                "WHERE policyname = 'tenant_isolation' AND schemaname = 'public'"
+            )
+        )
+    ).all()
+    bad_policies = sorted(str(row[0]) for row in policy_rows if "app.tenant_id" not in str(row[1]))
+    if bad_policies:
+        raise RuntimeError(
+            "PALIMPSESTO_REQUIRE_RLS: tenant_isolation policy does not test "
+            f"the app.tenant_id GUC on {', '.join(bad_policies)}"
         )
 
 

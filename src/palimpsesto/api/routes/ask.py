@@ -137,6 +137,17 @@ async def ask(
                 )
             )
 
+        # End the transaction before the long LLM call: retrieval is
+        # done (results are plain dataclasses) and holding the pooled
+        # connection through generation (120s x retries) lets ~30
+        # concurrent /ask calls pin the whole pool. The commit also
+        # ends the transaction-local RLS GUC, so rebind it for the
+        # contradiction warning lookup below.
+        await db.commit()
+        from palimpsesto.db.session import rebind_rls_tenant
+
+        await rebind_rls_tenant(db)
+
         try:
             llm_client = OllamaClient()
             llm_response = await llm_client.generate(

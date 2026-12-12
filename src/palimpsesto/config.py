@@ -30,6 +30,23 @@ from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
 
 
+def _dotenv_lookup(key: str) -> str | None:
+    """Read one key from the project ``.env`` file (no process env).
+
+    ``settings_customise_sources`` runs before any source is parsed, so
+    a ``PALIMPSESTO_SECRETS_DIR`` placed in ``.env`` (where every other
+    ``PALIMPSESTO_*`` setting lives) would otherwise be invisible there
+    while the declared field then rejected it as an extra input.
+    """
+    try:
+        from dotenv import dotenv_values
+
+        value = dotenv_values(".env").get(key)
+    except Exception:  # noqa: BLE001 - .env is optional; env/defaults still apply
+        return None
+    return value or None
+
+
 class Settings(BaseSettings):
     """Application settings loaded from environment variables or ``.env``.
 
@@ -79,7 +96,9 @@ class Settings(BaseSettings):
         Returns:
             The ordered sources to read this settings instance from.
         """
-        secrets_dir = os.environ.get("PALIMPSESTO_SECRETS_DIR")
+        secrets_dir = os.environ.get("PALIMPSESTO_SECRETS_DIR") or _dotenv_lookup(
+            "PALIMPSESTO_SECRETS_DIR"
+        )
         if not secrets_dir:
             return (init_settings, env_settings, dotenv_settings, file_secret_settings)
         from pydantic_settings.sources import SecretsSettingsSource
@@ -96,6 +115,28 @@ class Settings(BaseSettings):
     database_url: str = Field(
         default="postgresql+asyncpg://palimpsesto:palimpsesto_dev@localhost:5432/palimpsesto",
         description="PostgreSQL connection URL with pgvector",
+        repr=False,
+    )
+
+    # File secrets root (declared so the variable is accepted from
+    # `.env` as well as the process environment; see
+    # settings_customise_sources).
+    secrets_dir: str | None = Field(
+        default=None,
+        description="Directory of file-backed secrets (PALIMPSESTO_SECRETS_DIR)",
+    )
+
+    # Microsoft Graph / SharePoint sync (declared so these documented
+    # variables are accepted from `.env`, not only os.environ).
+    graph_site_id: str | None = Field(default=None, description="SharePoint site ID for Graph sync")
+    graph_drive_id: str | None = Field(
+        default=None, description="SharePoint drive/library ID for Graph sync"
+    )
+    graph_tenant_id: str | None = Field(
+        default=None, description="Tenant scope for Graph sync sessions"
+    )
+    graph_token: str | None = Field(
+        default=None, description="Microsoft Graph bearer token for sync", repr=False
     )
 
     # Ollama
@@ -150,7 +191,7 @@ class Settings(BaseSettings):
     )
 
     # Contradictions
-    nli_backend: str = Field(
+    nli_backend: Literal["transformers", "ollama", "fake"] = Field(
         default="transformers",
         description="NLI backend: transformers | ollama | fake",
     )
@@ -207,7 +248,69 @@ class Settings(BaseSettings):
             normalized = value.strip().lower()
             if normalized == "prod":
                 normalized = "production"
-            return normalized or "development"
+            # Empty must FAIL the Literal check below, not silently
+            # downgrade to development (which disables every
+            # production guard) — a templating mishap should be loud.
+            return normalized
+        return value
+
+    @field_validator("auth_mode", "log_format", "nli_backend", mode="before")
+    @classmethod
+    def _normalize_enum_strings(cls, value: object) -> object:
+        """Strip/lowercase enum-like strings before Literal checks.
+
+        ``PALIMPSESTO_AUTH_MODE=OIDC`` or ``PALIMPSESTO_LOG_FORMAT=JSON``
+        crashed import while ``environment`` forgave case; normalize all
+        of them the same way.
+        """
+        if isinstance(value, str):
+            return value.strip().lower()
+        return value
+
+    @field_validator("log_level", mode="before")
+    @classmethod
+    def _normalize_log_level(cls, value: object) -> object:
+        """Uppercase and validate the log level name at construction."""
+        if isinstance(value, str):
+            normalized = value.strip().upper()
+            if normalized not in {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}:
+                raise ValueError(
+                    f"log_level must be DEBUG/INFO/WARNING/ERROR/CRITICAL, got {value!r}"
+                )
+            return normalized
+        return value
+
+    @field_validator("data_dir", mode="before")
+    @classmethod
+    def _reject_empty_data_dir(cls, value: object) -> object:
+        """Reject an empty ``data_dir`` instead of collapsing to cwd."""
+        if isinstance(value, str) and not value.strip():
+            raise ValueError("data_dir must not be empty")
+        return value
+
+    @field_validator("ollama_base_url", mode="after")
+    @classmethod
+    def _validate_ollama_base_url(cls, value: str) -> str:
+        """Require an absolute http(s) URL with a host at startup."""
+        parts = urlsplit(value.strip())
+        if parts.scheme not in {"http", "https"} or not parts.hostname:
+            raise ValueError(f"ollama_base_url must be an http(s) URL with a host, got {value!r}")
+        return value.strip()
+
+    @field_validator("embedding_dim", mode="after")
+    @classmethod
+    def _validate_embedding_dim(cls, value: int) -> int:
+        """The ``chunks.embedding`` column is fixed ``Vector(1024)``.
+
+        Any other setting passes the pipeline/retriever dimension
+        checks (which compare against this setting) and then fails at
+        the PostgreSQL flush/CAST instead of degrading — reject it at
+        construction instead.
+        """
+        if value != 1024:
+            raise ValueError(
+                f"embedding_dim must be 1024 (fixed chunks.embedding column width), got {value}"
+            )
         return value
 
     # Auth (WP1): `auth_mode` is the primary switch; legacy `require_auth`
@@ -217,10 +320,11 @@ class Settings(BaseSettings):
         description="Authentication mode: none | api_key | oidc",
     )
     require_auth: bool = Field(default=False, description="Legacy: require API key auth")
-    api_key: str | None = Field(default=None, description="API key for api_key mode")
+    api_key: str | None = Field(default=None, description="API key for api_key mode", repr=False)
     api_key_reader: str | None = Field(
         default=None,
         description="Optional read-only API key (reader role, default tenant); distinct from the admin api_key",
+        repr=False,
     )
     oidc_issuer: str | None = Field(default=None, description="OIDC expected `iss` claim")
     oidc_audience: str | None = Field(default=None, description="OIDC expected `aud` claim")
@@ -278,6 +382,7 @@ class Settings(BaseSettings):
     rate_limit_redis_url: str | None = Field(
         default=None,
         description="Redis URL for a shared rate-limit store (multi-worker); requires the [ratelimit] extra",
+        repr=False,
     )
 
     # Logging
@@ -296,7 +401,10 @@ class Settings(BaseSettings):
         default=None, description="OTLP/HTTP trace endpoint (unset = no export)"
     )
     retention_default_days: int = Field(
-        default=365, ge=0, description="Default retention window (days) for fully expired documents"
+        default=365,
+        ge=0,
+        le=36500,
+        description="Default retention window (days) for fully expired documents",
     )
     metrics_enabled: bool = Field(
         default=False,
@@ -305,6 +413,7 @@ class Settings(BaseSettings):
     metrics_api_key: str | None = Field(
         default=None,
         description="Optional key required (X-API-Key/Bearer) to scrape /metrics; required in production when metrics are enabled",
+        repr=False,
     )
     log_format: Literal["text", "json"] = Field(
         default="text",
@@ -408,7 +517,11 @@ class Settings(BaseSettings):
         unacceptable once ``environment`` is ``"production"`` (matched
         case-insensitively, exact string only). Raises ``ValueError``.
         """
-        if self.environment.lower() == "production" and "*" in self.cors_origins:
+        # Strip entries first: `" * "` must not slip past the exact
+        # match, and staging gets the same wildcard-CORS guard as
+        # production (it serves real data through the public API too).
+        origins = [origin.strip() for origin in self.cors_origins]
+        if self.environment.lower() in {"production", "staging"} and "*" in origins:
             raise ValueError(
                 "PALIMPSESTO_CORS_ORIGINS must not contain '*' in production; "
                 "list explicit allowed origins"

@@ -19,6 +19,7 @@ from palimpsesto.db.models import Document, DocumentVersion, VersionStatus
 from palimpsesto.db.session import db
 from palimpsesto.ingest.pipeline import IngestionPipeline
 from palimpsesto.retrieval.temporal import TemporalRetriever
+from tests.conftest import skip_or_fail_db
 
 pytestmark = pytest.mark.integration
 EXAMPLES = Path(__file__).parent.parent / "examples"
@@ -32,7 +33,7 @@ async def pg() -> bool:
         async with db.engine.begin() as conn:
             await conn.execute(text("SELECT 1"))
     except Exception:  # noqa: BLE001
-        pytest.skip("no real database available")
+        skip_or_fail_db("no real database available")
     return True
 
 

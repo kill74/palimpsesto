@@ -101,7 +101,8 @@ def test_kappa_only_from_two_humans() -> None:
     b = {"reviews": {"c1": {"label": "neutral"}, "c2": {"label": "entailment"}}}
     assert 0.0 <= (kappa_humans(a, b) or 0) <= 1.0
     assert kappa_humans(a, {"reviews": {"c1": {"label": "neutral"}}}) is None
-    assert kappa_humans(a, a) == 1.0
+    # Single-category overlap: kappa is undefined (0/0), never a fake 1.0.
+    assert kappa_humans(a, a) is None
 
 
 def test_order_deterministic() -> None:

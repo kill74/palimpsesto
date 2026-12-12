@@ -154,7 +154,17 @@ class TestIngestionPipeline:
                 ),
                 patch(
                     "palimpsesto.ingest.pipeline.chunk_document",
-                    return_value=[],
+                    return_value=[
+                        MagicMock(
+                            text="Test content",
+                            section=None,
+                            position=0,
+                            page=None,
+                            text_source="native",
+                            ocr_confidence=None,
+                            ocr_engine=None,
+                        )
+                    ],
                 ),
                 patch("palimpsesto.ingest.pipeline.Snapshot") as mock_snapshot,
             ):

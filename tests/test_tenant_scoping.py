@@ -214,14 +214,15 @@ class TestSessionLayerEdges:
 
             assert doc.tenant_id == "default"  # column default, not filled by the hook
 
-    async def test_insert_does_not_overwrite_explicit_tenant(self, scoped_factory) -> None:
+    async def test_insert_overwrites_explicit_foreign_tenant(self, scoped_factory) -> None:
+        """Session tenant is authoritative: explicit foreign tenant rewritten."""
         async with scoped_factory() as session:
             session.info["tenant_id"] = "tenant-a"
             doc = Document(title="Explícito", tenant_id="tenant-b")
             session.add(doc)
             await session.flush()
 
-            assert doc.tenant_id == "tenant-b"
+            assert doc.tenant_id == "tenant-a"
 
     async def test_session_rolls_back_and_reraises(self, tmp_path) -> None:
         from palimpsesto.db.session import Database

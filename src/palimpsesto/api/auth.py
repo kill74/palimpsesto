@@ -46,7 +46,9 @@ fixed reason codes and, in the RBAC layer, the principal subject.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
+import re
 import secrets
 import time
 from dataclasses import dataclass
@@ -446,6 +448,17 @@ def _principal_from_claims(claims: dict[str, Any]) -> Principal:
     tenant = claims.get(settings.oidc_tenant_claim)
     if not isinstance(tenant, str) or not tenant:
         raise AuthError("token missing tenant claim")
+    # The tenant becomes a filesystem path segment (ingest roots) and a
+    # database scope: reject anything that could traverse (`a/../victim`,
+    # absolute paths) or smuggle separators/control characters past the
+    # snapshot segment sanitizer, which the ingest root does not apply.
+    if (
+        len(tenant) > 64
+        or tenant in {".", ".."}
+        or ".." in tenant
+        or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.\-]*", tenant)
+    ):
+        raise AuthError("token invalid tenant claim")
 
     subject = claims.get("sub")
     if not isinstance(subject, str) or not subject:
@@ -454,10 +467,17 @@ def _principal_from_claims(claims: dict[str, Any]) -> Principal:
     roles_raw = claims.get(settings.oidc_roles_claim) or []
     if isinstance(roles_raw, str):
         roles_raw = [roles_raw]
+    if not isinstance(roles_raw, (list, tuple)):
+        # A dict/int/etc. roles claim is malformed: iterating a dict
+        # would grant roles from its keys, and iterating an int 500s.
+        # Fail closed with the generic auth failure, never a 500.
+        raise AuthError("token invalid roles claim")
     roles: set[Role] = set()
     for item in roles_raw:
+        if not isinstance(item, str):
+            raise AuthError("token invalid roles claim")
         try:
-            roles.add(Role(str(item).lower()))
+            roles.add(Role(item.lower()))
         except ValueError:
             # Unknown roles are ignored (never granted) — forward compatible.
             logger.warning("ignoring unknown role in token")
@@ -531,6 +551,22 @@ async def validate_oidc_token(token: str) -> Principal:
 # ---------------------------------------------------------------------------
 
 
+def _secrets_equal(provided: str, expected: str) -> bool:
+    """Constant-time equality that tolerates non-ASCII credentials.
+
+    ``secrets.compare_digest`` on ``str`` raises ``TypeError`` for any
+    non-ASCII character (header bytes arrive latin-1-decoded), which
+    turned a garbage credential into a 500. Hashing both sides to
+    fixed-length digests keeps the comparison constant-time, hides the
+    expected length, and accepts arbitrary characters on either side.
+    """
+    if not expected:
+        return False
+    provided_digest = hashlib.sha256(provided.encode("utf-8")).digest()
+    expected_digest = hashlib.sha256(expected.encode("utf-8")).digest()
+    return secrets.compare_digest(provided_digest, expected_digest)
+
+
 def _check_api_key(authorization: str | None, x_api_key: str | None) -> str:
     """Verify the presented API key against settings, failing closed.
 
@@ -562,8 +598,8 @@ def _check_api_key(authorization: str | None, x_api_key: str | None) -> str:
 
     # Perform both comparisons (when configured) before deciding; an
     # unset/empty expected key never matches (per-key guard).
-    admin_match = secrets.compare_digest(provided, expected_admin) if expected_admin else False
-    reader_match = secrets.compare_digest(provided, expected_reader) if expected_reader else False
+    admin_match = _secrets_equal(provided, expected_admin)
+    reader_match = _secrets_equal(provided, expected_reader)
 
     if provided and admin_match:
         return "admin"
@@ -669,7 +705,8 @@ def validate_production_config() -> list[str]:
         ``require_auth`` flag to ``api_key``.
     """
     problems: list[str] = []
-    if settings.environment.lower() != "production":
+    # Staging serves real data through the public API: same guards.
+    if settings.environment.lower() not in {"production", "staging"}:
         return problems
 
     origins = settings.cors_origins
@@ -707,6 +744,27 @@ def validate_production_config() -> list[str]:
         problems.append(
             "PALIMPSESTO_METRICS_ENABLED requires PALIMPSESTO_METRICS_API_KEY in production"
         )
+
+    # Credential hygiene: trivially weak keys are refused, and every
+    # configured key must be distinct — a reader key equal to the admin
+    # key silently authenticates as admin (admin comparison wins),
+    # collapsing the tier separation with no warning.
+    configured_keys = {
+        "PALIMPSESTO_API_KEY": settings.api_key,
+        "PALIMPSESTO_API_KEY_READER": settings.api_key_reader,
+        "PALIMPSESTO_METRICS_API_KEY": settings.metrics_api_key,
+    }
+    present = {name: value for name, value in configured_keys.items() if value}
+    for name, value in present.items():
+        if len(value) < 32:
+            problems.append(f"{name} must be at least 32 characters in production")
+    seen_values: dict[str, str] = {}
+    for name, value in present.items():
+        if value in seen_values:
+            problems.append(
+                f"{name} must differ from {seen_values[value]} in production (duplicate credential)"
+            )
+        seen_values[value] = name
 
     return problems
 

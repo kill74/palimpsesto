@@ -49,6 +49,7 @@ jobs:
       run: PGPASSWORD=palimpsesto_dev psql -h localhost -U palimpsesto -d palimpsesto -v ON_ERROR_STOP=1 -f deploy/postgres/seed_drill.sql
     - name: Restore drill
       run: |
+        set -o pipefail
         python -m scripts.ops.backup_restore \
           --source-url postgresql://palimpsesto:palimpsesto_dev@localhost:5432/palimpsesto \
           --admin-url postgresql://palimpsesto:palimpsesto_dev@localhost:5432/postgres \

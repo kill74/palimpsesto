@@ -9,7 +9,9 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-palimpsesto_dev}
       POSTGRES_DB: palimpsesto
     ports:
-      - "5432:5432"
+      # Loopback only: the dev convenience must never publish the DB on
+      # every interface (the production overlay removes ports entirely).
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./docker-init.sql:/docker-entrypoint-initdb.d/init.sql
@@ -25,7 +27,7 @@ services:
     image: ollama/ollama:latest
     container_name: palimpsesto-ollama
     ports:
-      - "11434:11434"
+      - "127.0.0.1:11434:11434"
     volumes:
       - ollama_data:/root/.ollama
     deploy:

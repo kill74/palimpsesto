@@ -15,7 +15,10 @@ Keying and tiers:
   header. Tier selection looks only at header *presence* -- rate
   limiting runs before authentication and never validates the
   credential -- so a present-but-invalid header lands in the general
-  tier and is then rejected by authN with 401.
+  tier and is then rejected by authN with 401. To stop credential
+  guessing through that seam, every 401 response is ALSO recorded
+  against the auth-tier budget, and a client whose auth budget is
+  exhausted is rejected with 429 before anything else runs.
 
 Backends: by default each process keeps its own in-memory sliding
 window, which means the effective limit multiplies with the worker
@@ -159,6 +162,25 @@ class RateLimiter:
             return 1
         return max(1, int(self.window_seconds - (now - bucket[0])) + 1)
 
+    def exhausted(self, key: str, now: float | None = None) -> tuple[bool, int]:
+        """Report whether ``key`` is at budget WITHOUT recording a hit.
+
+        Args:
+            key: Bucket key (client IP in the middleware).
+            now: Monotonic timestamp; injectable for tests.
+
+        Returns:
+            ``(True, retry_after)`` when the window is full, else
+            ``(False, 0)``. Used for the auth-failure pre-check, where
+            recording on every request would punish legitimate callers.
+        """
+        now = time.monotonic() if now is None else now
+        self._prune(key, now)
+        bucket = self._hits.get(key)
+        if bucket and len(bucket) >= self.max_requests:
+            return True, self.retry_after(key, now)
+        return False, 0
+
     def reset(self) -> None:
         """Clear every recorded hit bucket (tests/ops helper)."""
         self._hits.clear()
@@ -188,6 +210,20 @@ class RateLimitStore(Protocol):
 
     async def reset(self) -> None:
         """Clear all recorded hits across every key (tests/ops)."""
+        ...
+
+    async def peek(self, key: str) -> tuple[bool, int]:
+        """Report admission for ``key`` WITHOUT recording a hit.
+
+        Args:
+            key: Bucket key (client IP in the middleware).
+
+        Returns:
+            ``(False, retry_after)`` when at budget, else ``(True, 0)``
+            -- the same ``(allowed, retry_after)`` shape as ``check``.
+            Optional capability: stores written before this method
+            existed may omit it; callers must getattr-guard.
+        """
         ...
 
 
@@ -224,10 +260,32 @@ class InMemoryStore:
         allowed = self._limiter.check(key, now)
         return allowed, 0 if allowed else self._limiter.retry_after(key, now)
 
+    async def peek(self, key: str) -> tuple[bool, int]:
+        """Report exhaustion without recording (see ``RateLimiter.exhausted``)."""
+        exhausted, retry_after = self._limiter.exhausted(key)
+        return (not exhausted), (0 if not exhausted else retry_after)
+
     async def reset(self) -> None:
         """Clear all recorded hits in this process only."""
         self._limiter.reset()
 
+
+# Count-only variant: prune + count, never admit/record.
+_REDIS_PEEK_LUA = """
+local key = KEYS[1]
+local now = tonumber(ARGV[1])
+local window = tonumber(ARGV[2])
+local limit = tonumber(ARGV[3])
+redis.call('ZREMRANGEBYSCORE', key, 0, now - window)
+local count = redis.call('ZCARD', key)
+if count >= limit then
+  local oldest = redis.call('ZRANGE', key, 0, 0, 'WITHSCORES')
+  local retry = 1
+  if oldest[2] then retry = math.max(1, math.floor(tonumber(oldest[2]) + window - now) + 1) end
+  return {0, retry}
+end
+return {1, 0}
+"""
 
 # Atomic sliding window: prune, count, admit or return retry_after.
 _REDIS_LUA = """
@@ -261,7 +319,14 @@ class RedisStore:
     have synchronized clocks for cross-worker fairness.
     """
 
-    def __init__(self, *, url: str, max_requests: int, window_seconds: int) -> None:
+    def __init__(
+        self,
+        *,
+        url: str,
+        max_requests: int,
+        window_seconds: int,
+        key_prefix: str = "palimpsesto:ratelimit",
+    ) -> None:
         """Initialize the store without connecting (lazy client creation).
 
         Args:
@@ -269,6 +334,10 @@ class RedisStore:
             max_requests: Hits admitted per key per window.
             window_seconds: Sliding window length in seconds; also the
                 sorted-set key TTL refreshed on each admitted hit.
+            key_prefix: Redis key namespace for this store. The two
+                middleware tiers MUST use distinct prefixes: sharing
+                one keyspace made authenticated and unauthenticated
+                hits consume a single budget and interfere.
 
         Note:
             The missing-extra ``RuntimeError`` surfaces later, on first
@@ -279,6 +348,7 @@ class RedisStore:
         self.url = url
         self.max_requests = max_requests
         self.window_seconds = window_seconds
+        self.key_prefix = key_prefix
         self._client: Any = None
 
     def _client_or_raise(self) -> Any:
@@ -314,7 +384,7 @@ class RedisStore:
         """Atomically record a hit in the per-key sorted set (Lua script).
 
         Args:
-            key: Bucket key; stored under ``palimpsesto:ratelimit:<key>``.
+            key: Bucket key; stored under ``<key_prefix>:<key>``.
 
         Returns:
             ``(allowed, retry_after_seconds)`` from the script; the
@@ -324,7 +394,7 @@ class RedisStore:
             optional ``redis`` package is missing.
         """
         client = self._client_or_raise()
-        redis_key = f"palimpsesto:ratelimit:{key}"
+        redis_key = f"{self.key_prefix}:{key}"
         allowed, retry = await client.eval(
             _REDIS_LUA,
             1,
@@ -336,14 +406,28 @@ class RedisStore:
         )
         return bool(int(allowed)), int(retry)
 
+    async def peek(self, key: str) -> tuple[bool, int]:
+        """Report admission without recording (count-only Lua script)."""
+        client = self._client_or_raise()
+        redis_key = f"{self.key_prefix}:{key}"
+        allowed, retry = await client.eval(
+            _REDIS_PEEK_LUA,
+            1,
+            redis_key,
+            time.time(),
+            self.window_seconds,
+            self.max_requests,
+        )
+        return bool(int(allowed)), int(retry)
+
     async def reset(self) -> None:
-        """Delete every ``palimpsesto:ratelimit:*`` key (tests/ops helper).
+        """Delete every ``<key_prefix>:*`` key (tests/ops helper).
 
         Raises ``RuntimeError`` (via ``_client_or_raise``) when the
         optional ``redis`` package is missing.
         """
         client = self._client_or_raise()
-        keys = [k async for k in client.scan_iter(match="palimpsesto:ratelimit:*")]
+        keys = [k async for k in client.scan_iter(match=f"{self.key_prefix}:*")]
         if keys:
             await client.delete(*keys)
 
@@ -405,11 +489,13 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
                     url=settings.rate_limit_redis_url,
                     max_requests=settings.rate_limit_requests,
                     window_seconds=settings.rate_limit_window_seconds,
+                    key_prefix="palimpsesto:ratelimit:general",
                 ),
                 RedisStore(
                     url=settings.rate_limit_redis_url,
                     max_requests=settings.rate_limit_auth_requests,
                     window_seconds=settings.rate_limit_window_seconds,
+                    key_prefix="palimpsesto:ratelimit:auth",
                 ),
             )
         return (
@@ -438,8 +524,25 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
             return await call_next(request)
 
         key = request.client.host if request.client else "unknown"
-        store = self._auth if _is_unauthenticated(request) else self._general
+
+        def _too_many(retry_after: int) -> PlainTextResponse:
+            """Build the shared 429 response for exhaustion rejections."""
+            return PlainTextResponse(
+                "Too Many Requests",
+                status_code=429,
+                headers={"Retry-After": str(retry_after)},
+            )
+
         try:
+            # Auth-failure pre-check (count-only): a client that burned
+            # its auth budget guessing credentials is rejected before
+            # any tier check, dummy credential header or not.
+            peek = getattr(self._auth, "peek", None)
+            if peek is not None:
+                allowed, retry_after = await peek(key)
+                if not allowed:
+                    return _too_many(retry_after)
+            store = self._auth if _is_unauthenticated(request) else self._general
             allowed, retry_after = await store.check(key)
         except Exception:
             # A broken store (e.g. Redis down, missing extra) must never
@@ -449,9 +552,13 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
             logger.exception("rate limit store check failed; failing open")
             return await call_next(request)
         if not allowed:
-            return PlainTextResponse(
-                "Too Many Requests",
-                status_code=429,
-                headers={"Retry-After": str(retry_after)},
-            )
-        return await call_next(request)
+            return _too_many(retry_after)
+        response = await call_next(request)
+        if response.status_code == 401 and store is not self._auth:
+            # Record the failed authentication against the auth-tier
+            # budget (header-less requests already drew from it above).
+            try:
+                await self._auth.check(key)
+            except Exception:  # noqa: BLE001 - best effort; response already produced
+                logger.exception("rate limit auth-failure record failed; failing open")
+        return response

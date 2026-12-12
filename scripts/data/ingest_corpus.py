@@ -28,11 +28,22 @@ async def ingest(root: Path, tenant: str = "benchmark", limit: int | None = None
     """
     import os
 
+    # Settings are already imported process-wide by the time this runs,
+    # so mutating os.environ here would neither take effect nor be
+    # undone. Save/restore around the import-time reads instead: the
+    # previous value is restored even on failure.
+    _previous_env = os.environ.get("PALIMPSESTO_ENVIRONMENT")
     os.environ["PALIMPSESTO_ENVIRONMENT"] = "development"
-    from sqlalchemy import text
+    try:
+        from sqlalchemy import text
 
-    from palimpsesto.db.session import db
-    from palimpsesto.ingest.pipeline import IngestionPipeline
+        from palimpsesto.db.session import db
+        from palimpsesto.ingest.pipeline import IngestionPipeline
+    finally:
+        if _previous_env is None:
+            os.environ.pop("PALIMPSESTO_ENVIRONMENT", None)
+        else:
+            os.environ["PALIMPSESTO_ENVIRONMENT"] = _previous_env
 
     manifest = yaml.safe_load((root / "data/manifest.yaml").read_text(encoding="utf-8"))
     entries = manifest["entries"]

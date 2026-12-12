@@ -21,9 +21,11 @@ Key invariants and why they exist:
 * Lookup helpers do not hash-verify what they find: ``get_snapshot_path``
   returns the first non-meta file in the version directory.
 
-Failure modes: only a missing source raises ``SnapshotError``. Copy and
-metadata-write failures (disk full, permissions) propagate as ``OSError``
-unwrapped, and construction creates the snapshots directory eagerly.
+Failure modes: a missing source or an invalid path component raises
+``SnapshotError``. Copy and metadata-write failures (disk full,
+permissions) propagate as ``OSError`` unwrapped. Construction is
+side-effect free: the snapshots directory is created lazily by
+:meth:`create_snapshot`.
 """
 
 from __future__ import annotations
@@ -48,23 +50,21 @@ class Snapshot:
     (``snapshots/<tenant_segment>/<document_id>/v<version_no>/``), so
     tenants never share a directory tree.
 
-    Constructing an instance creates the snapshots directory (``mkdir``
-    with parents), so instantiation has a filesystem side effect and any
-    ``OSError`` from that creation propagates to the caller.
+    Constructing an instance has no filesystem side effect (pipeline
+    construction happens inside async handlers, where an eager ``mkdir``
+    would block the event loop); the snapshots directory is created
+    lazily by :meth:`create_snapshot`, which already runs off-loop.
     """
 
     def __init__(self, data_dir: Path | None = None) -> None:
-        """Bind the snapshots root, creating it if necessary.
+        """Bind the snapshots root without touching the filesystem.
 
         Args:
             data_dir: Base data directory; snapshots live under its
                 ``snapshots`` subdirectory. Defaults to ``settings.data_dir``.
-                The directory is created eagerly (with parents) so later
-                snapshot creation never has to race directory setup.
         """
         self.data_dir = data_dir or settings.data_dir
         self.snapshots_dir = self.data_dir / "snapshots"
-        self.snapshots_dir.mkdir(parents=True, exist_ok=True)
 
     @staticmethod
     def _tenant_segment(tenant_id: str | None) -> str:
@@ -95,6 +95,67 @@ class Snapshot:
         raw = tenant_id if isinstance(tenant_id, str) else str(tenant_id or "")
         return "t-" + hashlib.sha256(raw.encode()).hexdigest()[:16]
 
+    @staticmethod
+    def _validate_component_ids(document_id: int, version_no: int) -> None:
+        """Reject non-integer/negative ids that would corrupt the layout.
+
+        Path components are built with ``str(document_id)``; a crafted
+        value (``"../evil"``, an absolute path) must never be able to
+        escape the version directory, so both ids are required to be
+        genuine non-negative ints.
+
+        Args:
+            document_id: Document ID path component.
+            version_no: Version number path component.
+
+        Raises:
+            SnapshotError: If either id is not a non-negative int.
+        """
+        for label, value in (("document_id", document_id), ("version_no", version_no)):
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                raise SnapshotError(f"invalid {label} for snapshot path: {value!r}")
+
+    @staticmethod
+    def _safe_filename(filename: str) -> str:
+        """Validate and bound one snapshot filename component.
+
+        The filename must be a bare basename (no separators, no ``..``,
+        not absolute) so it cannot escape the version directory, and it
+        is truncated to 255 UTF-8 bytes preserving the extension — the
+        ``<hash12>-`` prefix otherwise pushes a legal 254-char source
+        filename past the filesystem limit at snapshot time.
+
+        Args:
+            filename: Candidate snapshot filename.
+
+        Returns:
+            The validated (possibly truncated) bare filename.
+
+        Raises:
+            SnapshotError: If ``filename`` is not a bare basename.
+        """
+        if (
+            not filename
+            or filename in {".", ".."}
+            or "/" in filename
+            or "\\" in filename
+            or Path(filename).name != filename
+        ):
+            raise SnapshotError(f"invalid snapshot filename: {filename!r}")
+        if len(filename.encode("utf-8")) <= 255:
+            return filename
+        suffix = Path(filename).suffix
+        budget = 255 - len(suffix.encode("utf-8"))
+        if budget < 1:
+            trimmed = filename
+            while trimmed and len(trimmed.encode("utf-8")) > 255:
+                trimmed = trimmed[:-1]
+            return trimmed
+        stem = filename[: -len(suffix)] if suffix else filename
+        while stem and len(stem.encode("utf-8")) > budget:
+            stem = stem[:-1]
+        return stem + suffix
+
     def snapshot_path_for(
         self,
         tenant_id: str | None,
@@ -124,9 +185,25 @@ class Snapshot:
             ``snapshots/<tenant_segment>/<document_id>/v<version_no>/<filename>``
             under this store's data directory (not created -- pure
             path computation).
+
+        Raises:
+            SnapshotError: If a path component fails validation or the
+                resolved path would escape the snapshots tree.
         """
+        self._validate_component_ids(document_id, version_no)
         segment = self._tenant_segment(tenant_id or settings.default_tenant)
-        return self.snapshots_dir / segment / str(document_id) / f"v{version_no}" / filename
+        path = (
+            self.snapshots_dir
+            / segment
+            / str(document_id)
+            / f"v{version_no}"
+            / self._safe_filename(filename)
+        )
+        # Defense in depth: the resolved path must stay inside the
+        # snapshots tree even if a component ever slips past validation.
+        if not path.resolve().is_relative_to(self.snapshots_dir.resolve()):
+            raise SnapshotError(f"snapshot path escapes snapshots tree: {filename!r}")
+        return path
 
     def create_snapshot(
         self,
@@ -222,6 +299,7 @@ class Snapshot:
             lost race) which one is returned is unspecified, and the file is
             not verified against ``meta.txt``'s recorded hash.
         """
+        self._validate_component_ids(document_id, version_no)
         segment = self._tenant_segment(tenant_id or settings.default_tenant)
         doc_dir = self.snapshots_dir / segment / str(document_id)
         version_dir = doc_dir / f"v{version_no}"
@@ -252,6 +330,10 @@ class Snapshot:
                 so a tenantless delete can never remove another
                 tenant's slot.
 
+        Raises:
+            SnapshotError: If an id fails validation or the resolved
+                delete path would escape the snapshots tree.
+
         Returns:
             ``True`` when the version directory existed and was removed
             recursively, ``False`` when it did not exist. This removes
@@ -260,8 +342,11 @@ class Snapshot:
             ingest attempt and must never be used for race cleanup.
             ``OSError`` from the recursive removal propagates unwrapped.
         """
+        self._validate_component_ids(document_id, version_no)
         segment = self._tenant_segment(tenant_id or settings.default_tenant)
         version_dir = self.snapshots_dir / segment / str(document_id) / f"v{version_no}"
+        if not version_dir.resolve().is_relative_to(self.snapshots_dir.resolve()):
+            raise SnapshotError("snapshot delete path escapes snapshots tree")
 
         if not version_dir.exists():
             return False
@@ -288,6 +373,7 @@ class Snapshot:
             as are ``v``-prefixed directories with a non-numeric suffix, so
             the result reflects recorded metadata, not files on disk.
         """
+        self._validate_component_ids(document_id, 0)
         segment = self._tenant_segment(tenant_id or settings.default_tenant)
         doc_dir = self.snapshots_dir / segment / str(document_id)
         if not doc_dir.exists():

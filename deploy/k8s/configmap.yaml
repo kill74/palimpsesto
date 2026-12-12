@@ -11,6 +11,9 @@ data:
   PALIMPSESTO_CORS_ORIGINS: '["https://palimpsesto.example.com"]'
   PALIMPSESTO_RATE_LIMIT_ENABLED: "true"
   PALIMPSESTO_RATE_LIMIT_REDIS_URL: "redis://palimpsesto-redis:6379/0"
+  # Enabled only with PALIMPSESTO_METRICS_API_KEY from the Secret
+  # (production startup refuses metrics without a key); the Ingress
+  # path must never be scraped unauthenticated.
   PALIMPSESTO_METRICS_ENABLED: "true"
   PALIMPSESTO_OLLAMA_BASE_URL: "http://ollama:11434"
   PALIMPSESTO_LOG_FORMAT: "json"

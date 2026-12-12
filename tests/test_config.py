@@ -55,10 +55,12 @@ class TestSettings:
         assert test_dir.is_dir()
 
     def test_settings_embedding_dim(self) -> None:
-        """Test embedding dimension setting."""
-        settings = Settings(embedding_dim=768)
+        """Embedding dim is pinned to the fixed Vector(1024) column width."""
+        settings = Settings(embedding_dim=1024)
 
-        assert settings.embedding_dim == 768
+        assert settings.embedding_dim == 1024
+        with pytest.raises(ValueError, match="embedding_dim must be 1024"):
+            Settings(embedding_dim=768)
 
     def test_settings_retrieval_params(self) -> None:
         """Test retrieval parameters."""
@@ -310,11 +312,11 @@ class TestProductionAuthValidation:
         self._set(
             monkeypatch,
             auth_mode="api_key",
-            api_key="secret-key",
+            api_key="a" * 32 + "-admin-key-value",
             require_rls=True,
             rate_limit_enabled=True,
             metrics_enabled=True,
-            metrics_api_key="metrics-secret",
+            metrics_api_key="m" * 32 + "-metrics-key-value",
             # avoids the dev-password substring heuristic (incl. "postgres" in scheme)
             database_url="custom-driver://app:S3cure!Pass@db:5432/palimpsesto",
         )

@@ -350,6 +350,11 @@ def main() -> None:
 
     result = asyncio.run(evaluate(gold, nli_mode, nli_model))
     print(json.dumps(result, ensure_ascii=False, indent=2))
+    if result.get("blocked"):
+        # Blocked (< MIN_GOLD_PAIRS) is a refusal, not a successful eval:
+        # `make eval-contradictions` and the readiness gate rely on the
+        # nonzero exit together with the printed reason.
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

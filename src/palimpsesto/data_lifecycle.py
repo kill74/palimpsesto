@@ -33,7 +33,6 @@ so erased content does not survive on disk.
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import json
 import logging
@@ -268,6 +267,67 @@ async def _collect_raw_paths(
     return [str(r[0]) for r in rows if r[0]]
 
 
+async def _delete_document_tree(session: AsyncSession, tenant: str, document_id: int) -> None:
+    """Delete one document's contradictions/chunks/versions/doc explicitly.
+
+    The FK cascade does this on PostgreSQL, but SQLite connections
+    without ``PRAGMA foreign_keys`` silently orphaned the children.
+    Deleting children first (tenant-scoped at every step) makes erasure
+    correct regardless of cascade enforcement; on PostgreSQL the
+    cascade then simply finds nothing left to remove.
+    """
+    documents = Base.metadata.tables["documents"]
+    versions = Base.metadata.tables["document_versions"]
+    chunks = Base.metadata.tables["chunks"]
+    contradictions = Base.metadata.tables["contradictions"]
+    version_ids = [
+        int(r[0])
+        for r in (
+            await session.execute(
+                select(versions.c.id).where(
+                    versions.c.document_id == document_id,
+                    versions.c.tenant_id == tenant,
+                )
+            )
+        ).all()
+    ]
+    if version_ids:
+        chunk_ids = [
+            int(r[0])
+            for r in (
+                await session.execute(
+                    select(chunks.c.id).where(
+                        chunks.c.version_id.in_(version_ids),
+                        chunks.c.tenant_id == tenant,
+                    )
+                )
+            ).all()
+        ]
+        if chunk_ids:
+            await session.execute(
+                delete(contradictions).where(
+                    contradictions.c.tenant_id == tenant,
+                    contradictions.c.chunk_a_id.in_(chunk_ids)
+                    | contradictions.c.chunk_b_id.in_(chunk_ids),
+                )
+            )
+        await session.execute(
+            delete(chunks).where(
+                chunks.c.version_id.in_(version_ids),
+                chunks.c.tenant_id == tenant,
+            )
+        )
+        await session.execute(
+            delete(versions).where(
+                versions.c.document_id == document_id,
+                versions.c.tenant_id == tenant,
+            )
+        )
+    await session.execute(
+        delete(documents).where(documents.c.tenant_id == tenant, documents.c.id == document_id)
+    )
+
+
 def _purge_snapshot_files_sync(paths: list[str]) -> None:
     """Unlink snapshot files, confined to the snapshots tree (best-effort)."""
     from palimpsesto.config import settings
@@ -280,14 +340,57 @@ def _purge_snapshot_files_sync(paths: list[str]) -> None:
                 logger.warning("Skipping snapshot purge outside snapshots tree: %s", raw)
                 continue
             target.unlink(missing_ok=True)
-        except OSError:
+        except Exception:  # noqa: BLE001 - best-effort purge must never break commit
             logger.warning("Failed to purge snapshot file %s", raw, exc_info=True)
 
 
-async def _purge_snapshot_files(paths: list[str]) -> None:
-    """Unlink snapshot files off the event loop (filesystem work)."""
-    if paths:
-        await asyncio.to_thread(_purge_snapshot_files_sync, paths)
+_PENDING_PURGE_KEY = "palimpsesto_pending_snapshot_purges"
+_PENDING_PURGE_REGISTERED_KEY = "palimpsesto_pending_snapshot_purges_registered"
+
+
+def _defer_snapshot_purge(session: AsyncSession, paths: list[str]) -> None:
+    """Unlink snapshot files only after the caller's transaction commits.
+
+    Erasure runs inside a caller-owned transaction that this module
+    never commits, so unlinking immediately would destroy the files
+    even when the transaction later rolls back (audit flush failure,
+    failed commit, caller rollback) — leaving restored DB rows pointing
+    at nonexistent ``raw_path``s. Instead the paths are queued on the
+    session and unlinked from an ``after_commit`` listener; an
+    ``after_rollback`` listener discards the queue so a rolled-back
+    erasure keeps its files. Sessions without a real ORM sync session
+    (test doubles) fall back to an immediate purge, matching their
+    lack of transaction semantics.
+    """
+    if not paths:
+        return
+    from sqlalchemy import event
+    from sqlalchemy.orm import Session
+
+    sync_session = getattr(session, "sync_session", None)
+    if not isinstance(sync_session, Session):
+        _purge_snapshot_files_sync(paths)
+        return
+    info = sync_session.info
+    pending: list[str] = info.setdefault(_PENDING_PURGE_KEY, [])
+    pending.extend(paths)
+    if info.get(_PENDING_PURGE_REGISTERED_KEY):
+        return
+    info[_PENDING_PURGE_REGISTERED_KEY] = True
+
+    def _after_commit(sess: Session) -> None:
+        """Purge queued snapshot files after a successful commit."""
+        queue: list[str] = list(sess.info.get(_PENDING_PURGE_KEY, []))
+        sess.info[_PENDING_PURGE_KEY] = []
+        if queue:
+            _purge_snapshot_files_sync(queue)
+
+    def _after_rollback(sess: Session) -> None:
+        """Discard queued snapshot purges after a rollback."""
+        sess.info[_PENDING_PURGE_KEY] = []
+
+    event.listen(sync_session, "after_commit", _after_commit)
+    event.listen(sync_session, "after_rollback", _after_rollback)
 
 
 async def erase_tenant(
@@ -350,7 +453,6 @@ async def erase_tenant(
             continue
         table = Base.metadata.tables[name]
         await session.execute(delete(table).where(table.c.tenant_id == tenant))
-    await _purge_snapshot_files(raw_paths)
     entry = await write_audit(
         session,
         tenant=tenant,
@@ -360,6 +462,7 @@ async def erase_tenant(
         counts=counts,
         request_id=request_id,
     )
+    _defer_snapshot_purge(session, raw_paths)
     return {
         "dry_run": False,
         "tenant": tenant,
@@ -420,10 +523,7 @@ async def erase_document(
     if confirm != f"ERASE {tenant} {document_id}":
         raise ValueError(f"confirmation token required: 'ERASE {tenant} {document_id}'")
     raw_paths = await _collect_raw_paths(session, tenant, [document_id])
-    await session.execute(
-        delete(documents).where(documents.c.tenant_id == tenant, documents.c.id == document_id)
-    )
-    await _purge_snapshot_files(raw_paths)
+    await _delete_document_tree(session, tenant, document_id)
     entry = await write_audit(
         session,
         tenant=tenant,
@@ -433,6 +533,7 @@ async def erase_document(
         counts=counts,
         request_id=request_id,
     )
+    _defer_snapshot_purge(session, raw_paths)
     return {
         "dry_run": False,
         "tenant": tenant,
@@ -463,7 +564,8 @@ async def retention_candidates(
         older_than_days: Retention window in days; must be >= 0.
 
     Raises:
-        ValueError: If ``older_than_days`` is negative.
+        ValueError: If ``older_than_days`` is negative or absurdly
+            large (beyond 36500 days it only overflows date math).
 
     Returns:
         ``[{document_id, versions, last_valid_to}]`` for each candidate,
@@ -471,6 +573,8 @@ async def retention_candidates(
     """
     if older_than_days < 0:
         raise ValueError("older_than_days must be >= 0")
+    if older_than_days > 36500:
+        raise ValueError("older_than_days must be <= 36500")
     cutoff = date.today() - timedelta(days=older_than_days)
     documents = Base.metadata.tables["documents"]
     versions = Base.metadata.tables["document_versions"]
@@ -537,19 +641,13 @@ async def apply_retention(
         return {"dry_run": True, "tenant": tenant, "candidates": candidates, "applied": False}
     if confirm != f"RETENTION {tenant} {older_than_days}":
         raise ValueError(f"confirmation token required: 'RETENTION {tenant} {older_than_days}'")
-    documents = Base.metadata.tables["documents"]
     raw_paths = await _collect_raw_paths(
         session, tenant, [int(c["document_id"]) for c in candidates]
     )
     removed = 0
     for candidate in candidates:
-        await session.execute(
-            delete(documents).where(
-                documents.c.tenant_id == tenant, documents.c.id == candidate["document_id"]
-            )
-        )
+        await _delete_document_tree(session, tenant, int(candidate["document_id"]))
         removed += 1
-    await _purge_snapshot_files(raw_paths)
     entry = await write_audit(
         session,
         tenant=tenant,
@@ -559,6 +657,7 @@ async def apply_retention(
         counts={"documents": removed},
         request_id=request_id,
     )
+    _defer_snapshot_purge(session, raw_paths)
     return {
         "dry_run": False,
         "tenant": tenant,

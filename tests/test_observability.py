@@ -42,12 +42,30 @@ def test_tracing_middleware_preserves_response() -> None:
     assert response.json() == {"ok": "1"}
 
 
-@pytest.mark.llm
 def test_real_sdk_provider_when_available() -> None:
-    """With the SDK installed, tracing configures a real provider."""
-    sdk = pytest.importorskip("opentelemetry.sdk")
-    assert sdk is not None
-    assert configure_tracing(force=True) is True
+    """With the SDK installed, tracing configures a real provider.
+
+    Runs in a SUBPROCESS: configure_tracing(force=True) installs the
+    process-global OTEL provider, which cannot be unset and would
+    pollute every later test in this process.
+    """
+    import subprocess
+    import sys
+
+    pytest.importorskip("opentelemetry.sdk")
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "from palimpsesto.observability import configure_tracing; print(configure_tracing(force=True))",
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+        cwd=str(ROOT),
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout.strip().endswith("True")
 
 
 def test_prometheus_alert_rules_reference_real_metrics() -> None:

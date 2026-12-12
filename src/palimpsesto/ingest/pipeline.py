@@ -11,14 +11,23 @@ not incidental:
 2. Get-or-create the ``Document`` (race-safe via savepoint), assign the
    next version number, and deduplicate by content hash -- a known hash
    returns the existing version before any snapshot or embedding work.
-3. Snapshot the raw file *before* inserting the version row, under a
+3. Chunk (thread) and reject empty results *before* any belief is
+   closed: a blank/corrupt source must never replace a good current
+   version with a 0-chunk one.
+4. Snapshot the raw file *before* inserting the version row, under a
    hash-prefixed filename
    (``<snapshots>/<tenant>/<document_id>/v<version_no>/<hash[:12]>-<name>``)
    so the recorded ``raw_path`` never points at a file that does not exist yet.
-4. Close the previous belief and flush *before* inserting the new row,
+5. Close the previous belief and flush *before* inserting the new row,
    because the current-belief exclusion constraint is checked on insert
    (ADR 0002); an insert first would be rejected on every retry.
-5. Chunk (thread), embed with bounded concurrency, add chunk rows, flush.
+6. Embed with bounded concurrency, add chunk rows, flush.
+
+The source file is stat-signatured (inode/mtime/size) up front and
+re-checked after parse and hash: a file replaced or grown mid-ingest
+(chunks from version A, hash/snapshot from version B) fails instead of
+silently indexing mismatched content, and growth past the initial size
+check cannot bypass ``max_ingest_bytes``.
 
 Transaction and cleanup contract:
 
@@ -105,8 +114,9 @@ class IngestionPipeline:
         """Ingest one file as a new (or already-known) version of a document.
 
         Stage order: parse -> hash -> get-or-create document -> assign
-        version number -> hash deduplication -> snapshot -> close previous
-        belief -> insert version -> status update -> chunk -> embed -> add
+        version number -> hash deduplication (with embedding backfill) ->
+        chunk (empty results rejected) -> snapshot -> close previous
+        belief -> insert version -> status update -> embed -> add
         chunks. Parsing, hashing, snapshotting and chunking run in worker
         threads; embeddings run with bounded concurrency (see
         ``_embed_chunks``). See the module docstring for the full contract.
@@ -169,7 +179,8 @@ class IngestionPipeline:
         # a huge file would waste worker time and disk on input the caller
         # can never ingest. Stat runs in a thread like the other file IO.
         try:
-            file_size = (await asyncio.to_thread(file_path.stat)).st_size
+            _initial_stat = await asyncio.to_thread(file_path.stat)
+            file_size = _initial_stat.st_size
         except OSError as exc:
             raise IngestionError(f"Failed to ingest document: {exc}") from exc
         if file_size > settings.max_ingest_bytes:
@@ -177,14 +188,39 @@ class IngestionPipeline:
                 f"ingest file too large: {file_size} bytes exceeds limit "
                 f"{settings.max_ingest_bytes}"
             )
+        source_sig = (_initial_stat.st_ino, _initial_stat.st_mtime_ns, _initial_stat.st_size)
+
+        async def _assert_source_unchanged() -> None:
+            """Fail if the source file changed since the initial stat.
+
+            Parse, hash and snapshot each re-read the file; without this
+            a writer still staging into the path could produce chunks
+            from one revision, a hash/snapshot from another, and growth
+            past ``max_ingest_bytes`` after the first stat.
+            """
+            try:
+                current = await asyncio.to_thread(file_path.stat)
+            except OSError as exc:
+                raise IngestionError(f"Failed to ingest document: {exc}") from exc
+            if (current.st_ino, current.st_mtime_ns, current.st_size) != source_sig:
+                raise IngestionError("source file changed during ingest (size/mtime/inode); retry")
+
         try:
             # Parse + hash are blocking CPU/IO work: run them in a worker
             # thread so a large/scanned document never stalls the event loop
             # (health checks included).
             logger.info(f"Parsing document: {file_path}")
             parsed_doc = await asyncio.to_thread(parse_document, file_path)
+            await _assert_source_unchanged()
+            if not parsed_doc.text.strip():
+                # Reject before snapshot/belief-close: an empty source
+                # (blank file, table-only DOCX, scanned PDF with OCR
+                # off) must never replace the current version with a
+                # successful-looking 0-chunk one.
+                raise IngestionError("document has no extractable text")
 
             content_hash = await asyncio.to_thread(compute_file_hash, file_path)
+            await _assert_source_unchanged()
 
             document = await self._get_or_create_document(title, source_uri)
 
@@ -194,7 +230,16 @@ class IngestionPipeline:
             existing_version = await self._find_version_by_hash(document.id, content_hash)
             if existing_version:
                 logger.info(f"Version already exists: {existing_version.id}")
+                await self._backfill_embeddings(existing_version)
                 return existing_version
+
+            # Chunk before closing any belief: zero chunks means the
+            # document yielded no indexable content (see parse guard).
+            logger.info(f"Chunking document {title} v{version_no}")
+            chunks = await asyncio.to_thread(chunk_document, parsed_doc)
+            if not chunks:
+                raise IngestionError("document produced no chunks (empty or unsupported content)")
+            await _assert_source_unchanged()
 
             # Create snapshot (reuses the hash computed above: one less read).
             # The expected path is recorded BEFORE the copy so a failure or
@@ -222,6 +267,16 @@ class IngestionPipeline:
             except OSError:
                 snapshot_sig = None
 
+            # Close the TOCTOU window AFTER the copy: the source must
+            # still be the file we parsed/hashed, and the snapshot we
+            # keep must hash to the recorded content_hash -- a writer
+            # racing the copy fails the ingest instead of leaving
+            # chunks/hash/snapshot describing different revisions.
+            await _assert_source_unchanged()
+            snapshot_hash = await asyncio.to_thread(compute_file_hash, Path(snapshot_path))
+            if snapshot_hash != content_hash:
+                raise IngestionError("snapshot content changed during ingest; retry")
+
             version = DocumentVersion(
                 document_id=document.id,
                 version_no=version_no,
@@ -245,9 +300,6 @@ class IngestionPipeline:
                 ) from exc
 
             await self._update_version_status(version)
-
-            logger.info(f"Chunking document {title} v{version_no}")
-            chunks = await asyncio.to_thread(chunk_document, parsed_doc)
 
             # Embeddings: bounded concurrency (one HTTP round-trip per chunk
             # sequentially took O(chunks) latency while holding the session).
@@ -374,7 +426,11 @@ class IngestionPipeline:
         instead of poisoning the whole transaction.
 
         Args:
-            title: Lookup key -- the document is found by title alone.
+            title: Lookup key -- the document is found by title alone,
+                falling back to a unique ``source_uri`` match (renaming
+                it to the new title when free), so a renamed/moved
+                source item keeps its identity instead of forking a
+                second live document.
             source_uri: Recorded only on creation; an existing document
                 keeps its original ``source_uri``.
 
@@ -396,6 +452,32 @@ class IngestionPipeline:
 
         result = await self.session.execute(select(Document).where(Document.title == title))
         document = result.scalar_one_or_none()
+
+        if document is None and source_uri:
+            # Rename/move resolution: the same source under a new title
+            # is the same document. Only a unique source_uri match is
+            # adopted, and the rename happens in a savepoint so a title
+            # collision cannot poison the caller's transaction.
+            uri_result = await self.session.execute(
+                select(Document).where(Document.source_uri == source_uri)
+            )
+            matches = list(uri_result.scalars().all())
+            if len(matches) == 1:
+                document = matches[0]
+                if document.title != title:
+                    old_title = document.title
+                    try:
+                        async with self.session.begin_nested():
+                            document.title = title
+                            await self.session.flush()
+                    except IntegrityError:
+                        document.title = old_title
+                        logger.warning(
+                            "source_uri %s rename to %r conflicts; keeping %r",
+                            source_uri,
+                            title,
+                            old_title,
+                        )
 
         if document is None:
             try:
@@ -460,6 +542,73 @@ class IngestionPipeline:
             )
         )
         return result.scalar_one_or_none()
+
+    async def _backfill_embeddings(self, version: DocumentVersion) -> None:
+        """Embed any NULL-embedding chunks of a deduplicated version.
+
+        A version first ingested while the embedder was down is stored
+        with NULL embeddings by design; without this backfill the
+        hash-dedup hit would return it forever and semantic search for
+        that version stayed degraded even after the embedder recovered.
+        Failures degrade to leaving NULLs (logged) so the dedup return
+        itself never breaks; cancellation always propagates. The work
+        runs in a savepoint so a failure cannot poison the caller's
+        transaction or roll back unrelated flushed work.
+        """
+        from sqlalchemy import select
+
+        try:
+            async with self.session.begin_nested():
+                result = await self.session.execute(
+                    select(Chunk).where(
+                        Chunk.version_id == version.id,
+                        Chunk.embedding.is_(None),
+                    )
+                )
+                missing = list(result.scalars().all())
+                if not missing:
+                    return
+                embeddings = await self._embed_chunks([c.text for c in missing])
+                filled = 0
+                for chunk_row, embedding in zip(missing, embeddings, strict=True):
+                    if embedding is not None:
+                        chunk_row.embedding = embedding
+                        filled += 1
+                if filled:
+                    await self.session.flush()
+                    logger.info(
+                        "Backfilled %s embedding(s) for deduplicated version %s",
+                        filled,
+                        version.id,
+                    )
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001 - backfill must not break dedup
+            logger.warning("Embedding backfill failed for version %s", version.id, exc_info=True)
+
+    async def remove_document_by_source_uri(self, source_uri: str) -> bool:
+        """Delete the document recorded under ``source_uri`` (and cascades).
+
+        Used by connector syncs for tombstones: a deleted remote item
+        must not stay live and searchable locally forever. The lookup
+        is an ORM entity select (tenant-scoped by the session listener
+        when bound), deletes go through the ``documents`` FK cascade.
+
+        Args:
+            source_uri: Origin URI recorded on the document at creation.
+
+        Returns:
+            ``True`` when a document was deleted.
+        """
+        from sqlalchemy import delete, select
+
+        result = await self.session.execute(
+            select(Document).where(Document.source_uri == source_uri)
+        )
+        documents = list(result.scalars().all())
+        for document in documents:
+            await self.session.execute(delete(Document).where(Document.id == document.id))
+        return bool(documents)
 
     async def _update_version_status(self, version: DocumentVersion) -> None:
         """Set this version's status from its validity dates, then close predecessors.
@@ -615,14 +764,15 @@ class IngestionPipeline:
     ) -> list[DocumentVersion]:
         """Ingest every supported file under a folder, as versions of one title.
 
-        Files are found recursively (``rglob``; traversal order is the
-        filesystem's, not sorted) and each becomes a version of the *same*
-        document ``title`` via :meth:`ingest_document` -- so a folder of
-        distinct files produces successive versions of one document, which
-        is the intended use (snapshots of one instrument over time), not a
-        per-file document split. Recognised suffixes here are ``.pdf``,
-        ``.docx``, ``.md`` and ``.txt`` (note: ``.text``, accepted by
-        ``parse_document``, is not picked up by this folder scan).
+        Files are found recursively in sorted path order (deterministic
+        ``version_no``/supersedes assignment; discovery runs in a worker
+        thread so a huge or network folder never stalls the event loop)
+        and each becomes a version of the *same* document ``title`` via
+        :meth:`ingest_document` -- so a folder of distinct files produces
+        successive versions of one document, which is the intended use
+        (snapshots of one instrument over time), not a per-file document
+        split. Recognised suffixes are ``.pdf``, ``.docx``, ``.md``,
+        ``.txt`` and ``.text`` (the same set ``parse_document`` accepts).
 
         Args:
             folder_path: Root folder to recurse. Must exist.
@@ -633,43 +783,62 @@ class IngestionPipeline:
 
         Returns:
             Versions successfully ingested (including hash-deduplicated
-            existing versions), in traversal order. Partial success is a
-            normal outcome: see Raises.
+            existing versions), in sorted path order, when every file
+            succeeded. Successful files are flushed in per-file
+            savepoints inside the caller's transaction either way.
 
         Raises:
-            IngestionError: Only when ``folder_path`` does not exist.
-                Per-file ``IngestionError``s (including the retryable
-                ``VersionConflictError`` subclass) are caught, logged as
-                warnings, and skipped -- the remaining files still ingest,
-                and the caller learns of failures from the logs and the
-                short result list, not from an exception. Cancellation is
-                not caught and propagates.
+            IngestionError: When ``folder_path`` does not exist, or --
+                after every file was attempted -- when one or more files
+                failed. The message names each failed path and error so
+                callers (CLI exit codes, scripts) cannot mistake partial
+                success for complete success; the successes remain in
+                the caller's transaction for the caller to commit.
+                Cancellation is not caught and propagates.
         """
-        supported_extensions = {".pdf", ".docx", ".md", ".txt"}
-        versions = []
+        supported_extensions = {".pdf", ".docx", ".md", ".txt", ".text"}
 
-        if not folder_path.exists():
+        def _discover() -> list[Path] | None:
+            """Collect supported files off-loop; None when folder missing."""
+            if not folder_path.exists():
+                return None
+            return sorted(
+                p
+                for p in folder_path.rglob("*")
+                if p.is_file() and p.suffix.lower() in supported_extensions
+            )
+
+        discovered = await asyncio.to_thread(_discover)
+        if discovered is None:
             raise IngestionError(f"Folder not found: {folder_path}")
 
-        for file_path in folder_path.rglob("*"):
-            if file_path.is_file() and file_path.suffix.lower() in supported_extensions:
-                try:
-                    # Per-file SAVEPOINT: a failed flush leaves the session
-                    # needing rollback; without it every later file fails on
-                    # the poisoned session and the caller's commit would
-                    # roll back the files that actually succeeded.
-                    async with self.session.begin_nested():
-                        version = await self.ingest_document(
-                            file_path=file_path,
-                            title=title,
-                            valid_from=valid_from,
-                            valid_to=valid_to,
-                            source_uri=source_uri,
-                        )
-                    versions.append(version)
-                except IngestionError as e:
-                    logger.warning(f"Failed to ingest {file_path}: {e}")
+        versions = []
+        failures: list[tuple[Path, BaseException]] = []
+        for file_path in discovered:
+            try:
+                # Per-file SAVEPOINT: a failed flush leaves the session
+                # needing rollback; without it every later file fails on
+                # the poisoned session and the caller's commit would
+                # roll back the files that actually succeeded.
+                async with self.session.begin_nested():
+                    version = await self.ingest_document(
+                        file_path=file_path,
+                        title=title,
+                        valid_from=valid_from,
+                        valid_to=valid_to,
+                        source_uri=source_uri,
+                    )
+                versions.append(version)
+            except IngestionError as e:
+                logger.warning(f"Failed to ingest {file_path}: {e}")
+                failures.append((file_path, e))
 
+        if failures:
+            detail = "; ".join(f"{path}: {err}" for path, err in failures)
+            raise IngestionError(
+                f"ingest_folder: {len(failures)} of {len(discovered)} file(s) failed "
+                f"({len(versions)} succeeded): {detail}"
+            )
         return versions
 
     async def _embed_chunk(self, text: str) -> list[float] | None:

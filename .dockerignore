@@ -12,6 +12,8 @@ htmlcov
 .env.*
 !.env.example
 data/
+secrets/
+benchmark/data/
 *.sqlite3
 *.db
 docs/

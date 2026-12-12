@@ -51,6 +51,8 @@ coverage.xml
 
 # Docker
 docker-compose.override.yml
+# Production secret files mounted by docker-compose.production.yml
+/secrets/
 
 # Data: only fetched corpora and generated benchmark drafts, not source dirs.
 /data/

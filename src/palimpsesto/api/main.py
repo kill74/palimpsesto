@@ -31,6 +31,7 @@ snapshot taken at import time reports ``environment="production"``.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import secrets
 from collections.abc import AsyncGenerator
@@ -110,7 +111,15 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
 
 
 # Read once at import: toggling docs at runtime is not a supported mode.
-_is_production = settings.environment.lower() == "production"
+_is_production = settings.environment.lower() in {"production", "staging"}
+
+if _is_production:
+    # Fail fast at construction too, not only in the lifespan: serving
+    # with `--lifespan off` or mounting the app embedded must not skip
+    # the production hardening checks entirely.
+    from palimpsesto.api.auth import fail_fast_if_insecure_production
+
+    fail_fast_if_insecure_production()
 
 app = FastAPI(
     title="Palimpsesto",
@@ -123,14 +132,18 @@ app = FastAPI(
     openapi_url=None if _is_production else "/openapi.json",
 )
 
+# Middleware execution order is reverse addition order (last added runs
+# outermost): CORS -> Metrics -> RateLimit -> Tracing -> app. Metrics
+# sits OUTSIDE rate limiting so 429 rejections are recorded/traced
+# instead of vanishing from the telemetry they exist to explain.
 # Tracing is a no-op unless PALIMPSESTO_OTEL_ENABLED and the [otel] extra.
 app.add_middleware(TracingMiddleware)
 
-# Recording is always on; only the /metrics exposition endpoint is gated.
-app.add_middleware(MetricsMiddleware)
-
 # Per-client limiting; passes through untouched while disabled (default).
 app.add_middleware(RateLimitMiddleware)
+
+# Recording is always on; only the /metrics exposition endpoint is gated.
+app.add_middleware(MetricsMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,  # `PALIMPSESTO_CORS_ORIGINS`; restrict in production
@@ -232,8 +245,21 @@ async def metrics_endpoint(
         bearer_token = ""
         if authorization and authorization.lower().startswith("bearer "):
             bearer_token = authorization[7:].strip()
-        bearer_match = secrets.compare_digest(bearer_token, expected) if bearer_token else False
-        header_match = secrets.compare_digest(x_api_key, expected) if x_api_key else False
+
+        def _key_matches(provided: str) -> bool:
+            """Constant-time metrics-key check tolerating non-ASCII."""
+            # Hash both sides: compare_digest on str raises TypeError
+            # for non-ASCII credentials (latin-1 header bytes), which
+            # turned garbage keys into 500s instead of 401s.
+            if not provided:
+                return False
+            return secrets.compare_digest(
+                hashlib.sha256(provided.encode("utf-8")).digest(),
+                hashlib.sha256(expected.encode("utf-8")).digest(),
+            )
+
+        bearer_match = _key_matches(bearer_token)
+        header_match = _key_matches(x_api_key or "")
         if not (bearer_match or header_match):
             raise HTTPException(
                 status_code=401,

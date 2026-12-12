@@ -43,6 +43,7 @@ import hashlib
 import re
 import unicodedata
 from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
 from enum import Enum
 
 from palimpsesto.llm.nli import NLIClassifier
@@ -96,15 +97,17 @@ class ChangeClassification:
 # --- Regexes ------------------------------------------------------------
 
 # Numbers: integers + decimals (PT comma or EN dot) + optional ordinal
-# suffix (º/ª/°) + optional %. Number-words (PT) map to the same canonical
-# digit strings (see `_NUMBER_WORDS`), so "dois dias" vs "2 dias" does not
-# differ by signature.
-_NUMBER_RE = re.compile(r"\d+(?:[.,]\d+)?[ºª°]?%?")
+# suffix (º/ª/°) + optional %. PT thousands groups ("1.000.000") are a
+# single token — without the first alternative "1.000.000" tokenized as
+# "1.000" + "000". Number-words (PT) map to the same canonical digit
+# strings (see `_NUMBER_WORDS`), so "dois dias" vs "2 dias" does not
+# differ by signature. "um"/"uma" are deliberately absent: they are the
+# indefinite articles, so counting them as the numeral 1 made any
+# article swap ("um pedido" -> "o pedido") force a meaning-change.
+_NUMBER_RE = re.compile(r"(?:\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:[.,]\d+)?)[ºª°]?%?")
 
 _NUMBER_WORDS = {
     "zero": "0",
-    "um": "1",
-    "uma": "1",
     "dois": "2",
     "duas": "2",
     "três": "3",
@@ -258,16 +261,41 @@ def extract_negations(text: str) -> list[str]:
     return [m.group(0).lower() for m in _NEGATION_RE.finditer(text)]
 
 
-def _canonical_number(token: str) -> str:
-    """Canonicalize a numeric token for equality comparison.
+_DATE_ISO_TOKEN_RE = re.compile(r"^(\d{4})-(\d{1,2})-(\d{1,2})$")
+_DATE_DMY_TOKEN_RE = re.compile(r"^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4})$")
+_PT_THOUSANDS_RE = re.compile(r"^\d{1,3}(?:\.\d{3})+(?:,\d+)?$")
 
-    Lowercases and maps the PT decimal comma to a dot, then strips a
-    trailing ordinal/percent suffix — so `"22,5%"`, `"22.5"` and
-    `"22,5º"` canonicalize identically. By design this also makes
-    `"50%"` equal to `"50"`; the percent sign is not part of the
-    signature.
+
+def _canonical_number(token: str) -> str:
+    """Canonicalize a numeric/date token for equality comparison.
+
+    Lowercases, strips a trailing ordinal/percent suffix, and normalizes
+    equivalent spellings to one form: PT decimal comma -> dot
+    (`"22,5%"` == `"22.5"` == `"22,5º"`), PT thousands separators removed
+    (`"1.000"` == `"1000"`), leading zeros / trailing decimal zeros
+    dropped (`"007"` == `"7"`, `"22.50"` == `"22.5"`), and dates parsed
+    to zero-padded ISO so `"01/09/2024"`, `"1/9/2024"` and `"2024-9-1"`
+    all canonicalize to `"2024-09-01"`. Without this, equivalent
+    formats looked like different values and forced false
+    meaning-changed / numeric-conflict verdicts. By design `"50%"`
+    equals `"50"`; the percent sign is not part of the signature.
     """
-    return token.strip().lower().replace(",", ".").rstrip("ºª°%")
+    t = token.strip().lower().rstrip("ºª°%")
+    m = _DATE_ISO_TOKEN_RE.match(t)
+    if m:
+        year, month, day = (int(g) for g in m.groups())
+        if 1 <= month <= 12 and 1 <= day <= 31:
+            return f"{year:04d}-{month:02d}-{day:02d}"
+    m = _DATE_DMY_TOKEN_RE.match(t)
+    if m:
+        day, month, year = (int(g) for g in m.groups())
+        if 1 <= month <= 12 and 1 <= day <= 31:
+            return f"{year:04d}-{month:02d}-{day:02d}"
+    t = t.replace(".", "").replace(",", ".") if _PT_THOUSANDS_RE.match(t) else t.replace(",", ".")
+    try:
+        return format(Decimal(t).normalize(), "f")
+    except InvalidOperation:
+        return t
 
 
 def _numeric_key(tokens: list[str]) -> list[str]:

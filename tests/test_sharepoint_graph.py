@@ -17,6 +17,7 @@ from palimpsesto.connectors.sharepoint import (
     _parse_dt,
     normalize_item,
 )
+from tests.conftest import skip_or_fail_db
 
 BASE = "https://graph.microsoft.com/v1.0/sites/s1/drives/d1"
 ITEM = {
@@ -210,7 +211,7 @@ async def test_db_sync_state_roundtrip_and_tenant_scope() -> None:
         async with db.engine.begin() as conn:
             await conn.execute(text("SELECT 1"))
     except Exception:  # noqa: BLE001
-        pytest.skip("no real database available")
+        skip_or_fail_db("no real database available")
     engine = create_async_engine(
         "postgresql+asyncpg://migrator:migrator_dev@localhost:5432/palimpsesto"
     )

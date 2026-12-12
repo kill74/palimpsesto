@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from datetime import UTC, datetime
 from typing import Any
 
@@ -45,6 +46,24 @@ _RESERVED = {
     "message",
     "asctime",
 }
+
+_SENSITIVE_MARKERS = ("key", "secret", "token", "password", "passwd", "authorization")
+
+
+def _looks_sensitive(key: str) -> bool:
+    """True for extra-field names that look like credentials."""
+    lowered = key.lower()
+    return any(marker in lowered for marker in _SENSITIVE_MARKERS)
+
+
+_SECRET_VALUE_RE = re.compile(
+    r"(?i)\b(api[_-]?key|secret|password|passwd|token|authorization)\b(\s*[:=]\s*)\S+"
+)
+
+
+def _redact_secrets(text: str) -> str:
+    """Redact ``key=value``-shaped credential values inside free text."""
+    return _SECRET_VALUE_RE.sub(r"\1\2***", text)
 
 
 class JsonFormatter(logging.Formatter):
@@ -77,17 +96,25 @@ class JsonFormatter(logging.Formatter):
             "timestamp": datetime.fromtimestamp(record.created, tz=UTC).isoformat(),
             "level": record.levelname,
             "logger": record.name,
-            "message": record.getMessage(),
+            "message": _redact_secrets(record.getMessage()),
         }
         if record.exc_info:
-            payload["exception"] = self.formatException(record.exc_info)
+            payload["exception"] = _redact_secrets(self.formatException(record.exc_info))
         for key, value in record.__dict__.items():
-            if key not in _RESERVED and not key.startswith("_"):
+            if key in _RESERVED or key.startswith("_"):
+                continue
+            if key in payload:
+                # Caller extras must never overwrite the stable fields
+                # (timestamp/level/logger/message/exception).
+                continue
+            if _looks_sensitive(key):
+                value = "***"
+            else:
                 try:
                     json.dumps(value)
                 except (TypeError, ValueError):
                     value = repr(value)
-                payload[key] = value
+            payload[key] = value
         return json.dumps(payload, ensure_ascii=False, default=str)
 
 

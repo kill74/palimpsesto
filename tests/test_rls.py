@@ -115,14 +115,26 @@ async def test_verify_rls_binding_passes_when_bound() -> None:
             _scalar_result(True),  # rls_bypass role provisioned
             _scalar_result(False),  # this role does not bypass
             _all_result([(name,) for name in tables]),
+            # every tenant table has RLS ENABLED + FORCED
+            _all_result([(name, True, True) for name in tables]),
+            # every policy actually tests the app.tenant_id GUC
+            _all_result(
+                [
+                    (name, "tenant_id::text = NULLIF(current_setting('app.tenant_id', true), '')")
+                    for name in tables
+                ]
+            ),
         ],
     )
     assert await verify_rls_binding(session) is None
     # every tenant-scoped table is checked (from the ORM metadata, no hardcoded list)
-    assert tables == sorted(_tenant_tables())
     assert {"chunks", "contradictions", "document_versions", "documents", "audit_log"} <= set(
         tables
     )
+    # ...and the pg_class/pg_policies statements actually ran (not tautology)
+    issued = " ".join(str(call.args[0]) for call in session.execute.await_args_list)
+    assert "relforcerowsecurity" in issued
+    assert "pg_policies" in issued
 
 
 def test_require_rls_config_gated_default_off() -> None:

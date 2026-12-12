@@ -139,6 +139,51 @@ class PoliteClient:
             time.sleep(delay)
         raise PoliteClientError(f"failed to fetch {url}: {last_error}")
 
+    def stream_to_file(self, url: str, target: Path) -> tuple[int, str]:
+        """Stream ``url`` to ``target`` without buffering the body in RAM.
+
+        For multi-GB dumps: ``get`` loads the whole body into memory.
+        Retries transport/5xx failures like ``get`` but never caches.
+
+        Returns:
+            ``(bytes_written, sha256_hex_of_written_bytes)`` so callers
+            can verify integrity without a second read.
+
+        Raises:
+            PoliteClientError: If all retries are exhausted.
+        """
+        last_error = ""
+        for attempt in range(self.max_retries + 1):
+            self._throttle()
+            digest = hashlib.sha256()
+            written = 0
+            try:
+                with (
+                    self._client.stream("GET", url) as response,
+                    target.open("wb") as handle,
+                ):
+                    response.raise_for_status()
+                    for chunk in response.iter_bytes(chunk_size=1024 * 1024):
+                        handle.write(chunk)
+                        digest.update(chunk)
+                        written += len(chunk)
+                return written, digest.hexdigest()
+            except httpx.HTTPStatusError as exc:
+                last_error = f"HTTP {exc.response.status_code}"
+                if exc.response.status_code not in _RETRYABLE:
+                    break
+            except httpx.HTTPError as exc:
+                last_error = f"network error: {exc}"
+            if attempt >= self.max_retries:
+                break
+            delay = self.backoff_base * (2**attempt)
+            delay += random.uniform(0, delay * 0.1)
+            time.sleep(delay)
+        # Never leave a partial file behind: callers treat an existing
+        # target as a completed download (build_corpus exists() check).
+        target.unlink(missing_ok=True)
+        raise PoliteClientError(f"failed to stream {url}: {last_error}")
+
     def _store(
         self,
         response: httpx.Response,

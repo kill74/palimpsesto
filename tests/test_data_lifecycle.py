@@ -27,6 +27,7 @@ from palimpsesto.data_lifecycle import (
 )
 from palimpsesto.db.models import Base
 from palimpsesto.db.session import db
+from tests.conftest import skip_or_fail_db
 
 pytestmark = pytest.mark.integration
 
@@ -49,7 +50,7 @@ async def pg() -> bool:
         async with db.engine.begin() as conn:
             await conn.execute(text("SELECT 1"))
     except Exception:  # noqa: BLE001
-        pytest.skip("no real database available")
+        skip_or_fail_db("no real database available")
     return True
 
 
@@ -59,8 +60,12 @@ async def _seed() -> None:
     try:
         async with engine.begin() as conn:
             await conn.execute(text("TRUNCATE documents CASCADE"))
-            # append-only trigger blocks DELETE even for the owner; TRUNCATE (owner-only) resets
+            # Append-only is now enforced against TRUNCATE too
+            # (statement trigger, migration 012); the owner still
+            # resets the fixture by disabling it inside this tx.
+            await conn.execute(text("ALTER TABLE audit_log DISABLE TRIGGER audit_log_no_truncate"))
             await conn.execute(text("TRUNCATE audit_log RESTART IDENTITY"))
+            await conn.execute(text("ALTER TABLE audit_log ENABLE TRIGGER audit_log_no_truncate"))
             for tenant, valid_to in (("tenant-a", date(2020, 1, 1)), ("tenant-b", None)):
                 doc_id = (
                     await conn.execute(

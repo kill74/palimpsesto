@@ -41,6 +41,7 @@ from typing import Any
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
 from palimpsesto.api.schemas import AskRequest
@@ -88,8 +89,8 @@ def ingest(
     """
     from palimpsesto.ingest.pipeline import IngestionError, IngestionPipeline
 
-    console.print(f"[bold]Ingesting:[/bold] {path}")
-    console.print(f"[bold]Document:[/bold] {doc}")
+    console.print(f"[bold]Ingesting:[/bold] {escape(str(path))}")
+    console.print(f"[bold]Document:[/bold] {escape(doc)}")
     console.print(f"[bold]Valid from:[/bold] {valid_from}")
     if valid_to:
         console.print(f"[bold]Valid to:[/bold] {valid_to}")
@@ -98,6 +99,7 @@ def ingest(
 
     async def run_ingest() -> None:
         """Async body of the `ingest` command."""
+        folder_failure: str | None = None
         async with db.session() as session:
             pipeline = IngestionPipeline(session)
             try:
@@ -121,8 +123,17 @@ def ingest(
                     )
                     console.print(f"[green]✓[/green] Ingested version {version.version_no}")
             except IngestionError as e:
-                console.print(f"[red]✗[/red] Ingestion failed: {e}")
-                raise typer.Exit(1) from None
+                console.print(f"[red]✗[/red] Ingestion failed: {escape(str(e))}")
+                if is_directory:
+                    # ingest_folder only raises after attempting every
+                    # file; the successes are flushed in savepoints and
+                    # must commit — defer the nonzero exit until after
+                    # the session block instead of rolling them back.
+                    folder_failure = str(e)
+                else:
+                    raise typer.Exit(1) from None
+        if folder_failure is not None:
+            raise typer.Exit(1)
 
     asyncio.run(run_ingest())
 
@@ -144,7 +155,7 @@ def ask(
         question: Natural-language question.
         as_of: Optional validity date for temporal filtering.
     """
-    console.print(f"[bold]Question:[/bold] {question}")
+    console.print(f"[bold]Question:[/bold] {escape(question)}")
     if as_of:
         console.print(f"[bold]As of:[/bold] {as_of}")
 
@@ -153,20 +164,21 @@ def ask(
         async with db.session() as session:
             from palimpsesto.api.routes.ask import ask as ask_endpoint
 
-            request = AskRequest(
-                question=question,
-                as_of=as_of,
-                confidence_threshold=None,
-                known_as_of=None,
-            )
-
             try:
+                # Construction inside the try: an overlong question is a
+                # clean exit-1 failure, not a raw validation traceback.
+                request = AskRequest(
+                    question=question,
+                    as_of=as_of,
+                    confidence_threshold=None,
+                    known_as_of=None,
+                )
                 response = await ask_endpoint(request=request, db=session)
                 display_ask_response(response)
             except typer.Exit:
                 raise
             except Exception as e:
-                console.print(f"[red]✗[/red] Ask failed: {e}")
+                console.print(f"[red]✗[/red] Ask failed: {escape(str(e))}")
                 raise typer.Exit(1) from None
             # Degraded 200 (internal_error warning) is still a failure for
             # scripts/CI: exit non-zero instead of reporting success.
@@ -183,8 +195,12 @@ def search(
     as_of: date | None = typer.Option(
         None, "--as-of", help="Date for temporal filtering (YYYY-MM-DD)"
     ),
-    top_k: int = typer.Option(10, "--top-k", "-k", help="Number of results"),
-    min_score: float = typer.Option(0.3, "--min-score", help="Minimum score"),
+    top_k: int | None = typer.Option(
+        None, "--top-k", "-k", min=1, max=100, help="Number of results (default: settings)"
+    ),
+    min_score: float | None = typer.Option(
+        None, "--min-score", min=0.0, max=1.0, help="Minimum score (default: settings)"
+    ),
 ) -> None:
     """Search for relevant chunks and print them as a scored table.
 
@@ -194,10 +210,14 @@ def search(
     Args:
         query: Search text.
         as_of: Optional validity date for temporal filtering.
-        top_k: Maximum results to return (default 10).
-        min_score: Minimum relevance score (default 0.3).
+        top_k: Maximum results to return (default: settings).
+        min_score: Minimum relevance score (default: settings).
     """
-    console.print(f"[bold]Query:[/bold] {query}")
+    from palimpsesto.config import settings
+
+    resolved_top_k = top_k if top_k is not None else settings.retrieval_top_k
+    resolved_min_score = min_score if min_score is not None else settings.retrieval_min_score
+    console.print(f"[bold]Query:[/bold] {escape(query)}")
     if as_of:
         console.print(f"[bold]As of:[/bold] {as_of}")
 
@@ -207,16 +227,21 @@ def search(
             from palimpsesto.api.routes.search import search as search_endpoint
 
             try:
+                # Every route parameter is passed explicitly: the
+                # route's FastAPI Query(...) defaults are not values a
+                # direct function call can rely on.
                 response = await search_endpoint(
                     q=query,
                     as_of=as_of,
-                    top_k=top_k,
-                    min_score=min_score,
+                    top_k=resolved_top_k,
+                    min_score=resolved_min_score,
+                    hybrid_alpha=settings.hybrid_alpha,
+                    known_as_of=None,
                     db=session,
                 )
                 display_search_response(response)
             except Exception as e:
-                console.print(f"[red]✗[/red] Search failed: {e}")
+                console.print(f"[red]✗[/red] Search failed: {escape(str(e))}")
                 raise typer.Exit(1) from None
 
     asyncio.run(run_search())
@@ -244,7 +269,7 @@ def diff(
         to_version: New version number.
         verbose: Print nli_ab/nli_ba/nli_score/similarity/summary.
     """
-    console.print(f"[bold]Document:[/bold] {doc}")
+    console.print(f"[bold]Document:[/bold] {escape(doc)}")
     console.print(f"[bold]From:[/bold] v{from_version} → [bold]To:[/bold] v{to_version}")
 
     async def run_diff() -> None:
@@ -260,7 +285,7 @@ def diff(
             document = result.scalar_one_or_none()
 
             if not document:
-                console.print(f"[red]✗[/red] Document not found: {doc}")
+                console.print(f"[red]✗[/red] Document not found: {escape(doc)}")
                 raise typer.Exit(1) from None
 
             try:
@@ -272,7 +297,7 @@ def diff(
                 )
                 display_diff_response(response, verbose=verbose)
             except Exception as e:
-                console.print(f"[red]✗[/red] Diff failed: {e}")
+                console.print(f"[red]✗[/red] Diff failed: {escape(str(e))}")
                 raise typer.Exit(1) from None
 
     asyncio.run(run_diff())
@@ -315,33 +340,41 @@ def contradictions(
                 try:
                     response = await list_contradictions(
                         status=status,
+                        as_of=None,
+                        skip=0,
+                        limit=100,
                         db=session,
                     )
                     display_contradictions(response, verbose=verbose)
                 except Exception as e:
-                    console.print(f"[red]✗[/red] List failed: {e}")
+                    console.print(f"[red]✗[/red] List failed: {escape(str(e))}")
                     raise typer.Exit(1) from None
 
             elif action in ("confirm", "reject"):
-                if not contradiction_id:
+                if contradiction_id is None:
                     console.print("[red]✗[/red] --id required for confirm/reject")
                     raise typer.Exit(1) from None
 
                 new_status = "confirmada" if action == "confirm" else "rejeitada"
 
                 try:
+                    from types import SimpleNamespace
+
                     await update_contradiction(
                         contradiction_id=contradiction_id,
                         update=ContradictionUpdate(status=new_status),
+                        http_request=SimpleNamespace(  # type: ignore[arg-type]
+                            state=SimpleNamespace(principal=SimpleNamespace(subject="cli"))
+                        ),
                         db=session,
                     )
                     console.print(f"[green]✓[/green] Contradiction {contradiction_id} {new_status}")
                 except Exception as e:
-                    console.print(f"[red]✗[/red] Update failed: {e}")
+                    console.print(f"[red]✗[/red] Update failed: {escape(str(e))}")
                     raise typer.Exit(1) from None
 
             else:
-                console.print(f"[red]✗[/red] Unknown action: {action}")
+                console.print(f"[red]✗[/red] Unknown action: {escape(action)}")
                 raise typer.Exit(1) from None
 
     asyncio.run(run_contradictions())
@@ -370,7 +403,7 @@ def health() -> None:
                 # never swallow a failed DB health check: report AND exit
                 # non-zero so `palimpsesto health` + callers/tests can rely
                 # on it (no silent success when SELECT 1 fails).
-                console.print(f"[red]✗[/red] Database: {e}")
+                console.print(f"[red]✗[/red] Database: {escape(str(e))}")
                 raise
 
             # Check Ollama
@@ -384,7 +417,7 @@ def health() -> None:
                 else:
                     console.print("[yellow]![/yellow] Ollama: not responding")
             except Exception as e:
-                console.print(f"[red]✗[/red] Ollama: {e}")
+                console.print(f"[red]✗[/red] Ollama: {escape(str(e))}")
 
     asyncio.run(run_health())
 
@@ -397,7 +430,9 @@ def display_ask_response(response: Any) -> None:
             the insufficiency notice and stops).
     """
     console.print("\n[bold green]Answer:[/bold green]")
-    console.print(response.answer)
+    # Untrusted text (LLM/document-derived) must never parse as markup:
+    # a stray "[/red]" would crash or silently mangle the output.
+    console.print(response.answer, markup=False)
 
     if response.confidence == "no_evidence":
         console.print("\n[yellow]No sufficient evidence found.[/yellow]")
@@ -416,9 +451,9 @@ def display_ask_response(response: Any) -> None:
 
         for source in response.sources:
             table.add_row(
-                source.document,
+                escape(str(source.document)),
                 str(source.version),
-                source.section or "N/A",
+                escape(source.section or "N/A"),
                 str(source.valid_from),
             )
 
@@ -427,7 +462,7 @@ def display_ask_response(response: Any) -> None:
     if response.warnings:
         console.print("\n[yellow]Warnings:[/yellow]")
         for warning in response.warnings:
-            console.print(f"  • {warning.message}")
+            console.print(f"  • {escape(str(warning.message))}")
 
 
 def display_search_response(response: Any) -> None:
@@ -454,10 +489,10 @@ def display_search_response(response: Any) -> None:
         text_preview = result.text[:80] + "..." if len(result.text) > 80 else result.text
         table.add_row(
             f"{result.score:.3f}",
-            result.document_title,
+            escape(str(result.document_title)),
             str(result.version_no),
-            result.section or "N/A",
-            text_preview,
+            escape(result.section or "N/A"),
+            escape(text_preview),
         )
 
     console.print(table)
@@ -474,7 +509,7 @@ def display_diff_response(response: Any, verbose: bool = False) -> None:
     console.print(
         f"\n[bold]Diff: v{response.version_a.version_no} → v{response.version_b.version_no}[/bold]"
     )
-    console.print(f"[bold]Summary:[/bold] {response.summary}")
+    console.print(f"[bold]Summary:[/bold] {escape(str(response.summary))}")
 
     if not response.changes:
         console.print("\n[green]No changes found.[/green]")
@@ -488,9 +523,9 @@ def display_diff_response(response: Any, verbose: bool = False) -> None:
     for change in response.changes:
         section = change.section_a or change.section_b or "N/A"
         table.add_row(
-            change.change_type,
-            section,
-            change.description,
+            escape(str(change.change_type)),
+            escape(str(section)),
+            escape(str(change.description)),
         )
 
     console.print(table)
@@ -513,13 +548,14 @@ def _show_verbose(response: Any) -> None:
     for change in response.changes:
         sim = change.similarity
         sc = change.nli_score
+        section_label = escape(str(change.section_b or change.section_a))
         console.print(
-            f"  • [cyan]{change.section_b or change.section_a}[/cyan] {change.change_type} "
+            f"  • [cyan]{section_label}[/cyan] {escape(str(change.change_type))} "
             f"nli_ab={change.nli_ab} nli_ba={change.nli_ba} "
             f"nli_score={sc if sc is not None else '—'} similarity={sim if sim is not None else '—'} "
             f"nli_available={change.nli_available} nli_status={change.nli_status} alignment={change.alignment_mode}"
         )
-        console.print(f"    summary={change.summary or 'None'}")
+        console.print(f"    summary={escape(str(change.summary or 'None'))}")
 
 
 def display_contradictions(response: Any, verbose: bool = False) -> None:
@@ -545,8 +581,8 @@ def display_contradictions(response: Any, verbose: bool = False) -> None:
         table.add_row(
             str(c.id),
             f"{c.nli_score:.3f}",
-            c.status,
-            c.reviewed_by or "N/A",
+            escape(str(c.status)),
+            escape(str(c.reviewed_by or "N/A")),
         )
 
     console.print(table)
@@ -589,7 +625,7 @@ def _run_lifecycle(coro_fn: Any) -> Any:
     try:
         return asyncio.run(_wrap())
     except ValueError as exc:
-        console.print(f"[red]✗[/red] {exc}")
+        console.print(f"[red]✗[/red] {escape(str(exc))}")
         raise typer.Exit(1) from exc
 
 
@@ -600,20 +636,34 @@ def data_export(
 ) -> None:
     """Export a tenant's data as JSONL and print its manifest as JSON.
 
-    Runs in a session scoped to `--tenant`; the JSONL file is opened
-    (created/truncated) before the export streams into it.
+    Runs in a session scoped to `--tenant`. The export streams into a
+    sibling temp file that is atomically renamed over `--out` only on
+    success, so a failing export never truncates a previous good one.
 
     Args:
         tenant: Tenant to export (required).
         out: JSONL output file path (required).
     """
+    import os
+    import tempfile
+
     from palimpsesto.data_lifecycle import export_tenant
 
     async def _go() -> dict[str, Any]:
         """Run the export in a tenant-scoped session."""
         async with db.session(tenant_id=tenant) as session:
-            with out.open("w", encoding="utf-8") as handle:
-                return await export_tenant(session, tenant, handle)
+            fd, tmp_name = tempfile.mkstemp(
+                dir=str(out.parent), prefix=f".{out.name}.", suffix=".part"
+            )
+            tmp_path = Path(tmp_name)
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                    manifest = await export_tenant(session, tenant, handle)
+            except BaseException:
+                tmp_path.unlink(missing_ok=True)
+                raise
+            tmp_path.replace(out)
+            return manifest
 
     manifest = _run_lifecycle(_go)
     console.print_json(data=manifest)
@@ -659,7 +709,9 @@ def data_erase(
 @data_app.command("retention")
 def data_retention(
     tenant: str = typer.Option(..., "--tenant"),
-    older_than_days: int = typer.Option(365, "--older-than-days", min=0),
+    older_than_days: int | None = typer.Option(
+        None, "--older-than-days", min=0, help="Retention window in days (default: settings)"
+    ),
     confirm: str | None = typer.Option(None, "--confirm"),
     apply: bool = typer.Option(False, "--apply", help="Apply (default: dry-run)"),
 ) -> None:
@@ -672,17 +724,22 @@ def data_retention(
 
     Args:
         tenant: Tenant to apply retention to (required).
-        older_than_days: Retention window in days (default 365).
+        older_than_days: Retention window in days (default: settings).
         confirm: Confirmation token (see above).
         apply: Actually retire; default False (dry-run).
     """
+    from palimpsesto.config import settings
     from palimpsesto.data_lifecycle import apply_retention
+
+    resolved_days = (
+        older_than_days if older_than_days is not None else settings.retention_default_days
+    )
 
     async def _go() -> dict[str, Any]:
         """Run the retention pass in a tenant-scoped session."""
         async with db.session(tenant_id=tenant) as session:
             return await apply_retention(
-                session, tenant, older_than_days, actor="cli", dry_run=not apply, confirm=confirm
+                session, tenant, resolved_days, actor="cli", dry_run=not apply, confirm=confirm
             )
 
     console.print_json(data=_run_lifecycle(_go))
@@ -695,9 +752,9 @@ app.add_typer(sync_app, name="sync")
 
 @sync_app.command("sharepoint")
 def sync_sharepoint_cmd(
-    site_id: str = typer.Option(..., envvar="PALIMPSESTO_GRAPH_SITE_ID"),
-    drive_id: str = typer.Option(..., envvar="PALIMPSESTO_GRAPH_DRIVE_ID"),
-    tenant: str = typer.Option("default", "--tenant", envvar="PALIMPSESTO_TENANT_ID"),
+    site_id: str | None = typer.Option(None, "--site-id", envvar="PALIMPSESTO_GRAPH_SITE_ID"),
+    drive_id: str | None = typer.Option(None, "--drive-id", envvar="PALIMPSESTO_GRAPH_DRIVE_ID"),
+    tenant: str | None = typer.Option(None, "--tenant", envvar="PALIMPSESTO_TENANT_ID"),
     dry_run: bool = typer.Option(False, "--dry-run", help="Listar sem escrever"),
 ) -> None:
     """Sincroniza uma biblioteca SharePoint via Graph para a ingestão normal.
@@ -724,12 +781,29 @@ def sync_sharepoint_cmd(
     """
     import os
 
+    from palimpsesto.config import settings as app_settings
     from palimpsesto.connectors.graph import GraphClient, GraphError
     from palimpsesto.connectors.sharepoint import DbSyncState, SharePointDeltaSource
     from palimpsesto.ingest.pipeline import IngestionError, IngestionPipeline
     from palimpsesto.ingest.sharepoint_sync import sync_sharepoint
 
-    token = os.environ.get("PALIMPSESTO_GRAPH_TOKEN")
+    # Options/env win; settings (which also read `.env`) fill the gaps,
+    # so PALIMPSESTO_GRAPH_* placed in `.env` works like every other
+    # PALIMPSESTO_* variable instead of crashing/invisible.
+    resolved_site = site_id or app_settings.graph_site_id
+    resolved_drive = drive_id or app_settings.graph_drive_id
+    resolved_tenant = tenant or app_settings.graph_tenant_id or "default"
+    if not resolved_site or not resolved_drive:
+        console.print(
+            "[yellow]Falta site/drive Graph.[/yellow] Define --site-id/--drive-id ou "
+            "PALIMPSESTO_GRAPH_SITE_ID/PALIMPSESTO_GRAPH_DRIVE_ID. Nada foi feito."
+        )
+        raise typer.Exit(2)
+    site_id = resolved_site
+    drive_id = resolved_drive
+    tenant = resolved_tenant
+
+    token = os.environ.get("PALIMPSESTO_GRAPH_TOKEN") or app_settings.graph_token
     if not token:
         console.print(
             "[yellow]Falta o token Graph.[/yellow] Define PALIMPSESTO_GRAPH_TOKEN "
@@ -764,7 +838,7 @@ def sync_sharepoint_cmd(
     try:
         console.print(asyncio.run(_go()))
     except (GraphError, IngestionError) as exc:
-        console.print(f"[red]✗[/red] SharePoint sync failed: {exc}")
+        console.print(f"[red]✗[/red] SharePoint sync failed: {escape(str(exc))}")
         raise typer.Exit(1) from exc
 
 

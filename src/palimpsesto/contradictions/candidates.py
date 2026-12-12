@@ -31,7 +31,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import Any
 
 from sqlalchemy import text
@@ -127,7 +127,13 @@ def _score_candidates(
         Scored `CandidatePair`s in per-chunk enumeration order (the
         caller re-sorts globally); unscorable pairs are retained with
         `similarity=None`.
+
+    Raises:
+        ValueError: If `top_k_per_chunk` is negative (a negative slice
+            would silently drop partners instead of bounding them).
     """
+    if top_k_per_chunk < 0:
+        raise ValueError("top_k_per_chunk must be >= 0")
     embedded_idx = [i for i, c in enumerate(chunks) if c.embedding]
     dims = {len(chunks[i].embedding or []) for i in embedded_idx}
     normalized: Any = None
@@ -195,6 +201,7 @@ async def find_candidates(
     min_similarity: float = DEFAULT_CANDIDATE_MIN_SIMILARITY,
     max_pairs: int = DEFAULT_MAX_PAIRS,
     top_k_per_chunk: int = DEFAULT_TOP_K_PER_CHUNK,
+    known_at: datetime | None = None,
 ) -> CandidateResult:
     """Generate cross-document candidate pairs from versions valid at `as_of`.
 
@@ -209,13 +216,23 @@ async def find_candidates(
         min_similarity: Minimum similarity for scorable pairs.
         max_pairs: Hard cap on returned pairs after global sort.
         top_k_per_chunk: Per-chunk partner bound before the global cap.
+        known_at: Knowledge-time instant; `None` means now (UTC). Only
+            versions believed at `known_at` are candidates, mirroring
+            retrieval's belief filter.
 
     Returns:
         `CandidateResult` with the ranked pairs and the pool/considered/
         returned counts (`n_pairs_considered` is post-top-k).
+
+    Raises:
+        ValueError: If `max_pairs` or `top_k_per_chunk` is negative.
     """
+    if max_pairs < 0:
+        raise ValueError("max_pairs must be >= 0")
+    if top_k_per_chunk < 0:
+        raise ValueError("top_k_per_chunk must be >= 0")
     as_of = as_of or date.today()
-    chunks = await _get_vigent_chunks(session, as_of)
+    chunks = await _get_vigent_chunks(session, as_of, known_at)
 
     result = CandidateResult(n_chunks=len(chunks), as_of=as_of)
 
@@ -239,27 +256,39 @@ async def find_candidates(
     return result
 
 
-async def _get_vigent_chunks(session: AsyncSession, as_of: date) -> list[CandidateChunk]:
+async def _get_vigent_chunks(
+    session: AsyncSession, as_of: date, known_at: datetime | None = None
+) -> list[CandidateChunk]:
     """Load chunks from versions valid at `as_of`, across documents.
 
     Validity is the half-open window ``valid_from <= as_of < valid_to``
     (open-ended when `valid_to` is null) excluding `revogada`
     versions; tenant scoping uses the bound `:tenant_id` parameter
     with the `COALESCE` guard (see `raw_tenant_params`), never string
-    interpolation of values into SQL.
+    interpolation of values into SQL. The knowledge window
+    (``known_from <= known_at < known_to``) mirrors retrieval's belief
+    filter, so knowledge-closed (superseded) versions generate no
+    stale candidates.
 
     Args:
         session: Async session carrying the tenant scope.
         as_of: Validity date to select against.
+        known_at: Knowledge-time instant; `None` means now (UTC).
 
     Returns:
         Chunks ordered by document, version number, then `position`.
         Embeddings stored as JSON text are parsed; unparseable values
         become `None` (such chunks still participate, unscored).
+
+    Raises:
+        ValueError: If ``known_at`` is timezone-naive.
     """
     from palimpsesto.db.session import raw_tenant_params
 
     tenant_params = raw_tenant_params(session)
+    resolved_known_at = known_at or datetime.now(UTC)
+    if resolved_known_at.tzinfo is None:
+        raise ValueError("known_at must be timezone-aware (UTC)")
     query = text("""
         SELECT
             c.id, c.version_id, dv.document_id, d.title, dv.version_no,
@@ -269,11 +298,15 @@ async def _get_vigent_chunks(session: AsyncSession, as_of: date) -> list[Candida
         JOIN documents d ON d.id = dv.document_id
         WHERE dv.valid_from <= :as_of
           AND (dv.valid_to IS NULL OR :as_of < dv.valid_to)
+          AND dv.known_from <= :known_at
+          AND (dv.known_to IS NULL OR :known_at < dv.known_to)
           AND dv.status != 'revogada'
           AND d.tenant_id = COALESCE(:tenant_id, d.tenant_id)
+          AND dv.tenant_id = COALESCE(:tenant_id, dv.tenant_id)
+          AND c.tenant_id = COALESCE(:tenant_id, c.tenant_id)
         ORDER BY dv.document_id, dv.version_no, c.position
     """)
-    params: dict[str, object] = {"as_of": as_of}
+    params: dict[str, object] = {"as_of": as_of, "known_at": resolved_known_at}
     params.update(tenant_params)
     rows = (await session.execute(query, params)).fetchall()
     chunks: list[CandidateChunk] = []
