@@ -53,7 +53,7 @@ docs = [
     "interrogate==1.7.0",
 ]
 nli = [
-    "transformers>=4.40.0",
+    "transformers>=4.40.0,<5",
     "torch>=2.2.0",
 ]
 ratelimit = [

@@ -16,11 +16,10 @@ reported present/absent only).
   not the production default `qwen2.5:14b` (≈9 GB). Transport,
   streaming-free generation path and error degradation are exercised
   identically; model quality is not assessed here.
-- The repo's `nli` extra allows `transformers>=4.40` unbounded.
+- The repo's `nli` extra pins `transformers>=4.40.0,<5`.
   Verification used 4.57.6 (latest 4.x at run time). Transformers
-  5.x was not verified against `nli_transformers.py` — recommend
-  pinning `<5` in the extra or running this harness on 5.x before
-  allowing it.
+  5.x was not verified against `nli_transformers.py`, so it remains
+  excluded until verified on 5.x.
 - Ollama embedding latency (14.9 s first call) is model warm-up on
   CPU; steady-state bge-m3 embeds measured during the ANN benchmark
   were far faster in batches.
