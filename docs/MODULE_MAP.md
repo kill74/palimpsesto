@@ -9,7 +9,7 @@
 | `src/palimpsesto/api/auth.py` | Authentication (none \| api_key \| oidc), principal model, and prod checks. | 13 | 24/24 | — |
 | `src/palimpsesto/api/main.py` | FastAPI application assembly for Palimpsesto. | 5 | 7/7 | — |
 | `src/palimpsesto/api/metrics.py` | Minimal Prometheus-text metrics (no external dependency). | 5 | 11/11 | — |
-| `src/palimpsesto/api/ratelimit.py` | Per-client sliding-window rate limiting (two tiers, 429 on excess). | 19 | 30/30 | — |
+| `src/palimpsesto/api/ratelimit.py` | Per-client sliding-window rate limiting (two tiers, 429 on excess). | 18 | 31/31 | — |
 | `src/palimpsesto/api/rbac.py` | Endpoint authorization: central registry of minimum roles, fail-closed. | 2 | 3/3 | — |
 | `src/palimpsesto/api/routes/__init__.py` | Route aggregator for the REST API. | 0 | 1/1 | — |
 | `src/palimpsesto/api/routes/admin_data.py` | Admin-only data-lifecycle routes: export, erase, retention (admin role). | 6 | 9/9 | — |
@@ -66,7 +66,7 @@
 | `tests/test_annotate.py` | Tests for the human annotation CLI (DA5). State machine only; no human data. | 9 | 10/10 | — |
 | `tests/test_api.py` | Tests for API endpoints. | 42 | 31/81 | — |
 | `tests/test_ask_route.py` | Unit tests for the /ask route with fake retriever/LLM/DB (no network). | 8 | 2/37 | — |
-| `tests/test_audit_regressions.py` | Regression tests for the senior audit fixes (leaks/bugs/perf/security). | 26 | 27/43 | — |
+| `tests/test_audit_regressions.py` | Regression tests for the senior audit fixes (leaks/bugs/perf/security). | 26 | 27/45 | — |
 | `tests/test_auth_oidc.py` | WP1: OIDC/JWT authentication + principal model unit tests. | 54 | 14/65 | — |
 | `tests/test_authz_matrix.py` | WP1-C6: auth matrix parametrized over the OpenAPI route list. | 17 | 6/21 | — |
 | `tests/test_backup_restore.py` | Unit tests for backup/restore helpers (no database). | 4 | 1/5 | — |
@@ -83,7 +83,7 @@
 | `tests/test_contradiction_service_unit.py` | Unit tests for ContradictionService.scan (no DB, no NLI model). | 11 | 5/33 | — |
 | `tests/test_cors.py` | WP2.1 CORS allowlist: production forbids `*` origins; default retrocompatível. | 4 | 1/5 | — |
 | `tests/test_cov_api.py` | Targeted coverage tests for API route/schema error and edge branches. | 35 | 1/127 | — |
-| `tests/test_cov_cli.py` | Coverage-targeted tests for CLI, retrieval, temporal and observability edges. | 49 | 15/123 | — |
+| `tests/test_cov_cli.py` | Coverage-targeted tests for CLI, retrieval, temporal and observability edges. | 53 | 20/131 | — |
 | `tests/test_cov_db.py` | Coverage-targeted tests for db/session, db/models, data_lifecycle, config. | 45 | 12/75 | — |
 | `tests/test_cov_ingest.py` | Coverage tests for ingest pipeline / snapshot / SharePoint sync error paths. | 113 | 5/159 | — |
 | `tests/test_cov_llm.py` | Coverage tests for Graph, SharePoint, LLM client and NLI backends. | 69 | 3/150 | — |
@@ -151,6 +151,7 @@
 | `scripts/__init__.py` | Repository scripts (fetchers, validators, generators). | 0 | 1/1 | — |
 | `scripts/annotation_mutants.py` | Prove which surviving mutants fall only inside type-annotation AST nodes. | 6 | 9/9 | — |
 | `scripts/bench.py` | Reproducible micro-benchmarks (median + IQR, fixed seed, real environment). | 3 | 5/6 | — |
+| `scripts/bench_ratelimit.py` | Benchmark RateLimitMiddleware overhead (current implementation). | 1 | 2/8 | — |
 | `scripts/check_docs_only.py` | Verify a diff changes no executable code — documentation-only proof. | 1 | 10/16 | — |
 | `scripts/check_secrets.py` | Pattern-based secret scan of tracked files (CI + local). | 4 | 5/6 | — |
 | `scripts/data/__init__.py` | Data acquisition layer for Palimpsesto (DA0–DA4). | 0 | 1/1 | — |
