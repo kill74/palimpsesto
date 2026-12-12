@@ -324,6 +324,79 @@ class TestTemporalRetriever:
         assert results[0].version_no == 2
 
     @pytest.mark.asyncio
+    async def test_search_provided_embedding_skips_embed_http(self) -> None:
+        """Vector mode with a precomputed vector never calls `_get_embedding`."""
+        mock_session = AsyncMock()
+        mock_session.info = {}
+        mock_result = MagicMock()
+        mock_result.fetchall.return_value = []
+        mock_session.execute.return_value = mock_result
+        retriever = TemporalRetriever(session=mock_session)
+        with patch.object(
+            TemporalRetriever, "_get_embedding", new=AsyncMock(return_value=[9.9])
+        ) as mock_embed:
+            results = await retriever.search(
+                "férias",
+                hybrid_alpha=1,
+                query_embedding=[0.1] * 1024,
+                query_embedding_provided=True,
+            )
+        mock_embed.assert_not_awaited()
+        assert results == []
+        assert mock_session.execute.await_count == 1
+
+    @pytest.mark.asyncio
+    async def test_search_provided_none_hybrid_degrades_without_http(self) -> None:
+        """Precomputed-unavailable (None) hybrid falls back to BM25, no HTTP."""
+        mock_session = AsyncMock()
+        retriever = TemporalRetriever(session=mock_session)
+        with (
+            patch.object(
+                TemporalRetriever, "_get_embedding", new=AsyncMock(return_value=[9.9])
+            ) as mock_embed,
+            patch.object(
+                TemporalRetriever, "_bm25_search", new=AsyncMock(return_value=[])
+            ) as mock_bm25,
+        ):
+            results = await retriever.search(
+                "férias",
+                hybrid_alpha=0.5,
+                query_embedding=None,
+                query_embedding_provided=True,
+            )
+        mock_embed.assert_not_awaited()
+        mock_bm25.assert_awaited_once()
+        assert results == []
+
+    @pytest.mark.asyncio
+    async def test_search_provided_wrong_dim_vector_returns_empty(self) -> None:
+        """Precomputed vectors are validated like fresh embeds (dim check)."""
+        mock_session = AsyncMock()
+        mock_session.info = {}
+        retriever = TemporalRetriever(session=mock_session)
+        with patch.object(
+            TemporalRetriever, "_get_embedding", new=AsyncMock(return_value=[9.9])
+        ) as mock_embed:
+            results = await retriever.search(
+                "férias",
+                hybrid_alpha=1,
+                query_embedding=[0.1, 0.2],
+                query_embedding_provided=True,
+            )
+        mock_embed.assert_not_awaited()
+        mock_session.execute.assert_not_awaited()
+        assert results == []
+
+    @pytest.mark.asyncio
+    async def test_embed_query_delegates_to_get_embedding(self) -> None:
+        retriever = TemporalRetriever(session=AsyncMock())
+        with patch.object(
+            TemporalRetriever, "_get_embedding", new=AsyncMock(return_value=[1.0])
+        ) as mock_get:
+            assert await retriever.embed_query("férias") == [1.0]
+        mock_get.assert_awaited_once_with("férias")
+
+    @pytest.mark.asyncio
     async def test_get_valid_versions(self) -> None:
         """Test getting valid versions."""
         mock_session = AsyncMock()

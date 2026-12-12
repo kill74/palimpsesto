@@ -95,13 +95,36 @@ async def ask(
 
     try:
         retriever = TemporalRetriever(session=db)
-        results = await retriever.search(
-            query=request.question,
-            as_of=as_of,
-            top_k=10,
-            min_score=confidence_threshold,
-            known_as_of=request.known_as_of,
-        )
+        if retriever.hybrid_alpha != 0:
+            # Embedding HTTP wait must not pin the pooled connection:
+            # commit the (still empty) transaction to release it,
+            # embed, then rebind the transaction-local RLS GUC before
+            # retrieval SQL runs (same pattern as the pre-generation
+            # release below).
+            await db.commit()
+            from palimpsesto.db.session import rebind_rls_tenant
+
+            try:
+                query_embedding = await retriever.embed_query(request.question)
+            finally:
+                await rebind_rls_tenant(db)
+            results = await retriever.search(
+                query=request.question,
+                as_of=as_of,
+                top_k=10,
+                min_score=confidence_threshold,
+                known_as_of=request.known_as_of,
+                query_embedding=query_embedding,
+                query_embedding_provided=True,
+            )
+        else:
+            results = await retriever.search(
+                query=request.question,
+                as_of=as_of,
+                top_k=10,
+                min_score=confidence_threshold,
+                known_as_of=request.known_as_of,
+            )
 
         if not results:
             return AskResponse(

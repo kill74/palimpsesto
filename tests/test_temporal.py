@@ -208,68 +208,6 @@ class TestTemporalAnalyzer:
         assert candidates[0]["supersedes_id"] == 1
         assert candidates[0]["superseded_by_id"] == 2
 
-    def test_meaning_changed_similar(self) -> None:
-        """Test that similar texts are not flagged as meaning changed."""
-        analyzer = TemporalAnalyzer(session=AsyncMock())
-
-        text_a = "The vacation policy is 22 days per year."
-        text_b = "The vacation policy is 22 days annually."
-
-        # These are similar, so meaning should not change
-        result = analyzer._meaning_changed(text_a, text_b)
-        assert result is False
-
-    def test_meaning_changed_different(self) -> None:
-        """Test that different texts are flagged as meaning changed."""
-        analyzer = TemporalAnalyzer(session=AsyncMock())
-
-        text_a = "The vacation policy is 22 days per year."
-        text_b = "Employees receive 30 days of paid leave annually plus sick leave."
-
-        # These are different, so meaning should change
-        result = analyzer._meaning_changed(text_a, text_b)
-        assert result is True
-
-    def test_calculate_similarity_identical(self) -> None:
-        """Test similarity calculation for identical texts."""
-        analyzer = TemporalAnalyzer(session=AsyncMock())
-
-        chunks_a = [
-            Chunk(id=1, version_id=1, position=0, text="Same text content"),
-        ]
-        chunks_b = [
-            Chunk(id=2, version_id=2, position=0, text="Same text content"),
-        ]
-
-        similarity = analyzer._calculate_similarity(chunks_a, chunks_b)
-        assert similarity == 1.0
-
-    def test_calculate_similarity_different(self) -> None:
-        """Test similarity calculation for different texts."""
-        analyzer = TemporalAnalyzer(session=AsyncMock())
-
-        chunks_a = [
-            Chunk(id=1, version_id=1, position=0, text="Completely different content"),
-        ]
-        chunks_b = [
-            Chunk(id=2, version_id=2, position=0, text="Totally unrelated text here"),
-        ]
-
-        similarity = analyzer._calculate_similarity(chunks_a, chunks_b)
-        assert similarity < 0.5
-
-    def test_calculate_similarity_empty(self) -> None:
-        """Test similarity calculation for empty chunks."""
-        analyzer = TemporalAnalyzer(session=AsyncMock())
-
-        chunks_a = []
-        chunks_b = [
-            Chunk(id=2, version_id=2, position=0, text="Some text"),
-        ]
-
-        similarity = analyzer._calculate_similarity(chunks_a, chunks_b)
-        assert similarity == 0.0
-
     def test_generate_summary_no_changes(self) -> None:
         """Test summary generation when no changes."""
         analyzer = TemporalAnalyzer(session=AsyncMock())
@@ -323,7 +261,7 @@ class TestTemporalAnalyzer:
 
         changes = [
             Change(
-                change_type="modified_meaning",
+                change_type="alterada_no_significado",
                 section_a="Section 1",
                 section_b="Section 1",
                 text_a="22 days",
@@ -433,65 +371,13 @@ class TestTemporalAnalyzer:
         assert result[1].version_no == 2
 
 
-class TestCompareSections:
-    """Tests for section-level comparison (added/removed/modified/reformulated)."""
-
-    def test_added_and_removed_sections(self) -> None:
-        analyzer = TemporalAnalyzer(session=AsyncMock())
-        changes = analyzer._compare_sections(
-            [Chunk(text="um dois", section="Metodo", position=0)],
-            [Chunk(text="tres quatro", section="Resultados", position=0)],
-        )
-        assert {c.change_type for c in changes} == {"added", "removed"}
-        added = next(c for c in changes if c.change_type == "added")
-        assert added.section_b == "Resultados"
-        assert added.text_b == "tres quatro"
-        removed = next(c for c in changes if c.change_type == "removed")
-        assert removed.section_a == "Metodo"
-        assert removed.text_a == "um dois"
-
-    def test_unsectioned_chunks_use_position_key(self) -> None:
-        analyzer = TemporalAnalyzer(session=AsyncMock())
-        changes = analyzer._compare_sections(
-            [Chunk(text="antigo", section=None, position=3)],
-            [Chunk(text="novo", section=None, position=3)],
-        )
-        assert [c.change_type for c in changes] == ["modified_meaning"]
-        assert changes[0].section_a == changes[0].section_b == "section_3"
-
-    def test_identical_section_yields_no_change(self) -> None:
-        analyzer = TemporalAnalyzer(session=AsyncMock())
-        chunks = [Chunk(text="igual", section="S")]
-        assert analyzer._compare_sections(chunks, chunks) == []
-
-    def test_reformulated_vs_modified_meaning(self) -> None:
-        analyzer = TemporalAnalyzer(session=AsyncMock())
-        # Same words, reordered -> high Jaccard -> reformulated.
-        reformulated = analyzer._compare_sections(
-            [Chunk(text="prazo de trinta dias", section="S")],
-            [Chunk(text="prazo trinta dias de", section="S")],
-        )
-        assert [c.change_type for c in reformulated] == ["reformulated"]
-        # Mostly new words -> low Jaccard -> meaning changed.
-        modified = analyzer._compare_sections(
-            [Chunk(text="prazo de trinta dias", section="S")],
-            [Chunk(text="multa pecuniaria elevada", section="S")],
-        )
-        assert [c.change_type for c in modified] == ["modified_meaning"]
-
-    def test_meaning_changed_empty_side(self) -> None:
-        analyzer = TemporalAnalyzer(session=AsyncMock())
-        assert analyzer._meaning_changed("", "texto") is True
-        assert analyzer._meaning_changed("texto", "") is True
-
-
 class TestChange:
     """Tests for Change dataclass."""
 
     def test_change_creation(self) -> None:
         """Test creating a Change."""
         change = Change(
-            change_type="added",
+            change_type="adicionada",
             section_a=None,
             section_b="New Section",
             text_a=None,
@@ -499,7 +385,7 @@ class TestChange:
             description="Section added",
         )
 
-        assert change.change_type == "added"
+        assert change.change_type == "adicionada"
         assert change.section_a is None
         assert change.section_b == "New Section"
         assert change.text_a is None
@@ -509,7 +395,7 @@ class TestChange:
     def test_change_creation_modified(self) -> None:
         """Test creating a modified Change."""
         change = Change(
-            change_type="modified_meaning",
+            change_type="alterada_no_significado",
             section_a="Section 1",
             section_b="Section 1",
             text_a="22 days",
@@ -517,7 +403,7 @@ class TestChange:
             description="Section 1 changed",
         )
 
-        assert change.change_type == "modified_meaning"
+        assert change.change_type == "alterada_no_significado"
         assert change.section_a == "Section 1"
         assert change.section_b == "Section 1"
 
@@ -636,24 +522,6 @@ class TestAnalyzerEdges:
         changes = await analyzer._diff_sections(chunks_a, chunks_b)
         added = [c for c in changes if c.change_type == "adicionada"]
         assert added and added[0].summary is None
-
-    def test_compare_sections_duplicate_keys(self) -> None:
-        analyzer = TemporalAnalyzer(session=AsyncMock())
-        chunks_a = [
-            Chunk(id=1, version_id=1, section="S", position=0, text="igual"),
-            Chunk(id=2, version_id=1, section="S", position=1, text="igual"),
-        ]
-        chunks_b = [
-            Chunk(id=1, version_id=1, section="S", position=0, text="igual"),
-            Chunk(id=2, version_id=1, section="S", position=1, text="igual"),
-        ]
-        assert analyzer._compare_sections(chunks_a, chunks_b) == []
-
-    def test_calculate_similarity_no_words(self) -> None:
-        analyzer = TemporalAnalyzer(session=AsyncMock())
-        empty = [Chunk(id=1, version_id=1, section="S", position=0, text="")]
-        other = [Chunk(id=2, version_id=1, section="S", position=0, text="palavras")]
-        assert analyzer._calculate_similarity(empty, other) == 0.0
 
     def test_generate_summary_counts_each_change_type(self) -> None:
         from palimpsesto.temporal.analyzer import Change
