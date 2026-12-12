@@ -373,6 +373,7 @@ def _distinguishing_keywords_differ(old: str, new: str) -> bool:
     new_l = unicodedata.normalize("NFC", new).lower()
 
     def _has_keyword(text: str, keywords: set[str]) -> bool:
+        """True when any keyword appears as a whole word in ``text``."""
         # Word-boundary match: "úteis" must not fire inside "inúteis".
         return any(re.search(rf"(?<!\w){re.escape(k)}(?!\w)", text) for k in keywords)
 

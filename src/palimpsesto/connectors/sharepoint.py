@@ -300,6 +300,7 @@ def normalize_item(raw: dict[str, Any]) -> DriveItem | None:
         return None
 
     def _as_dict(value: Any) -> dict[str, Any]:
+        """Return ``value`` when it is a dict, else an empty dict."""
         return value if isinstance(value, dict) else {}
 
     parent = str(_as_dict(raw.get("parentReference")).get("path") or "")

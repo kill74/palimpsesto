@@ -57,6 +57,8 @@ _PLACEHOLDER_VALUES = {
     "secret_internal_detail_123",
     "super-secret",
     "correct-key",
+    "secret",
+    "winner-tok",
     "s3cret-key",
     "reader-key",
     "wrong-key",
