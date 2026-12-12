@@ -106,7 +106,8 @@ class VersionCreate(BaseModel):
     versions are immutable once created).
     """
 
-    version_no: int = Field(..., ge=1, le=I64_MAX)
+    # PG column is Integer (int4): cap there so 422 beats a 503 at insert.
+    version_no: int = Field(..., ge=1, le=2_147_483_647)
     valid_from: date
     valid_to: date | None = None
     file_path: str = Field(..., max_length=2048, description="Path to the document file")
@@ -325,8 +326,8 @@ class DiffRequest(BaseModel):
     """
 
     document_id: int = Field(..., ge=1, le=I64_MAX)
-    from_version: int = Field(..., ge=1, le=I64_MAX)
-    to_version: int = Field(..., ge=1, le=I64_MAX)
+    from_version: int = Field(..., ge=1, le=2_147_483_647)
+    to_version: int = Field(..., ge=1, le=2_147_483_647)
 
 
 class ChangeResponse(BaseModel):

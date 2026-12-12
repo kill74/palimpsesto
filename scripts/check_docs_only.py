@@ -66,6 +66,20 @@ def _docstring_node(body: list[ast.stmt]) -> ast.Expr | None:
 class _StripDocs(ast.NodeTransformer):
     """Remove docstrings; prune now-empty bodies to Pass; allow metadata kwargs."""
 
+    def __init__(self) -> None:
+        """Track decorator-position calls for metadata stripping."""
+        super().__init__()
+        self._decorator_call_ids: set[int] = set()
+
+    def _collect_decorators(
+        self, node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef
+    ) -> None:
+        """Record id() of every Call inside this node's decorator list."""
+        for decorator in node.decorator_list:
+            for sub in ast.walk(decorator):
+                if isinstance(sub, ast.Call):
+                    self._decorator_call_ids.add(id(sub))
+
     def _clean_body(self, body: list[ast.stmt]) -> list[ast.stmt]:
         node = _docstring_node(body)
         rest = body[1:] if node is not None else body
@@ -77,16 +91,19 @@ class _StripDocs(ast.NodeTransformer):
         return node
 
     def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.FunctionDef:
+        self._collect_decorators(node)
         node.body = self._clean_body(node.body)
         self.generic_visit(node)
         return node
 
     def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> ast.AsyncFunctionDef:
+        self._collect_decorators(node)
         node.body = self._clean_body(node.body)
         self.generic_visit(node)
         return node
 
     def visit_ClassDef(self, node: ast.ClassDef) -> ast.ClassDef:
+        self._collect_decorators(node)
         node.body = self._clean_body(node.body)
         self.generic_visit(node)
         return node
@@ -97,11 +114,7 @@ class _StripDocs(ast.NodeTransformer):
         # `description=`/`summary=` from any attribute call let real
         # code changes hide in arbitrary methods (obj.delete(...)).
         func = node.func
-        is_metadata_call = (
-            isinstance(func, ast.Attribute)
-            and func.attr
-            in {"get", "post", "put", "patch", "delete", "route", "websocket", "websocket_route"}
-        ) or (
+        is_metadata_call = id(node) in self._decorator_call_ids or (
             isinstance(func, ast.Name)
             and func.id in {"Field", "Query", "Path", "Body", "Header", "Cookie", "Depends"}
         )

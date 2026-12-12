@@ -88,6 +88,7 @@ class Snapshot:
         if (
             isinstance(tenant_id, str)
             and tenant_id
+            and len(tenant_id) <= 64
             and re.fullmatch(r"[A-Za-z0-9_.-]+", tenant_id)
             and tenant_id not in {".", ".."}
         ):
@@ -137,6 +138,7 @@ class Snapshot:
         if (
             not filename
             or filename in {".", ".."}
+            or "\x00" in filename
             or "/" in filename
             or "\\" in filename
             or Path(filename).name != filename
@@ -298,11 +300,17 @@ class Snapshot:
             a slot holds several hash-prefixed files (e.g. an orphan from a
             lost race) which one is returned is unspecified, and the file is
             not verified against ``meta.txt``'s recorded hash.
+
+        Raises:
+            SnapshotError: If an id fails validation or the resolved
+                path would escape the snapshots tree.
         """
         self._validate_component_ids(document_id, version_no)
         segment = self._tenant_segment(tenant_id or settings.default_tenant)
         doc_dir = self.snapshots_dir / segment / str(document_id)
         version_dir = doc_dir / f"v{version_no}"
+        if not version_dir.resolve().is_relative_to(self.snapshots_dir.resolve()):
+            raise SnapshotError("snapshot path escapes snapshots tree")
 
         if not version_dir.exists():
             return None
@@ -372,10 +380,16 @@ class Snapshot:
             ``meta.txt`` or without a ``hash:`` line are silently skipped,
             as are ``v``-prefixed directories with a non-numeric suffix, so
             the result reflects recorded metadata, not files on disk.
+
+        Raises:
+            SnapshotError: If the document id fails validation or the
+                resolved path would escape the snapshots tree.
         """
         self._validate_component_ids(document_id, 0)
         segment = self._tenant_segment(tenant_id or settings.default_tenant)
         doc_dir = self.snapshots_dir / segment / str(document_id)
+        if not doc_dir.resolve().is_relative_to(self.snapshots_dir.resolve()):
+            raise SnapshotError("snapshot path escapes snapshots tree")
         if not doc_dir.exists():
             return []
 

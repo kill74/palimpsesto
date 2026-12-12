@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from palimpsesto.config import settings
 from palimpsesto.llm.nli import FakeNLI
 from palimpsesto.temporal.analyzer import TemporalAnalyzer
+from tests.conftest import skip_or_fail_db
 
 
 @pytest_asyncio.fixture
@@ -20,7 +21,7 @@ async def pg_session():
             await conn.execute(__import__("sqlalchemy").text("SELECT 1"))
     except Exception as e:  # noqa: BLE001
         await engine.dispose()
-        pytest.skip(f"no database available: {e}")
+        skip_or_fail_db(f"no database available: {e}")
     factory = async_sessionmaker(bind=engine, class_=AsyncSession, expire_on_commit=False)
     async with factory() as session:
         yield session

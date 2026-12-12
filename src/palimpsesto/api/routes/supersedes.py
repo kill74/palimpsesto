@@ -123,7 +123,7 @@ async def get_supersedes_suggestions(
         while cause is not None:
             if isinstance(cause, SQLAlchemyError):
                 raise HTTPException(status_code=503, detail="supersedes backend unavailable") from e
-            cause = cause.__cause__
+            cause = cause.__cause__ or cause.__context__
         raise HTTPException(status_code=400, detail="supersedes detection failed") from e
     except Exception as exc:
         logger.exception("Supersedes detection failed")

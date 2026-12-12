@@ -177,6 +177,12 @@ async def update_contradiction(
     except InvalidTransitionError as e:
         raise HTTPException(status_code=409, detail=str(e)) from e
 
+    if new_status == contradiction.status:
+        # Idempotent replay: return the row WITHOUT restamping
+        # reviewed_by/reviewed_at (a second editor must not overwrite
+        # the original reviewer's attribution).
+        return contradiction
+
     principal = getattr(http_request.state, "principal", None)
     actor = str(getattr(principal, "subject", None) or "unknown")
     from datetime import datetime

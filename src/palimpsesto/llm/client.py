@@ -48,7 +48,9 @@ from palimpsesto.config import settings
 logger = logging.getLogger(__name__)
 
 _RETRYABLE_STATUS = {429, 500, 502, 503, 504}
-_CONTEXT_MARKER_RE = re.compile(r"-{3,}\s*(?:Context|Question)\s*-{3,}", re.IGNORECASE)
+_CONTEXT_MARKER_RE = re.compile(
+    r"(?im)^[^\S\n]{0,3}(?:-{2,}|[—–_*]{3,})\s*(?:Context|Question)\b[^\n]*$"
+)
 
 
 def _neutralize_context_markers(text: str) -> str:
@@ -262,7 +264,11 @@ async def _post_with_retries(
                     f"HTTP {response.status_code}", request=response.request, response=response
                 )
                 retry_after = response.headers.get("Retry-After", "")
-                if isinstance(retry_after, str) and retry_after.strip().isdigit():
+                if (
+                    isinstance(retry_after, str)
+                    and retry_after.strip().isdigit()
+                    and len(retry_after.strip()) <= 6
+                ):
                     delay = float(min(int(retry_after), 30))
             if attempt < retries:
                 await asyncio.sleep(delay)

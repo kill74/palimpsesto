@@ -345,6 +345,7 @@ def _purge_snapshot_files_sync(paths: list[str]) -> None:
 
 
 _PENDING_PURGE_KEY = "palimpsesto_pending_snapshot_purges"
+_PENDING_PURGE_OUTCOME_KEY = "palimpsesto_pending_snapshot_purge_outcome"
 _PENDING_PURGE_REGISTERED_KEY = "palimpsesto_pending_snapshot_purges_registered"
 
 
@@ -379,18 +380,37 @@ def _defer_snapshot_purge(session: AsyncSession, paths: list[str]) -> None:
     info[_PENDING_PURGE_REGISTERED_KEY] = True
 
     def _after_commit(sess: Session) -> None:
-        """Purge queued snapshot files after a successful commit."""
-        queue: list[str] = list(sess.info.get(_PENDING_PURGE_KEY, []))
-        sess.info[_PENDING_PURGE_KEY] = []
-        if queue:
-            _purge_snapshot_files_sync(queue)
+        """Record that a (possibly nested) commit just happened."""
+        sess.info[_PENDING_PURGE_OUTCOME_KEY] = "commit"
 
     def _after_rollback(sess: Session) -> None:
-        """Discard queued snapshot purges after a rollback."""
-        sess.info[_PENDING_PURGE_KEY] = []
+        """Record that a (possibly nested) rollback just happened."""
+        sess.info[_PENDING_PURGE_OUTCOME_KEY] = "rollback"
+
+    def _after_tx_end(sess: Session, transaction: Any) -> None:
+        """Purge/clear the queue only when the OUTERMOST tx ends.
+
+        Savepoint release/rollback also fire commit/rollback events
+        (with ``transaction.nested`` set); acting then would purge
+        files the outer transaction can still resurrect (or discard
+        purges it may still commit). The outcome recorded by the
+        commit/rollback handlers says which way the outermost
+        transaction went.
+        """
+        if transaction.nested:
+            return
+        outcome = sess.info.pop(_PENDING_PURGE_OUTCOME_KEY, None)
+        if outcome == "commit":
+            queue: list[str] = list(sess.info.get(_PENDING_PURGE_KEY, []))
+            sess.info[_PENDING_PURGE_KEY] = []
+            if queue:
+                _purge_snapshot_files_sync(queue)
+        elif outcome == "rollback":
+            sess.info[_PENDING_PURGE_KEY] = []
 
     event.listen(sync_session, "after_commit", _after_commit)
     event.listen(sync_session, "after_rollback", _after_rollback)
+    event.listen(sync_session, "after_transaction_end", _after_tx_end)
 
 
 async def erase_tenant(

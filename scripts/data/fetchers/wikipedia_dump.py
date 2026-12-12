@@ -231,7 +231,13 @@ def download_dump(
             ``expected_sha256`` (the partial file is removed).
     """
     target.parent.mkdir(parents=True, exist_ok=True)
-    _written, digest = client.stream_to_file(url, target)
+    try:
+        _written, digest = client.stream_to_file(url, target)
+    except BaseException:
+        # Never leave a partial dump behind, whatever client is behind
+        # the stream_to_file contract (callers reuse existing targets).
+        target.unlink(missing_ok=True)
+        raise
     if expected_sha256 is not None and digest.lower() != expected_sha256.lower():
         target.unlink(missing_ok=True)
         raise ValueError(

@@ -148,7 +148,7 @@ async def diff(
         while cause is not None:
             if isinstance(cause, SQLAlchemyError):
                 raise HTTPException(status_code=503, detail="diff backend unavailable") from e
-            cause = cause.__cause__
+            cause = cause.__cause__ or cause.__context__
         raise HTTPException(status_code=400, detail="diff failed") from e
     except Exception as exc:
         logger.exception("Diff failed")

@@ -51,19 +51,26 @@ _SENSITIVE_MARKERS = ("key", "secret", "token", "password", "passwd", "authoriza
 
 
 def _looks_sensitive(key: str) -> bool:
-    """True for extra-field names that look like credentials."""
-    lowered = key.lower()
-    return any(marker in lowered for marker in _SENSITIVE_MARKERS)
+    """True for extra-field names that look like credentials.
+
+    Segment-based (split on ``_``/``-``): ``monkey`` and
+    ``custom_token_count`` are innocent; ``api_key``/``auth_token`` are not.
+    """
+    segments = [s for s in re.split(r"[_\-]+", key.lower()) if s]
+    exact = {"apikey", "key", "secret", "token", "password", "passwd", "authorization", "auth"}
+    return any(segment in exact for segment in segments) and (
+        "token" not in segments or "count" not in segments
+    )
 
 
 _SECRET_VALUE_RE = re.compile(
-    r"(?i)\b(api[_-]?key|secret|password|passwd|token|authorization)\b(\s*[:=]\s*)\S+"
+    r"(?i)(\bBearer\s+)\S+|\b(api[_-]?key|secret|password|passwd|token|authorization)\b(\s*[:=]\s*)\S+"
 )
 
 
 def _redact_secrets(text: str) -> str:
-    """Redact ``key=value``-shaped credential values inside free text."""
-    return _SECRET_VALUE_RE.sub(r"\1\2***", text)
+    """Redact ``key=value`` and ``Bearer <token>`` credential values."""
+    return _SECRET_VALUE_RE.sub(lambda m: (m.group(1) or "") + "***", text)
 
 
 class JsonFormatter(logging.Formatter):

@@ -20,7 +20,10 @@ repos:
     rev: v1.11.2
     hooks:
       - id: mypy
-        args: [--strict, --ignore-missing-imports]
+        # CI parity: pyproject carries strict=true; scope to src/ only
+        # (tests/ are not strict-checked in CI either).
+        files: ^src/palimpsesto/
+        args: [--ignore-missing-imports]
         # Match the CI environment (project deps present) so the hook
         # can actually reproduce the CI typecheck instead of failing
         # on unresolved pydantic/sqlalchemy/fastapi imports.
@@ -34,3 +37,9 @@ repos:
           - pyjwt[crypto]>=2.13
           - pgvector>=0.3
           - typer>=0.12
+          - scipy>=1.13
+          - numpy>=1.26
+          - rich>=13
+          - uvicorn[standard]>=0.30
+          - pdfplumber>=0.11
+          - python-docx>=1.1

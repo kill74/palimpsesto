@@ -922,3 +922,140 @@ async def test_verify_rls_rejects_unforced_or_guc_less_policy() -> None:
     guc_less = [(name, "true") for name in tables]
     with pytest.raises(RuntimeError, match="app.tenant_id"):
         await verify_rls_binding(_session(forced, guc_less))
+
+
+# --------------------------------------------------------------- wave-3 verifier fixes
+
+
+async def test_erase_savepoint_release_then_rollback_keeps_file(tmp_path: Path) -> None:
+    """Savepoint release must not purge; outer rollback keeps rows+file.
+
+    Outer transaction is started with a DML statement (the pysqlite
+    dialect only emits BEGIN before DML, so a SELECT-started outer
+    transaction is the dialect artifact, not production semantics).
+    """
+    from sqlalchemy import insert, text
+    from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+
+    from palimpsesto.data_lifecycle import erase_tenant
+    from palimpsesto.db.models import Base
+
+    data_dir = tmp_path / "data"
+    snap_dir = data_dir / "snapshots" / "seg" / "1" / "v1"
+    snap_dir.mkdir(parents=True)
+    raw_file = snap_dir / "doc.pdf"
+    raw_file.write_bytes(b"%PDF-fake")
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'sp.db'}")
+    orig = settings.data_dir
+    object.__setattr__(settings, "data_dir", data_dir)
+    try:
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        documents = Base.metadata.tables["documents"]
+        versions = Base.metadata.tables["document_versions"]
+        async with AsyncSession(engine) as session:
+            doc_id = (
+                await session.execute(insert(documents).values(title="T", tenant_id="t"))
+            ).inserted_primary_key[0]
+            await session.execute(
+                insert(versions).values(
+                    document_id=doc_id,
+                    tenant_id="t",
+                    version_no=1,
+                    content_hash="a" * 64,
+                    valid_from=date(2024, 1, 1),
+                    status="vigente",
+                    raw_path=str(raw_file),
+                    known_from=datetime(2024, 1, 1, tzinfo=UTC),
+                )
+            )
+            await session.commit()
+            # DML-started outer transaction (see docstring), erase inside
+            # a savepoint, release it, then roll the outer tx back.
+            await session.execute(insert(documents).values(title="marker", tenant_id="t"))
+            async with session.begin_nested():
+                await erase_tenant(session, "t", actor="ops", dry_run=False, confirm="ERASE t")
+            assert raw_file.exists(), "savepoint release must not purge"
+            await session.rollback()
+            titles = (
+                (await session.execute(text("SELECT title FROM documents ORDER BY id")))
+                .scalars()
+                .all()
+            )
+            assert titles == ["T"]
+            assert raw_file.exists(), "outer rollback must keep the snapshot"
+            # Inner savepoint rollback must not discard a later outer purge.
+            await session.execute(insert(documents).values(title="marker2", tenant_id="t"))
+            await erase_tenant(session, "t", actor="ops", dry_run=False, confirm="ERASE t")
+            try:
+                async with session.begin_nested():
+                    raise RuntimeError("inner boom")
+            except RuntimeError:
+                pass
+            await session.commit()
+            assert not raw_file.exists(), "outer commit must purge despite inner rollback"
+    finally:
+        object.__setattr__(settings, "data_dir", orig)
+        await engine.dispose()
+
+
+async def test_tenant_listener_scopes_union_selects(tmp_path: Path) -> None:
+    """UNION/CompoundSelect statements are tenant-scoped like plain selects."""
+    from sqlalchemy import select
+
+    from palimpsesto.db.models import Document
+    from palimpsesto.db.session import Database
+
+    database = Database(f"sqlite+aiosqlite:///{tmp_path / 'union.db'}")
+    try:
+        await database.create_all()
+        async with database.session(tenant_id="tenant-a") as session:
+            session.info["tenant_id"] = "tenant-a"
+            session.add(Document(title="A doc"))
+            await session.flush()
+        async with database.session(tenant_id="tenant-b") as session:
+            session.info["tenant_id"] = "tenant-b"
+            session.add(Document(title="B doc"))
+            await session.flush()
+        async with database.session(tenant_id="tenant-a") as session:
+            session.info["tenant_id"] = "tenant-a"
+            stmt = select(Document.title).union(select(Document.title))
+            titles = (await session.execute(stmt)).scalars().all()
+            assert titles == ["A doc"]
+    finally:
+        await database.close()
+
+
+def test_parse_markdown_fence_length_nesting(tmp_path: Path) -> None:
+    """```` ``` ```` inside a ```` ```` ```` block does not close it."""
+    from palimpsesto.ingest.parsing import parse_markdown
+
+    md_file = tmp_path / "len.md"
+    md_file.write_text(
+        "# Top\n\n````md\n```\n# not a heading\necho ok\n````\n\ndepois\n",
+        encoding="utf-8",
+    )
+    parsed = parse_markdown(md_file)
+    assert [s.title for s in parsed.sections] == ["Top"]
+    assert "# not a heading" in parsed.text
+
+
+def test_parse_docx_nested_table_text(tmp_path: Path) -> None:
+    """Nested DOCX table cell text is included, not silently dropped."""
+    from docx import Document as DocxDocument
+
+    from palimpsesto.ingest.parsing import parse_docx
+
+    doc = DocxDocument()
+    doc.add_paragraph("before")
+    outer = doc.add_table(rows=1, cols=1)
+    outer.cell(0, 0).text = "OUTER"
+    nested = outer.cell(0, 0).add_table(rows=1, cols=2)
+    nested.cell(0, 0).text = "NESTED_A"
+    nested.cell(0, 1).text = "NESTED_B"
+    path = tmp_path / "nested.docx"
+    doc.save(str(path))
+
+    parsed = parse_docx(path)
+    assert "OUTER" in parsed.text
+    assert "NESTED_A" in parsed.text and "NESTED_B" in parsed.text

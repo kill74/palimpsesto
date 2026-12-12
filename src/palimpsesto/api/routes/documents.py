@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from pathlib import Path
 from typing import Annotated
 
@@ -371,13 +372,21 @@ def _resolve_ingest_path(raw: str, data_dir: Path, tenant_id: str) -> Path:
             detail for the missing-file case echoes the client-supplied
             ``raw`` value only.
     """
+    # Tenant must be ONE safe path segment. Normalization-equivalents
+    # ("a/../victim", "./victim") resolve to a real tenant dir, so the
+    # resolved-parent comparison below is what actually binds the root
+    # to the claimed tenant (and rejects symlink hops to a sibling).
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.\-]*", tenant_id) or ".." in tenant_id:
+        raise HTTPException(
+            status_code=400,
+            detail="file_path must be within the tenant ingest directory",
+        )
     file_path = Path(raw).resolve()
     allowed_root = (data_dir / tenant_id / "incoming").resolve()
-    # Depth check: the root must be exactly <data_dir>/<tenant>/incoming.
-    # A crafted tenant ("a/../victim", "../victim", "/tmp/evil") resolves
-    # somewhere else under data_dir or outside it entirely; containment
-    # alone would still accept the first of those.
-    if allowed_root.parent.parent != data_dir.resolve():
+    # Depth + identity check: the root must be exactly
+    # <data_dir>/<tenant>/incoming with the tenant segment intact
+    # after resolution (no ".." collapse, no symlink hop).
+    if allowed_root.parent.parent != data_dir.resolve() or allowed_root.parent.name != tenant_id:
         raise HTTPException(
             status_code=400,
             detail="file_path must be within the tenant ingest directory",

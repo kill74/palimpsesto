@@ -298,12 +298,16 @@ def normalize_item(raw: dict[str, Any]) -> DriveItem | None:
     item_id = raw.get("id")
     if not isinstance(item_id, str) or not item_id:
         return None
-    parent = (raw.get("parentReference") or {}).get("path") or ""
+
+    def _as_dict(value: Any) -> dict[str, Any]:
+        return value if isinstance(value, dict) else {}
+
+    parent = str(_as_dict(raw.get("parentReference")).get("path") or "")
     name = str(raw.get("name") or "")
     deleted = "deleted" in raw
     folder = "folder" in raw
-    file_facet = raw.get("file") or {}
-    hashes = file_facet.get("hashes") or {}
+    file_facet = _as_dict(raw.get("file"))
+    hashes = _as_dict(file_facet.get("hashes"))
     return DriveItem(
         item_id=item_id,
         name=name,

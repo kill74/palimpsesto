@@ -63,7 +63,7 @@ test-integration: ## Run integration tests only
 
 test-cov: ## Run tests with coverage
 	@echo "$(YELLOW)Running tests with coverage...$(NC)"
-	pytest tests/ -v --tb=short --cov=palimpsesto --cov-report=term-missing --cov-report=html
+	pytest tests/ -v --tb=short -m "not integration and not llm and not live" --cov=palimpsesto --cov-report=term-missing --cov-report=html
 	@echo "$(GREEN)Coverage report generated$(NC)"
 
 # WP2.7 dependency audit (skips the local editable package itself)

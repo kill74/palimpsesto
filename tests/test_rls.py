@@ -117,10 +117,15 @@ async def test_verify_rls_binding_passes_when_bound() -> None:
             _all_result([(name,) for name in tables]),
             # every tenant table has RLS ENABLED + FORCED
             _all_result([(name, True, True) for name in tables]),
-            # every policy actually tests the app.tenant_id GUC
+            # every policy actually tests the app.tenant_id GUC, no extras
             _all_result(
                 [
-                    (name, "tenant_id::text = NULLIF(current_setting('app.tenant_id', true), '')")
+                    (
+                        name,
+                        "tenant_isolation",
+                        "tenant_id::text = NULLIF(current_setting('app.tenant_id', true), '')",
+                        "",
+                    )
                     for name in tables
                 ]
             ),

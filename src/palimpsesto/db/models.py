@@ -145,6 +145,15 @@ class Document(Base):
     __tablename__ = "documents"
     __table_args__ = (
         UniqueConstraint("tenant_id", "title", name="uq_documents_tenant_title"),
+        # One local document per (tenant, remote source identity).
+        Index(
+            "uq_documents_source_uri",
+            "tenant_id",
+            "source_uri",
+            unique=True,
+            postgresql_where=text("source_uri IS NOT NULL"),
+            sqlite_where=text("source_uri IS NOT NULL"),
+        ),
         # Referenced by document_versions' composite tenant FK.
         UniqueConstraint("tenant_id", "id", name="uq_documents_tenant_id_id"),
     )
@@ -399,12 +408,14 @@ class Contradiction(Base):
         Index("ix_contradictions_chunk_b_status", "chunk_b_id", "status"),
         Index("ix_contradictions_tenant_status_created", "tenant_id", "status", "created_at"),
         # DB backstop for the service-level check-then-insert dedup:
-        # concurrent scans cannot create duplicate OPEN rows.
+        # concurrent scans cannot create duplicate OPEN rows. The
+        # COALESCE expression makes NULL-mode rows dedupe too (a plain
+        # unique index treats NULLs as distinct and would let them in).
         Index(
             "uq_contradictions_open_pair",
             "chunk_a_id",
             "chunk_b_id",
-            "mode",
+            text("coalesce(mode, '')"),
             unique=True,
             postgresql_where=text("status IN ('candidata', 'pendente', 'confirmada')"),
             sqlite_where=text("status IN ('candidata', 'pendente', 'confirmada')"),

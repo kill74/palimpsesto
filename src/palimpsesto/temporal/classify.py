@@ -104,7 +104,9 @@ class ChangeClassification:
 # differ by signature. "um"/"uma" are deliberately absent: they are the
 # indefinite articles, so counting them as the numeral 1 made any
 # article swap ("um pedido" -> "o pedido") force a meaning-change.
-_NUMBER_RE = re.compile(r"(?:\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:[.,]\d+)?)[ºª°]?%?")
+_NUMBER_RE = re.compile(
+    r"-?(?:\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:[.,]\d+)?)[ºª°]?%?"
+)
 
 _NUMBER_WORDS = {
     "zero": "0",
@@ -263,7 +265,8 @@ def extract_negations(text: str) -> list[str]:
 
 _DATE_ISO_TOKEN_RE = re.compile(r"^(\d{4})-(\d{1,2})-(\d{1,2})$")
 _DATE_DMY_TOKEN_RE = re.compile(r"^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4})$")
-_PT_THOUSANDS_RE = re.compile(r"^\d{1,3}(?:\.\d{3})+(?:,\d+)?$")
+_PT_THOUSANDS_RE = re.compile(r"^-?\d{1,3}(?:\.\d{3})+(?:,\d+)?$")
+_EN_THOUSANDS_RE = re.compile(r"^-?\d{1,3}(?:,\d{3})+(?:\.\d+)?$")
 
 
 def _canonical_number(token: str) -> str:
@@ -281,17 +284,23 @@ def _canonical_number(token: str) -> str:
     equals `"50"`; the percent sign is not part of the signature.
     """
     t = token.strip().lower().rstrip("ºª°%")
+    # Format-only canonicalization (no range validation): even invalid
+    # dates like 31/02 canonicalize consistently across DMY/ISO forms,
+    # so equivalent spellings still compare equal.
     m = _DATE_ISO_TOKEN_RE.match(t)
     if m:
         year, month, day = (int(g) for g in m.groups())
-        if 1 <= month <= 12 and 1 <= day <= 31:
-            return f"{year:04d}-{month:02d}-{day:02d}"
+        return f"{year:04d}-{month:02d}-{day:02d}"
     m = _DATE_DMY_TOKEN_RE.match(t)
     if m:
         day, month, year = (int(g) for g in m.groups())
-        if 1 <= month <= 12 and 1 <= day <= 31:
-            return f"{year:04d}-{month:02d}-{day:02d}"
-    t = t.replace(".", "").replace(",", ".") if _PT_THOUSANDS_RE.match(t) else t.replace(",", ".")
+        return f"{year:04d}-{month:02d}-{day:02d}"
+    if _EN_THOUSANDS_RE.match(t):
+        t = t.replace(",", "")
+    elif _PT_THOUSANDS_RE.match(t):
+        t = t.replace(".", "").replace(",", ".")
+    else:
+        t = t.replace(",", ".")
     try:
         return format(Decimal(t).normalize(), "f")
     except InvalidOperation:
@@ -333,8 +342,13 @@ def signatures_differ(old: str, new: str) -> bool:
     if old_nums != new_nums:
         return True
 
-    old_neg = sorted(extract_negations(old))
-    new_neg = sorted(extract_negations(new))
+    def _fold(token: str) -> str:
+        """Accent-fold a negation marker (``não`` == ``nao`` for signatures)."""
+        decomposed = unicodedata.normalize("NFKD", token)
+        return "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+
+    old_neg = sorted(_fold(t) for t in extract_negations(old))
+    new_neg = sorted(_fold(t) for t in extract_negations(new))
     if len(old_neg) != len(new_neg):
         return True
     if old_neg != new_neg:
@@ -357,9 +371,14 @@ def _distinguishing_keywords_differ(old: str, new: str) -> bool:
     """
     old_l = unicodedata.normalize("NFC", old).lower()
     new_l = unicodedata.normalize("NFC", new).lower()
+
+    def _has_keyword(text: str, keywords: set[str]) -> bool:
+        # Word-boundary match: "úteis" must not fire inside "inúteis".
+        return any(re.search(rf"(?<!\w){re.escape(k)}(?!\w)", text) for k in keywords)
+
     for group_x, group_y in _DISTINGUISHING_PAIRS:
-        if (any(k in old_l for k in group_x) and any(k in new_l for k in group_y)) or (
-            any(k in old_l for k in group_y) and any(k in new_l for k in group_x)
+        if (_has_keyword(old_l, group_x) and _has_keyword(new_l, group_y)) or (
+            _has_keyword(old_l, group_y) and _has_keyword(new_l, group_x)
         ):
             return True
     return False

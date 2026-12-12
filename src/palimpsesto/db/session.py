@@ -136,7 +136,9 @@ def _tenant_scope_selects(execute_state: ORMExecuteState) -> None:
     if not execute_state.is_select:
         return
 
-    if not isinstance(statement, Select):
+    from sqlalchemy.sql.selectable import CompoundSelect
+
+    if not isinstance(statement, (Select, CompoundSelect)):
         return
 
     # Entities in this statement (and nested selects) that carry a
@@ -603,16 +605,24 @@ async def verify_rls_binding(session: AsyncSession) -> None:
     policy_rows = (
         await session.execute(
             text(
-                "SELECT tablename, coalesce(qual, '') FROM pg_policies "
-                "WHERE policyname = 'tenant_isolation' AND schemaname = 'public'"
-            )
+                "SELECT tablename, policyname, coalesce(qual, ''), coalesce(with_check, '') "
+                "FROM pg_policies WHERE schemaname = 'public' AND tablename = ANY(:tables)"
+            ),
+            {"tables": sorted(tenant_tables)},
         )
     ).all()
-    bad_policies = sorted(str(row[0]) for row in policy_rows if "app.tenant_id" not in str(row[1]))
+    bad_policies = sorted(
+        f"{row[0]}({row[1]})"
+        for row in policy_rows
+        if str(row[1]) != "tenant_isolation"
+        or "app.tenant_id" not in str(row[2])
+        or (str(row[3]) and "app.tenant_id" not in str(row[3]))
+    )
     if bad_policies:
         raise RuntimeError(
-            "PALIMPSESTO_REQUIRE_RLS: tenant_isolation policy does not test "
-            f"the app.tenant_id GUC on {', '.join(bad_policies)}"
+            "PALIMPSESTO_REQUIRE_RLS: unexpected or permissive policies on tenant "
+            f"tables (extra policies, or qual/with_check not testing the "
+            f"app.tenant_id GUC): {', '.join(bad_policies)}"
         )
 
 

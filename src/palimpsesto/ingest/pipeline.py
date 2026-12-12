@@ -450,14 +450,11 @@ class IngestionPipeline:
         """
         from sqlalchemy import select
 
-        result = await self.session.execute(select(Document).where(Document.title == title))
-        document = result.scalar_one_or_none()
-
-        if document is None and source_uri:
-            # Rename/move resolution: the same source under a new title
-            # is the same document. Only a unique source_uri match is
-            # adopted, and the rename happens in a savepoint so a title
-            # collision cannot poison the caller's transaction.
+        document = None
+        if source_uri:
+            # Identity by source_uri FIRST: a renamed/moved source item
+            # must land in ITS document, never merge into an unrelated
+            # document that happens to own the new title.
             uri_result = await self.session.execute(
                 select(Document).where(Document.source_uri == source_uri)
             )
@@ -465,19 +462,37 @@ class IngestionPipeline:
             if len(matches) == 1:
                 document = matches[0]
                 if document.title != title:
-                    old_title = document.title
-                    try:
-                        async with self.session.begin_nested():
-                            document.title = title
-                            await self.session.flush()
-                    except IntegrityError:
-                        document.title = old_title
+                    # Rename only when the new title is free in this
+                    # tenant scope; on collision keep the old title and
+                    # still ingest into the uri-matched document.
+                    owner = (
+                        await self.session.execute(select(Document).where(Document.title == title))
+                    ).scalar_one_or_none()
+                    if owner is None:
+                        old_title = document.title
+                        try:
+                            async with self.session.begin_nested():
+                                document.title = title
+                                await self.session.flush()
+                        except IntegrityError:
+                            document.title = old_title
+                            logger.warning(
+                                "source_uri %s rename to %r conflicts; keeping %r",
+                                source_uri,
+                                title,
+                                old_title,
+                            )
+                    else:
                         logger.warning(
-                            "source_uri %s rename to %r conflicts; keeping %r",
+                            "source_uri %s matched document %r but title %r is owned "
+                            "by another document; keeping original title",
                             source_uri,
+                            document.title,
                             title,
-                            old_title,
                         )
+        if document is None:
+            result = await self.session.execute(select(Document).where(Document.title == title))
+            document = result.scalar_one_or_none()
 
         if document is None:
             try:

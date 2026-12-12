@@ -553,7 +553,7 @@ def _show_verbose(response: Any) -> None:
             f"  • [cyan]{section_label}[/cyan] {escape(str(change.change_type))} "
             f"nli_ab={change.nli_ab} nli_ba={change.nli_ba} "
             f"nli_score={sc if sc is not None else '—'} similarity={sim if sim is not None else '—'} "
-            f"nli_available={change.nli_available} nli_status={change.nli_status} alignment={change.alignment_mode}"
+            f"nli_available={change.nli_available} nli_status={escape(str(change.nli_status))} alignment={escape(str(change.alignment_mode))}"
         )
         console.print(f"    summary={escape(str(change.summary or 'None'))}")
 
@@ -591,9 +591,9 @@ def display_contradictions(response: Any, verbose: bool = False) -> None:
         console.print("\n[bold]Sinais:[/bold]")
         for c in response.contradictions:
             console.print(
-                f"  • id={c.id} nli_score={c.nli_score} mode={c.nli_status or '—'}/{getattr(c, 'mode', None) or '—'} "
-                f"nli_status={getattr(c, 'nli_status', None) or '—'} as_of={getattr(c, 'as_of', None) or '—'} "
-                f"signals={getattr(c, 'signals', None)}"
+                f"  • id={c.id} nli_score={c.nli_score} mode={escape(str(c.nli_status or '—'))}/{escape(str(getattr(c, 'mode', None) or '—'))} "
+                f"nli_status={escape(str(getattr(c, 'nli_status', None) or '—'))} as_of={escape(str(getattr(c, 'as_of', None) or '—'))} "
+                f"signals={escape(str(getattr(c, 'signals', None)))}"
             )
 
 

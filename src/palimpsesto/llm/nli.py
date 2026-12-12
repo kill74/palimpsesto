@@ -118,7 +118,7 @@ def normalize_label(raw: str | None) -> NLILabel:
     Returns:
         One of `"entailment"`, `"contradiction"`, `"neutral"`.
     """
-    if not raw:
+    if not raw or not isinstance(raw, str):
         return DEFAULT_FALLBACK_LABEL
     key = raw.strip().lower()
     return _LABEL_ALIASES.get(key, DEFAULT_FALLBACK_LABEL)
@@ -145,6 +145,10 @@ def split_sentences(text: str, max_chars: int = DEFAULT_MAX_INPUT_CHARS) -> list
     # Clamp instead of raising: predict() promises never-raise, and a
     # configured max_chars<=0 would otherwise crash range() here (or
     # silently truncate from the end for negative values).
+    try:
+        max_chars = int(max_chars)
+    except (TypeError, ValueError):
+        max_chars = DEFAULT_MAX_INPUT_CHARS
     max_chars = max(1, max_chars)
     text = text.strip()
     if not text:
@@ -277,8 +281,10 @@ class NLIResult:
             numeric_score = math.nan
         if isinstance(self.score, bool) or not math.isfinite(numeric_score):
             object.__setattr__(self, "score", 0.0)
-        elif not 0.0 <= numeric_score <= 1.0:
-            object.__setattr__(self, "score", max(0.0, min(1.0, numeric_score)))
+        elif not isinstance(self.score, float):
+            object.__setattr__(self, "score", float(numeric_score))
+        if isinstance(self.score, float) and not 0.0 <= self.score <= 1.0:
+            object.__setattr__(self, "score", max(0.0, min(1.0, self.score)))
 
 
 @runtime_checkable
@@ -575,14 +581,20 @@ def _parse_nli_json(text: str) -> NLIResult:
         return NLIResult(
             label=DEFAULT_FALLBACK_LABEL, score=0.0, raw_label=None, nli_status=UNAVAILABLE
         )
-    score = data.get("score", data.get("confidence", 0.5))
+    _score_key = "score" if "score" in data else "confidence" if "confidence" in data else None
+    score = data.get(_score_key) if _score_key else 0.5
     if isinstance(score, bool):
         return NLIResult(
             label=DEFAULT_FALLBACK_LABEL, score=0.0, raw_label=None, nli_status=UNAVAILABLE
         )
+    if _score_key is not None and (score is None or isinstance(score, (list, dict))):
+        return NLIResult(
+            label=DEFAULT_FALLBACK_LABEL, score=0.0, raw_label=None, nli_status=UNAVAILABLE
+        )
     try:
-        score_f = float(score) if score is not None else 0.5
+        score_f = float(score)  # type: ignore[arg-type]
     except (TypeError, ValueError):
+        # Forgiving for plain non-numeric strings (documented 0.5 default).
         score_f = 0.5
     if not math.isfinite(score_f):
         # Python json accepts NaN/Infinity; clamped NaN became a

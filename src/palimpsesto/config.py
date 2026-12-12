@@ -41,7 +41,8 @@ def _dotenv_lookup(key: str) -> str | None:
     try:
         from dotenv import dotenv_values
 
-        value = dotenv_values(".env").get(key)
+        values = {str(k).lower(): v for k, v in dotenv_values(".env").items()}
+        value = values.get(key.lower())
     except Exception:  # noqa: BLE001 - .env is optional; env/defaults still apply
         return None
     return value or None
@@ -286,6 +287,24 @@ class Settings(BaseSettings):
         """Reject an empty ``data_dir`` instead of collapsing to cwd."""
         if isinstance(value, str) and not value.strip():
             raise ValueError("data_dir must not be empty")
+        return value
+
+    @field_validator("default_tenant", mode="after")
+    @classmethod
+    def _validate_default_tenant(cls, value: str) -> str:
+        """Reject traversal-shaped default tenants.
+
+        The default tenant becomes a filesystem path segment (ingest
+        roots, snapshots) for none/api_key principals, so it gets the
+        same single-segment discipline as OIDC tenant claims.
+        """
+        import re as _re
+
+        if not _re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.\-]*", value) or ".." in value:
+            raise ValueError(
+                "default_tenant must be a single segment of [A-Za-z0-9_.-] "
+                f"without '..', got {value!r}"
+            )
         return value
 
     @field_validator("ollama_base_url", mode="after")

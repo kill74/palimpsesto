@@ -258,8 +258,14 @@ async def sync_sharepoint(
                 # the key. Only permanent per-item failures dead-letter.
                 from sqlalchemy.exc import SQLAlchemyError
 
-                cause = exc.__cause__
-                if isinstance(cause, (SQLAlchemyError, OSError)):
+                cause: BaseException | None = exc
+                transient = False
+                while cause is not None:
+                    if isinstance(cause, (SQLAlchemyError, OSError)):
+                        transient = True
+                        break
+                    cause = cause.__cause__ or cause.__context__
+                if transient:
                     raise
                 logger.warning(
                     "Dead-lettering version %s of item %s: %s",

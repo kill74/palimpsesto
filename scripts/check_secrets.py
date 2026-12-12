@@ -55,6 +55,7 @@ _PLACEHOLDER_VALUES = {
     "migrator_password",
     "app_password",
     "secret_internal_detail_123",
+    "super-secret",
     "correct-key",
     "s3cret-key",
     "reader-key",

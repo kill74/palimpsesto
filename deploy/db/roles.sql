@@ -22,6 +22,9 @@ ALTER DEFAULT PRIVILEGES FOR ROLE migrator IN SCHEMA public GRANT USAGE, SELECT 
 -- Cover tables that already exist if this runs after migrations:
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO app;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO app;
+-- Cover tables that already exist if this runs after migrations:
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO app;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO app;
 
 -- Verify: app must NOT be able to bypass RLS.
 --   SELECT pg_has_role('app', 'rls_bypass', 'member');  -- must be false

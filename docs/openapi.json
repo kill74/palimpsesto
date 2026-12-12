@@ -533,13 +533,13 @@
             "type": "integer"
           },
           "from_version": {
-            "maximum": 9.223372036854776e+18,
+            "maximum": 2147483647.0,
             "minimum": 1.0,
             "title": "From Version",
             "type": "integer"
           },
           "to_version": {
-            "maximum": 9.223372036854776e+18,
+            "maximum": 2147483647.0,
             "minimum": 1.0,
             "title": "To Version",
             "type": "integer"
@@ -1161,7 +1161,7 @@
             "title": "Valid To"
           },
           "version_no": {
-            "maximum": 9.223372036854776e+18,
+            "maximum": 2147483647.0,
             "minimum": 1.0,
             "title": "Version No",
             "type": "integer"
@@ -1754,6 +1754,7 @@
             "schema": {
               "default": 0,
               "description": "Skip count",
+              "maximum": 9223372036854775807,
               "minimum": 0,
               "title": "Skip",
               "type": "integer"
@@ -2254,6 +2255,7 @@
             "required": false,
             "schema": {
               "default": 0,
+              "maximum": 9223372036854775807,
               "minimum": 0,
               "title": "Skip",
               "type": "integer"
@@ -2577,6 +2579,7 @@
             "required": false,
             "schema": {
               "default": 0,
+              "maximum": 9223372036854775807,
               "minimum": 0,
               "title": "Skip",
               "type": "integer"

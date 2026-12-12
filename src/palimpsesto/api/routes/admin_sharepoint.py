@@ -81,7 +81,9 @@ async def trigger_sync(
     actor = _enforce_tenant(http_request, request.tenant)
     request_id = uuid4().hex
     scope = f"{request.site_id}/{request.drive_id}"
-    token = os.environ.get("PALIMPSESTO_GRAPH_TOKEN")
+    from palimpsesto.config import settings as _settings
+
+    token = os.environ.get("PALIMPSESTO_GRAPH_TOKEN") or _settings.graph_token
     if not token:
         await write_audit(
             db,

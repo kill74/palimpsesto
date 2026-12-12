@@ -105,12 +105,20 @@ def gate_b8_annotations(args: argparse.Namespace) -> None:
             annotator = str(pair.get("annotator") or "")
             pair_id = str(pair.get("id"))
             review = state.get("reviews", {}).get(pair_id, {})
+            try:
+                from datetime import date as _date
+
+                _date.fromisoformat(str(pair.get("date") or ""))
+                date_ok = True
+            except ValueError:
+                date_ok = False
             if (
                 pair.get("label_source") == "human_verified"
                 and not pair.get("synthetic")
                 and annotator
+                and annotator == str(review.get("annotator") or "")
                 and not _is_llm_id(annotator)
-                and pair.get("date")
+                and date_ok
                 and pair_id in human_review_ids
                 and pair_id not in counted_ids
                 and pair.get("gold_label") == review.get("label")

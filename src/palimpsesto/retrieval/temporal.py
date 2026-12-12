@@ -64,7 +64,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from palimpsesto.config import settings
 from palimpsesto.db.session import raw_tenant_params
 
-_TSQUERY_SAFE_RE = re.compile(r"[^\w\-]", re.UNICODE)
+_TSQUERY_TOKEN_RE = re.compile(r"\d+\.\d+|[\w]+(?:-[\w]+)*", re.UNICODE)
 
 # Raw SQL kept at module level so compilation is unit-testable. PostgreSQL
 # casts MUST use `CAST(:param AS type)`: `text()` cannot parse `:param::type`
@@ -400,8 +400,10 @@ class TemporalRetriever:
         self.hybrid_alpha = hybrid_alpha if hybrid_alpha is not None else settings.hybrid_alpha
         if not 0.0 <= self.hybrid_alpha <= 1.0:
             raise ValueError(f"hybrid_alpha must be in [0, 1], got {self.hybrid_alpha}")
-        if not self.top_k >= 0:
-            raise ValueError(f"top_k must be >= 0, got {self.top_k}")
+        if not isinstance(self.top_k, int) or isinstance(self.top_k, bool) or self.top_k < 0:
+            raise ValueError(f"top_k must be a non-negative int, got {self.top_k!r}")
+        if not math.isfinite(self.min_score):
+            raise ValueError(f"min_score must be finite, got {self.min_score!r}")
 
     async def search(
         self,
@@ -462,8 +464,10 @@ class TemporalRetriever:
             raise ValueError("known_as_of must not be in the future")
         if not 0.0 <= hybrid_alpha <= 1.0:
             raise ValueError(f"hybrid_alpha must be in [0, 1], got {hybrid_alpha}")
-        if not top_k >= 0:
-            raise ValueError(f"top_k must be >= 0, got {top_k}")
+        if not isinstance(top_k, int) or isinstance(top_k, bool) or top_k < 0:
+            raise ValueError(f"top_k must be a non-negative int, got {top_k!r}")
+        if not math.isfinite(min_score):
+            raise ValueError(f"min_score must be finite, got {min_score!r}")
 
         try:
             if hybrid_alpha == 0:
@@ -990,11 +994,12 @@ class TemporalRetriever:
         # ("22,5%" -> "225", colliding with the query "225";
         # "01/09/2024" -> one unmatchable lexeme), whereas splitting
         # mirrors how PostgreSQL tokenizes chunk text.
+        # Tokenize keeping dot-decimals whole: PostgreSQL's parser types
+        # "22.5" as ONE float lexeme, so splitting on the dot (or
+        # deleting it) can never match chunk text. Commas and other
+        # punctuation still split, mirroring PG tokenization.
         safe = [
-            part
-            for w in filtered_words
-            for part in _TSQUERY_SAFE_RE.split(w)
-            if part and part.strip("-")
+            part for w in filtered_words for part in _TSQUERY_TOKEN_RE.findall(w) if part.strip("-")
         ]
         if not safe:
             safe = ["placeholder_no_match"]  # never produce empty/invalid tsquery

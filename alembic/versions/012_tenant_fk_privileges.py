@@ -74,21 +74,18 @@ def _drop_fk_by_column(table: str, column: str) -> None:
 
 
 def _upgrade_pg() -> None:
-    # --- Pre-clean cross-tenant corruption that alignment cannot fix.
-    # Contradictions spanning two tenants are impossible by construction
-    # (candidates are tenant-scoped); no tenant alignment can make the
-    # composite FKs hold for them, so they are deleted outright.
-    op.execute(
-        """
-        DELETE FROM contradictions k
-        USING chunks a, chunks b
-        WHERE a.id = k.chunk_a_id AND b.id = k.chunk_b_id AND a.tenant_id <> b.tenant_id
-        """
-    )
-    # Misaligned versions whose belief would collide with an existing
-    # current-belief row of the document's tenant under the exclusion
-    # constraint are knowledge-closed first (kept, but no longer
-    # current belief), so the alignment UPDATE cannot wedge the upgrade.
+    # --- Drop bare-id FKs FIRST: dedupe deletes below would otherwise be
+    # blocked by the still-active NO ACTION supersedes FK (a normal
+    # supersedes chain over a duplicated content_hash wedged here).
+    _drop_fk_by_column("document_versions", "document_id")
+    _drop_fk_by_column("document_versions", "supersedes_id")
+    _drop_fk_by_column("chunks", "version_id")
+    _drop_fk_by_column("contradictions", "chunk_a_id")
+    _drop_fk_by_column("contradictions", "chunk_b_id")
+    # --- Close every misaligned current belief (tenant != document's
+    # tenant): corrupt by definition, and closing them keeps the
+    # alignment UPDATE clear of the exclusion constraint no matter how
+    # many wrong-tenant currents overlap each other.
     op.execute(
         """
         UPDATE document_versions v
@@ -96,13 +93,6 @@ def _upgrade_pg() -> None:
         FROM documents d
         WHERE d.id = v.document_id AND v.tenant_id <> d.tenant_id
           AND v.known_to IS NULL
-          AND EXISTS (
-              SELECT 1 FROM document_versions o
-              WHERE o.document_id = v.document_id AND o.tenant_id = d.tenant_id
-                AND o.id <> v.id AND o.known_to IS NULL
-                AND daterange(o.valid_from, o.valid_to, '[)')
-                    && daterange(v.valid_from, v.valid_to, '[)')
-          )
         """
     )
     # --- Align tenant values to parents (composite-FK precondition).
@@ -118,13 +108,37 @@ def _upgrade_pg() -> None:
         FROM document_versions v WHERE v.id = c.version_id AND c.tenant_id <> v.tenant_id
         """
     )
+    # --- Delete contradictions that still span tenants AFTER chunk
+    # alignment (a merely mis-stamped chunk tenant is repaired above,
+    # not deleted here); align the rest to chunk_a's tenant.
+    op.execute(
+        """
+        DELETE FROM contradictions k
+        USING chunks a, chunks b
+        WHERE a.id = k.chunk_a_id AND b.id = k.chunk_b_id AND a.tenant_id <> b.tenant_id
+        """
+    )
     op.execute(
         """
         UPDATE contradictions k SET tenant_id = c.tenant_id
         FROM chunks c WHERE c.id = k.chunk_a_id AND k.tenant_id <> c.tenant_id
         """
     )
-    # --- Dedupe before unique constraints (keep lowest id).
+    # --- Dedupe before unique constraints (keep lowest id). The bare
+    # FKs are already dropped, so rows referencing deduped-away rows
+    # must be cleaned explicitly or FK creation below fails on the
+    # dangling references (supersedes chains over duplicated hashes).
+    op.execute(
+        """
+        DELETE FROM contradictions k
+        USING chunks c
+        WHERE c.id IN (k.chunk_a_id, k.chunk_b_id)
+          AND EXISTS (
+              SELECT 1 FROM chunks o
+              WHERE o.id < c.id AND o.version_id = c.version_id AND o.position = c.position
+          )
+        """
+    )
     op.execute(
         """
         DELETE FROM chunks c USING chunks o
@@ -133,9 +147,42 @@ def _upgrade_pg() -> None:
     )
     op.execute(
         """
+        DELETE FROM contradictions k
+        USING chunks c
+        WHERE c.id IN (k.chunk_a_id, k.chunk_b_id)
+          AND EXISTS (
+              SELECT 1 FROM document_versions o
+              WHERE o.id < c.version_id AND o.document_id IN (
+                  SELECT document_id FROM document_versions WHERE id = c.version_id
+              ) AND o.content_hash = (
+                  SELECT content_hash FROM document_versions WHERE id = c.version_id
+              )
+          )
+        """
+    )
+    op.execute(
+        """
         DELETE FROM document_versions v USING document_versions o
         WHERE v.id > o.id AND v.document_id = o.document_id
           AND v.content_hash = o.content_hash
+        """
+    )
+    # Orphans left by the dedupe deletes (FKs dropped above): chunks of
+    # deleted versions, contradictions on deleted chunks, dangling
+    # supersedes pointers.
+    op.execute("DELETE FROM chunks WHERE version_id NOT IN (SELECT id FROM document_versions)")
+    op.execute(
+        """
+        DELETE FROM contradictions
+        WHERE chunk_a_id NOT IN (SELECT id FROM chunks)
+           OR chunk_b_id NOT IN (SELECT id FROM chunks)
+        """
+    )
+    op.execute(
+        """
+        UPDATE document_versions SET supersedes_id = NULL
+        WHERE supersedes_id IS NOT NULL
+          AND supersedes_id NOT IN (SELECT id FROM document_versions)
         """
     )
     op.execute(
@@ -155,12 +202,24 @@ def _upgrade_pg() -> None:
     )
     # --- Drop the duplicate check from the pre-fix 006.
     op.execute("ALTER TABLE document_versions DROP CONSTRAINT IF EXISTS ck_dv_valid_interval")
-    # --- Replace bare-id FKs with composite tenant FKs.
-    _drop_fk_by_column("document_versions", "document_id")
-    _drop_fk_by_column("document_versions", "supersedes_id")
-    _drop_fk_by_column("chunks", "version_id")
-    _drop_fk_by_column("contradictions", "chunk_a_id")
-    _drop_fk_by_column("contradictions", "chunk_b_id")
+    # --- Uniques + composite FKs (bare FKs already dropped above).
+    # One document per (tenant, source_uri): null out duplicate claims
+    # (keeping the lowest id) instead of deleting documents.
+    op.execute(
+        """
+        UPDATE documents SET source_uri = NULL
+        WHERE source_uri IS NOT NULL AND id NOT IN (
+            SELECT MIN(id) FROM documents
+            WHERE source_uri IS NOT NULL GROUP BY tenant_id, source_uri
+        )
+        """
+    )
+    op.execute(
+        """
+        CREATE UNIQUE INDEX uq_documents_source_uri
+        ON documents (tenant_id, source_uri) WHERE source_uri IS NOT NULL
+        """
+    )
     op.create_unique_constraint("uq_documents_tenant_id_id", "documents", ["tenant_id", "id"])
     op.create_unique_constraint(
         "uq_document_versions_tenant_id_id",
@@ -221,7 +280,7 @@ def _upgrade_pg() -> None:
     op.execute(
         f"""
         CREATE UNIQUE INDEX uq_contradictions_open_pair
-        ON contradictions (chunk_a_id, chunk_b_id, mode)
+        ON contradictions (chunk_a_id, chunk_b_id, (COALESCE(mode, '')))
         WHERE status IN {_OPEN_STATUSES}
         """
     )
@@ -279,6 +338,21 @@ def _upgrade_sqlite() -> None:
         """
     )
     # SQLite cannot ALTER TABLE ADD CONSTRAINT: batch mode recreates.
+    op.execute(
+        """
+        UPDATE documents SET source_uri = NULL
+        WHERE source_uri IS NOT NULL AND id NOT IN (
+            SELECT MIN(id) FROM documents
+            WHERE source_uri IS NOT NULL GROUP BY tenant_id, source_uri
+        )
+        """
+    )
+    op.execute(
+        """
+        CREATE UNIQUE INDEX uq_documents_source_uri
+        ON documents (tenant_id, source_uri) WHERE source_uri IS NOT NULL
+        """
+    )
     with op.batch_alter_table("chunks") as batch_op:
         batch_op.create_unique_constraint("uq_chunks_version_position", ["version_id", "position"])
     with op.batch_alter_table("document_versions") as batch_op:
@@ -290,7 +364,7 @@ def _upgrade_sqlite() -> None:
     op.execute(
         f"""
         CREATE UNIQUE INDEX uq_contradictions_open_pair
-        ON contradictions (chunk_a_id, chunk_b_id, mode)
+        ON contradictions (chunk_a_id, chunk_b_id, (COALESCE(mode, '')))
         WHERE status IN {_OPEN_STATUSES}
         """
     )
@@ -317,6 +391,7 @@ def _downgrade_pg() -> None:
         """
     )
     op.execute("DROP INDEX IF EXISTS uq_contradictions_open_pair")
+    op.execute("DROP INDEX IF EXISTS uq_documents_source_uri")
     op.drop_constraint("ck_chunks_ordered", "contradictions", type_="check")
     # ck_chunks_text_source/ck_chunks_ocr_confidence belong to 009; keep.
     op.drop_constraint("fk_contradictions_chunk_b_tenant", "contradictions", type_="foreignkey")
@@ -376,6 +451,7 @@ def downgrade() -> None:
         _downgrade_pg()
     else:
         op.execute("DROP INDEX IF EXISTS uq_contradictions_open_pair")
+        op.execute("DROP INDEX IF EXISTS uq_documents_source_uri")
         with op.batch_alter_table("contradictions") as batch_op:
             batch_op.drop_constraint("ck_chunks_ordered", type_="check")
         with op.batch_alter_table("document_versions") as batch_op:

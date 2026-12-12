@@ -218,10 +218,15 @@ def load_record(path: Path = STATUS_FILE) -> list[dict[str, Any]]:
         if row is None:
             results.append(base)
             continue
+        recorded_status = str(row.get("status"))
         results.append(
             {
                 **base,
-                "status": str(row.get("status")),
+                # A tampered/unknown recorded status is a FAIL, never a
+                # silent pass (or a KeyError crash in summarize).
+                "status": recorded_status
+                if recorded_status in {"PASS", "FAIL", "NOT_VERIFIED"}
+                else "FAIL",
                 "owner": str(row.get("owner") or base.get("owner", "")),
                 "output": str(row.get("detail") or ""),
             }

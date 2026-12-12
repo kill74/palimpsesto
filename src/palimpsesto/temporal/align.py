@@ -346,7 +346,9 @@ def _mean_embedding(vectors: list[list[float] | None]) -> list[float] | None:
         than averaged in, so a stray mismatched embedding cannot
         corrupt the mean.
     """
-    present = [v for v in vectors if v]
+    # Non-finite members are dropped, not averaged in: one NaN/Inf chunk
+    # must not poison a section other chunks could have scored.
+    present = [v for v in vectors if v and all(math.isfinite(float(x)) for x in v)]
     if not present:
         return None
     # Majority dimension wins: keying off the first present vector lets a

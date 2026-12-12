@@ -38,6 +38,7 @@ Format notes and failure modes:
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass, field
 from io import BytesIO
 from pathlib import Path
@@ -107,7 +108,12 @@ def _read_text_fallback(file_path: Path) -> tuple[str, str]:
     try:
         return raw.decode("utf-8-sig"), "utf-8"
     except UnicodeDecodeError:
+        pass
+    try:
         return raw.decode("cp1252"), "cp1252"
+    except UnicodeDecodeError:
+        # cp1252 has undefined bytes (0x81 etc.); latin-1 decodes all.
+        return raw.decode("latin-1"), "latin-1"
 
 
 def page_text_with_provenance(
@@ -491,12 +497,21 @@ def parse_docx(file_path: Path) -> ParsedDocument:
                     )
                 elif child.tag.endswith("}tbl"):
                     table = Table(child, doc)
+
+                    def _cell_text(cell: Any) -> str:
+                        """Cell text including nested-table rows, recursively."""
+                        parts = [p.text.strip() for p in cell.paragraphs if p.text.strip()]
+                        for nested in cell.tables:
+                            for nrow in nested.rows:
+                                nline = " | ".join(
+                                    t for t in (_cell_text(c) for c in nrow.cells) if t
+                                )
+                                if nline:
+                                    parts.append(nline)
+                        return " ".join(parts)
+
                     for row in table.rows:
-                        cells = [
-                            " ".join(p.text.strip() for p in cell.paragraphs if p.text.strip())
-                            for cell in row.cells
-                        ]
-                        line = " | ".join(c for c in cells if c)
+                        line = " | ".join(c for c in (_cell_text(c) for c in row.cells) if c)
                         if line:
                             units.append((line, False))
 
@@ -576,16 +591,15 @@ def parse_markdown(file_path: Path) -> ParsedDocument:
 
         for line in content.split("\n"):
             stripped = line.strip()
-            marker = (
-                "```"
-                if stripped.startswith("```")
-                else "~~~"
-                if stripped.startswith("~~~")
-                else None
-            )
-            if marker is not None and (fence_marker is None or fence_marker == marker):
-                # Only the SAME fence character closes the block: a ~~~
-                # line inside a ``` block is code content, not a closer.
+            fence_match = re.match(r"(`{3,}|~{3,})", stripped)
+            marker = fence_match.group(1) if fence_match else None
+            if marker is not None and (
+                fence_marker is None
+                or (marker[0] == fence_marker[0] and len(marker) >= len(fence_marker))
+            ):
+                # Only a fence of the same character and at least the
+                # opening run length closes the block: ``` inside a
+                # ```` block is code content, not a closer.
                 fence_marker = None if fence_marker is not None else marker
                 if stripped:
                     current_content.append(line)

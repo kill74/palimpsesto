@@ -261,9 +261,11 @@ async def _get_vigent_chunks(
 ) -> list[CandidateChunk]:
     """Load chunks from versions valid at `as_of`, across documents.
 
-    Validity is the half-open window ``valid_from <= as_of < valid_to``
-    (open-ended when `valid_to` is null) excluding `revogada`
-    versions; tenant scoping uses the bound `:tenant_id` parameter
+    Validity is the half-open window ``valid_from <= as_of <
+    eff_valid_to`` where ``eff_valid_to`` reconstructs the end as
+    believed at `known_at` exactly like retrieval's `BELIEF_CTE`
+    (successor-known-or-no-successor honours the stored end), excluding
+    `revogada` versions; tenant scoping uses the bound `:tenant_id` parameter
     with the `COALESCE` guard (see `raw_tenant_params`), never string
     interpolation of values into SQL. The knowledge window
     (``known_from <= known_at < known_to``) mirrors retrieval's belief
@@ -289,20 +291,57 @@ async def _get_vigent_chunks(
     resolved_known_at = known_at or datetime.now(UTC)
     if resolved_known_at.tzinfo is None:
         raise ValueError("known_at must be timezone-aware (UTC)")
+    if resolved_known_at > datetime.now(UTC):
+        raise ValueError("known_at must not be in the future")
+    # The eff_valid_to CASE mirrors retrieval's BELIEF_CTE exactly
+    # (successor-known-or-no-successor honours the stored end; a
+    # successor not yet known at known_at leaves the predecessor
+    # open-ended as believed then), so historical scans agree with
+    # historical retrieval instead of diverging on stored valid_to.
     query = text("""
+        WITH vigent AS (
+            SELECT
+                dv.id, dv.document_id, dv.version_no, dv.valid_from,
+                dv.status, d.title,
+                CASE
+                    WHEN dv.valid_to IS NOT NULL AND (
+                        EXISTS (
+                            SELECT 1 FROM document_versions s
+                            WHERE s.document_id = dv.document_id
+                              AND s.tenant_id = dv.tenant_id
+                              AND s.id != dv.id
+                              AND s.valid_from = dv.valid_to
+                              AND s.known_from <= :known_at
+                              AND (s.known_to IS NULL OR :known_at < s.known_to)
+                              AND s.status != 'revogada'
+                        )
+                        OR NOT EXISTS (
+                            SELECT 1 FROM document_versions s2
+                            WHERE s2.document_id = dv.document_id
+                              AND s2.tenant_id = dv.tenant_id
+                              AND s2.id != dv.id
+                              AND s2.valid_from = dv.valid_to
+                              AND s2.status != 'revogada'
+                        )
+                    )
+                    THEN dv.valid_to
+                    ELSE NULL
+                END AS eff_valid_to
+            FROM document_versions dv
+            JOIN documents d ON d.id = dv.document_id
+            WHERE dv.known_from <= :known_at
+              AND (dv.known_to IS NULL OR :known_at < dv.known_to)
+              AND d.tenant_id = COALESCE(:tenant_id, d.tenant_id)
+              AND dv.tenant_id = COALESCE(:tenant_id, dv.tenant_id)
+        )
         SELECT
-            c.id, c.version_id, dv.document_id, d.title, dv.version_no,
+            c.id, c.version_id, dv.document_id, dv.title, dv.version_no,
             c.section, c.page, c.text, c.embedding
         FROM chunks c
-        JOIN document_versions dv ON dv.id = c.version_id
-        JOIN documents d ON d.id = dv.document_id
+        JOIN vigent dv ON dv.id = c.version_id
         WHERE dv.valid_from <= :as_of
-          AND (dv.valid_to IS NULL OR :as_of < dv.valid_to)
-          AND dv.known_from <= :known_at
-          AND (dv.known_to IS NULL OR :known_at < dv.known_to)
+          AND (dv.eff_valid_to IS NULL OR :as_of < dv.eff_valid_to)
           AND dv.status != 'revogada'
-          AND d.tenant_id = COALESCE(:tenant_id, d.tenant_id)
-          AND dv.tenant_id = COALESCE(:tenant_id, dv.tenant_id)
           AND c.tenant_id = COALESCE(:tenant_id, c.tenant_id)
         ORDER BY dv.document_id, dv.version_no, c.position
     """)
