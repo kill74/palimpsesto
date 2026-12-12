@@ -152,6 +152,7 @@
 | `scripts/annotation_mutants.py` | Prove which surviving mutants fall only inside type-annotation AST nodes. | 6 | 9/9 | — |
 | `scripts/bench.py` | Reproducible micro-benchmarks (median + IQR, fixed seed, real environment). | 3 | 5/6 | — |
 | `scripts/check_docs_only.py` | Verify a diff changes no executable code — documentation-only proof. | 1 | 10/16 | — |
+| `scripts/check_live_providers.py` | Live provider verification: Ollama, Transformers NLI, Microsoft Graph. | 1 | 5/5 | — |
 | `scripts/check_secrets.py` | Pattern-based secret scan of tracked files (CI + local). | 4 | 5/6 | — |
 | `scripts/data/__init__.py` | Data acquisition layer for Palimpsesto (DA0–DA4). | 0 | 1/1 | — |
 | `scripts/data/annotate.py` | Human annotation CLI for contradiction candidates (DA5). | 13 | 14/15 | — |
