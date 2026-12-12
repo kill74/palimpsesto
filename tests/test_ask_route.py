@@ -35,11 +35,25 @@ def _result(
 
 
 class _FakeRetriever:
-    def __init__(self, results: list[Any], error: Exception | None = None) -> None:
+    def __init__(
+        self,
+        results: list[Any],
+        error: Exception | None = None,
+        *,
+        hybrid_alpha: float = 0.5,
+    ) -> None:
         self.results = results
         self.error = error
+        self.hybrid_alpha = hybrid_alpha
+        self.embed_calls = 0
+        self.search_kwargs: dict[str, Any] = {}
 
-    async def search(self, **_kwargs: Any) -> list[Any]:
+    async def embed_query(self, _text: str) -> list[float] | None:
+        self.embed_calls += 1
+        return None
+
+    async def search(self, **kwargs: Any) -> list[Any]:
+        self.search_kwargs = kwargs
         if self.error:
             raise self.error
         return self.results
@@ -103,6 +117,16 @@ def test_ask_happy_path(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> 
     assert body["confidence"] == "high"
     assert body["sources"][0]["document"] == "Regulamento"
     assert body["metadata"]["num_results"] == 1
+
+
+def test_ask_bm25_only_skips_embedding(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """hybrid_alpha=0 retriever: no embed call, no precomputed kwargs."""
+    retriever = _FakeRetriever([_result()], hybrid_alpha=0.0)
+    _patch(monkeypatch, retriever, _FakeLLM())
+    body = client.post("/ask", json={"question": "x", "as_of": "2025-03-01"}).json()
+    assert body["answer"] == "22 dias úteis."
+    assert retriever.embed_calls == 0
+    assert "query_embedding_provided" not in retriever.search_kwargs
 
 
 def test_ask_no_results_is_no_evidence(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
