@@ -38,7 +38,6 @@ dependencies = [
     "numpy>=1.26",
     "rich>=13",
     "pyjwt[crypto]>=2.13.0",
-    "orjson>=3.10",
 ]
 
 [project.optional-dependencies]
