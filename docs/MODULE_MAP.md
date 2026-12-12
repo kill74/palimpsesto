@@ -152,6 +152,7 @@
 | `scripts/__init__.py` | Repository scripts (fetchers, validators, generators). | 0 | 1/1 | — |
 | `scripts/annotation_mutants.py` | Prove which surviving mutants fall only inside type-annotation AST nodes. | 6 | 9/9 | — |
 | `scripts/bench.py` | Reproducible micro-benchmarks (median + IQR, fixed seed, real environment). | 3 | 5/6 | — |
+| `scripts/bench_ann.py` | ANN-vs-exact recall/latency benchmark on REAL production embeddings. | 8 | 9/11 | — |
 | `scripts/bench_ratelimit.py` | Benchmark RateLimitMiddleware overhead (current implementation). | 1 | 2/8 | — |
 | `scripts/check_docs_only.py` | Verify a diff changes no executable code — documentation-only proof. | 1 | 10/16 | — |
 | `scripts/check_secrets.py` | Pattern-based secret scan of tracked files (CI + local). | 4 | 5/6 | — |
