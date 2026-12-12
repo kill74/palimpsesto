@@ -86,6 +86,7 @@ class ParseError(Exception):
 
 # PDF preflight bounds (see module docstring): generous for legitimate
 # documents, finite against crafted page/character floods.
+_FENCE_RE = re.compile(r"(`{3,}|~{3,})")
 _MAX_PDF_PAGES = 20_000
 _MAX_OCR_PIXELS = 50_000_000
 
@@ -459,6 +460,7 @@ def parse_docx(file_path: Path) -> ParsedDocument:
             (the import sits outside the guarded block).
     """
     from docx import Document as DocxDocument
+    from docx.oxml.ns import qn
     from docx.table import Table
     from docx.text.paragraph import Paragraph
 
@@ -489,6 +491,20 @@ def parse_docx(file_path: Path) -> ParsedDocument:
         if doc.core_properties.author:
             metadata["author"] = doc.core_properties.author
 
+        # Heading detection via style IDs read straight from the XML:
+        # para.style resolves through a linear scan of every style in
+        # the document (~200/paragraph in the default template — 90% of
+        # parse time). Unknown style ids (undefined styles) fall back to
+        # the slow python-docx resolution, preserving its semantics.
+        _all_style_ids: set[str] = set()
+        _heading_style_ids: set[str] = set()
+        for _style in doc.styles:
+            _sid = _style.element.get(qn("w:styleId"))
+            if _sid:
+                _all_style_ids.add(_sid)
+                if _style.name and _style.name.startswith("Heading"):
+                    _heading_style_ids.add(_sid)
+
         # Document-order units: (text, is_heading). Tables contribute
         # one " | "-joined content line per row; they never open sections.
         units: list[tuple[str, bool]] = []
@@ -497,12 +513,18 @@ def parse_docx(file_path: Path) -> ParsedDocument:
             for child in body.iterchildren():
                 if child.tag.endswith("}p"):
                     para = Paragraph(child, doc)
-                    units.append(
-                        (
-                            para.text.strip(),
-                            bool(para.style and para.style.name.startswith("Heading")),
-                        )
-                    )
+                    _ppr = child.find(qn("w:pPr"))
+                    _pstyle = _ppr.find(qn("w:pStyle")) if _ppr is not None else None
+                    _val = _pstyle.get(qn("w:val")) if _pstyle is not None else None
+                    if _val is not None and _val in _all_style_ids:
+                        _is_heading = _val in _heading_style_ids
+                    elif _val is not None:
+                        # Undefined style id: python-docx falls back to
+                        # the default style; preserve that resolution.
+                        _is_heading = bool(para.style and para.style.name.startswith("Heading"))
+                    else:
+                        _is_heading = False
+                    units.append((para.text.strip(), _is_heading))
                 elif child.tag.endswith("}tbl"):
                     table = Table(child, doc)
 
@@ -599,7 +621,7 @@ def parse_markdown(file_path: Path) -> ParsedDocument:
 
         for line in content.split("\n"):
             stripped = line.strip()
-            fence_match = re.match(r"(`{3,}|~{3,})", stripped)
+            fence_match = _FENCE_RE.match(stripped) if stripped[:1] in ("`", "~") else None
             marker = fence_match.group(1) if fence_match else None
             if marker is not None and (
                 fence_marker is None
@@ -618,7 +640,16 @@ def parse_markdown(file_path: Path) -> ParsedDocument:
                     current_content.append(line)
                     full_text.append(line)
                 continue
-            if line.startswith("# "):
+            heading = next(
+                (
+                    (prefix, level)
+                    for prefix, level in (("# ", 1), ("## ", 2), ("### ", 3))
+                    if line.startswith(prefix)
+                ),
+                None,
+            )
+            if heading is not None:
+                prefix, level = heading
                 if current_section:
                     sections.append(
                         Section(
@@ -635,50 +666,8 @@ def parse_markdown(file_path: Path) -> ParsedDocument:
                             level=current_level,
                         )
                     )
-                current_section = line[2:].strip()
-                current_level = 1
-                current_content = []
-                full_text.append(current_section)
-            elif line.startswith("## "):
-                if current_section:
-                    sections.append(
-                        Section(
-                            title=current_section,
-                            content="\n".join(current_content),
-                            level=current_level,
-                        )
-                    )
-                elif current_content:
-                    sections.append(
-                        Section(
-                            title="",
-                            content="\n".join(current_content),
-                            level=current_level,
-                        )
-                    )
-                current_section = line[3:].strip()
-                current_level = 2
-                current_content = []
-                full_text.append(current_section)
-            elif line.startswith("### "):
-                if current_section:
-                    sections.append(
-                        Section(
-                            title=current_section,
-                            content="\n".join(current_content),
-                            level=current_level,
-                        )
-                    )
-                elif current_content:
-                    sections.append(
-                        Section(
-                            title="",
-                            content="\n".join(current_content),
-                            level=current_level,
-                        )
-                    )
-                current_section = line[4:].strip()
-                current_level = 3
+                current_section = line[len(prefix) :].strip()
+                current_level = level
                 current_content = []
                 full_text.append(current_section)
             else:

@@ -983,6 +983,93 @@ async def test_ollama_embed_malformed_payloads(monkeypatch: pytest.MonkeyPatch) 
 
 
 @pytest.mark.asyncio
+async def test_ollama_embed_batch_paths(monkeypatch: pytest.MonkeyPatch) -> None:
+    client = OllamaClient(base_url=OLLAMA, model="m")
+    assert await client.embed_batch([]) == []
+
+    async def _install(payload: Any) -> None:
+        async def _fake_post(*_a: Any, **_k: Any) -> Any:
+            return SimpleNamespace(json=lambda: payload)
+
+        monkeypatch.setattr(client_module, "_post_with_retries", _fake_post)
+
+    await _install({"embeddings": [[1, 2.5], []]})
+    assert await client.embed_batch(["a", "b"]) == [[1.0, 2.5], []]
+
+    await _install([1, 2])
+    with pytest.raises(LLMError, match="non-object embed payload"):
+        await client.embed_batch(["a"])
+
+    await _install({"embeddings": [[1.0]]})
+    with pytest.raises(LLMError, match="batch size mismatch"):
+        await client.embed_batch(["a", "b"])
+
+    await _install({"embeddings": [[1.0], "x"]})
+    with pytest.raises(LLMError, match="non-list embedding"):
+        await client.embed_batch(["a", "b"])
+
+    async def _boom(*_a: Any, **_k: Any) -> Any:
+        raise RuntimeError("backend exploded")
+
+    monkeypatch.setattr(client_module, "_post_with_retries", _boom)
+    with pytest.raises(LLMError, match="Embedding failed"):
+        await client.embed_batch(["a"])
+
+    async def _circuit(*_a: Any, **_k: Any) -> Any:
+        raise CircuitOpenError("open")
+
+    monkeypatch.setattr(client_module, "_post_with_retries", _circuit)
+    with pytest.raises(CircuitOpenError):
+        await client.embed_batch(["a"])
+
+
+@pytest.mark.asyncio
+async def test_ollama_shared_client_reuse_and_aclose() -> None:
+    client = OllamaClient(base_url=OLLAMA, model="m")
+    first = await client._get_client()
+    assert await client._get_client() is first
+    await client.aclose()
+    assert client._client is None
+    assert client._client_loop is None
+    await client.aclose()  # second close is a no-op
+
+
+@pytest.mark.asyncio
+async def test_ollama_shared_client_replaced_when_closed_same_loop() -> None:
+    client = OllamaClient(base_url=OLLAMA, model="m")
+
+    class _ClosedHttp:
+        is_closed = True
+
+        async def aclose(self) -> None:
+            raise AssertionError("same-loop closed client needs no cleanup")
+
+    fake = _ClosedHttp()
+    client._client = fake  # type: ignore[assignment]
+    client._client_loop = asyncio.get_running_loop()
+    replacement = await client._get_client()
+    assert replacement is not fake
+    await client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_ollama_shared_client_replaced_across_loops_suppressing_errors() -> None:
+    client = OllamaClient(base_url=OLLAMA, model="m")
+
+    class _DeadLoopHttp:
+        is_closed = False
+
+        async def aclose(self) -> None:
+            raise RuntimeError("dead loop")
+
+    client._client = _DeadLoopHttp()  # type: ignore[assignment]
+    client._client_loop = object()  # type: ignore[assignment]
+    replacement = await client._get_client()
+    assert isinstance(replacement, httpx.AsyncClient)
+    await client.aclose()
+
+
+@pytest.mark.asyncio
 async def test_ollama_embed_circuit_open_reraised(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1082,7 +1169,8 @@ async def test_ollama_generate_context_is_neutralized_in_payload(
 @pytest.mark.parametrize("bad_max", ["bad", "10.5", None])
 def test_split_sentences_invalid_max_chars_falls_back(bad_max: Any) -> None:
     out = split_sentences("Hello world. Second sentence.", max_chars=bad_max)  # type: ignore[arg-type]
-    assert out == ["Hello world.", "Second sentence."]
+    # Invalid budget falls back to the default, and short sentences pack.
+    assert out == ["Hello world. Second sentence."]
 
 
 def test_split_sentences_clamps_and_wraps() -> None:

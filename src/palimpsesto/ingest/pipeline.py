@@ -239,6 +239,7 @@ class IngestionPipeline:
             chunks = await asyncio.to_thread(chunk_document, parsed_doc)
             if not chunks:
                 raise IngestionError("document produced no chunks (empty or unsupported content)")
+            del parsed_doc  # chunk texts are independent copies; free the parse tree
             await _assert_source_unchanged()
 
             # Create snapshot (reuses the hash computed above: one less read).
@@ -301,27 +302,32 @@ class IngestionPipeline:
 
             await self._update_version_status(version)
 
-            # Embeddings: bounded concurrency (one HTTP round-trip per chunk
-            # sequentially took O(chunks) latency while holding the session).
-            embeddings = await self._embed_chunks([c.text for c in chunks])
-
-            for chunk_data, embedding in zip(chunks, embeddings, strict=True):
-                chunk = Chunk(
-                    version_id=version.id,
-                    # Column is String(100): long markdown headings must not
-                    # fail the whole ingest at flush time on PostgreSQL.
-                    section=chunk_data.section[:100] if chunk_data.section else chunk_data.section,
-                    position=chunk_data.position,
-                    page=chunk_data.page,
-                    text=chunk_data.text,
-                    text_source=chunk_data.text_source,
-                    ocr_confidence=chunk_data.ocr_confidence,
-                    ocr_engine=chunk_data.ocr_engine,
-                    embedding=embedding,
-                )
-                self.session.add(chunk)
-
-            await self.session.flush()
+            # Embed + insert in bounded batches: peak embedding memory is
+            # one batch (~8 MiB at 256x1024 floats) instead of every chunk
+            # vector materialized at once (~0.75 GiB per 10 MiB document).
+            # Flushes stay inside the caller's transaction (rollback-safe,
+            # and ingest_folder's per-file savepoint discards partials).
+            for start in range(0, len(chunks), 256):
+                batch = chunks[start : start + 256]
+                embeddings = await self._embed_chunks([c.text for c in batch])
+                for chunk_data, embedding in zip(batch, embeddings, strict=True):
+                    chunk = Chunk(
+                        version_id=version.id,
+                        # Column is String(100): long markdown headings must not
+                        # fail the whole ingest at flush time on PostgreSQL.
+                        section=(
+                            chunk_data.section[:100] if chunk_data.section else chunk_data.section
+                        ),
+                        position=chunk_data.position,
+                        page=chunk_data.page,
+                        text=chunk_data.text,
+                        text_source=chunk_data.text_source,
+                        ocr_confidence=chunk_data.ocr_confidence,
+                        ocr_engine=chunk_data.ocr_engine,
+                        embedding=embedding,
+                    )
+                    self.session.add(chunk)
+                await self.session.flush()
             logger.info(f"Ingested {title} v{version_no} with {len(chunks)} chunks")
 
             return version
@@ -391,7 +397,7 @@ class IngestionPipeline:
             logger.warning("Failed to discard orphan snapshot %s", path_str, exc_info=True)
 
     async def _embed_chunks(self, texts: list[str]) -> list[list[float] | None]:
-        """Embed chunk texts with bounded concurrency (8 in flight), preserving order.
+        """Embed chunk texts in batches, preserving order.
 
         Args:
             texts: Chunk texts in document order.
@@ -399,11 +405,20 @@ class IngestionPipeline:
         Returns:
             One embedding (or ``None`` when the backend is unavailable for
             that chunk, see ``_embed_chunk``) per input text, in the same
-            order -- ``asyncio.gather`` preserves submission order even
-            though completion order varies. The cap exists because one
-            sequential HTTP round-trip per chunk took O(chunks) latency
-            while holding the DB session open.
+            order. Texts go through the batch embedding API in slices of
+            128 (one HTTP round trip per slice instead of per chunk);
+            a failed slice falls back to per-chunk embedding with bounded
+            concurrency (8 in flight), so partial credit survives a
+            malformed batch response exactly as before.
+
+        Raises:
+            asyncio.CancelledError: If the surrounding task is cancelled
+                (re-raised, never degraded to per-chunk fallback).
         """
+        if not texts:
+            return []
+        results: list[list[float] | None] = []
+        embed_batch = getattr(self._embedding_client, "embed_batch", None)
         semaphore = asyncio.Semaphore(8)
 
         async def _one(text: str) -> list[float] | None:
@@ -411,7 +426,25 @@ class IngestionPipeline:
             async with semaphore:
                 return await self._embed_chunk(text)
 
-        return await asyncio.gather(*[_one(t) for t in texts])
+        for start in range(0, len(texts), 128):
+            batch = texts[start : start + 128]
+            vectors: list[list[float] | None] | None = None
+            if embed_batch is not None:
+                try:
+                    batch_vectors = await embed_batch(batch)
+                    vectors = [
+                        vec if vec and len(vec) == settings.embedding_dim else None
+                        for vec in batch_vectors
+                    ]
+                except asyncio.CancelledError:
+                    raise
+                except Exception:  # noqa: BLE001 - degrade to per-chunk below
+                    logger.warning("Batch embedding failed; falling back to per-chunk")
+                    vectors = None
+            if vectors is None:
+                vectors = list(await asyncio.gather(*[_one(t) for t in batch]))
+            results.extend(vectors)
+        return results
 
     async def _get_or_create_document(
         self,

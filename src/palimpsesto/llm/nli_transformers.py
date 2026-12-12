@@ -43,7 +43,7 @@ from palimpsesto.llm.nli import (
     UNAVAILABLE,
     NLIResult,
     aggregate_labels,
-    split_sentences,
+    build_pairs,
 )
 
 logger = logging.getLogger(__name__)
@@ -315,33 +315,8 @@ def _canon_label(raw: str) -> str | None:
 
 
 def _build_pairs(premise: str, hypothesis: str, max_chars: int) -> list[tuple[str, str]]:
-    """Split overlong sides into chunk pairs (same policy as OllamaNLI).
-
-    Keep in sync with `OllamaNLIClassifier._build_pairs`: a lone overlong
-    side is broadcast against the intact other side; when both sides are
-    overlong, chunks are aligned positionally after padding the shorter
-    side with `""`. Empty sides degrade to a single `""` chunk.
-
-    Args:
-        premise: Supporting text.
-        hypothesis: Claim to check.
-        max_chars: Per-side character budget before splitting.
-
-    Returns:
-        The chunk pairs to classify and aggregate.
-    """
-    p_chunks = split_sentences(premise, max_chars) or [""]
-    h_chunks = split_sentences(hypothesis, max_chars) or [""]
-    if len(p_chunks) > 1 and len(h_chunks) == 1:
-        return [(p, h_chunks[0]) for p in p_chunks]
-    if len(h_chunks) > 1 and len(p_chunks) == 1:
-        return [(p_chunks[0], h) for h in h_chunks]
-    if len(p_chunks) > 1 and len(h_chunks) > 1:
-        n = max(len(p_chunks), len(h_chunks))
-        p_chunks += [""] * (n - len(p_chunks))
-        h_chunks += [""] * (n - len(h_chunks))
-        return list(zip(p_chunks, h_chunks, strict=False))
-    return [(p_chunks[0], h_chunks[0])]
+    """Split overlong sides into chunk pairs (see `build_pairs` in `llm.nli`)."""
+    return build_pairs(premise, hypothesis, max_chars)
 
 
 __all__ = ["DEFAULT_NLI_MODEL", "TransformersNLIClassifier"]

@@ -140,9 +140,15 @@ belief AS (
       AND status != 'revogada'
 )"""
 
+# Materialized tsquery CTE: under generic plans PostgreSQL would
+# otherwise re-parse to_tsquery('portuguese', :tsquery) for every row
+# examined (~2.5us x corpus size). MATERIALIZED evaluates it once.
+# Provenance columns (belief document/version/title/validity) ride along
+# after ocr_confidence so search() needs no second enrichment query;
+# score stays at positional index 6 in every ranking SELECT.
 BM25_SQL = "".join(  # noqa: FLY002 - join (not f-string) keeps Bandit B608 clean
     [
-        "\n    WITH ",
+        "\n    WITH q AS MATERIALIZED (SELECT to_tsquery('portuguese', :tsquery) AS t), ",
         BELIEF_CTE,
         """
     SELECT
@@ -152,12 +158,18 @@ BM25_SQL = "".join(  # noqa: FLY002 - join (not f-string) keeps Bandit B608 clea
         c.position,
         c.page,
         c.text,
-        ts_rank(c.tsv, to_tsquery('portuguese', :tsquery)) AS rank,
+        ts_rank(c.tsv, (SELECT t FROM q)) AS rank,
         c.text_source,
-        c.ocr_confidence
+        c.ocr_confidence,
+        b.document_id,
+        b.version_no,
+        b.valid_from,
+        b.valid_to,
+        b.status,
+        b.title
     FROM chunks c
     JOIN belief b ON b.id = c.version_id
-    WHERE c.tsv @@ to_tsquery('portuguese', :tsquery)
+    WHERE c.tsv @@ (SELECT t FROM q)
       AND c.tenant_id = COALESCE(:tenant_id, c.tenant_id)
     ORDER BY rank DESC, c.id
     LIMIT :limit
@@ -179,7 +191,13 @@ VECTOR_SQL = "".join(  # noqa: FLY002 - join (not f-string) keeps Bandit B608 cl
         c.text,
         1 - (c.embedding <=> CAST(:query_embedding AS vector)) AS similarity,
         c.text_source,
-        c.ocr_confidence
+        c.ocr_confidence,
+        b.document_id,
+        b.version_no,
+        b.valid_from,
+        b.valid_to,
+        b.status,
+        b.title
     FROM chunks c
     JOIN belief b ON b.id = c.version_id
     WHERE c.embedding IS NOT NULL
@@ -192,15 +210,15 @@ VECTOR_SQL = "".join(  # noqa: FLY002 - join (not f-string) keeps Bandit B608 cl
 
 # Two-branch candidate generation: `vec` takes the nearest `:cand_limit`
 # embedded chunks (so an ivfflat KNN scan can serve the branch) and `bm`
-# takes the top `:cand_limit` full-text matches; each branch computes both
-# terms (`vsim` = cosine similarity, `frank` = full-text `ts_rank`) for its
-# candidates. `combined` dedupes chunks found by both branches via
-# `UNION ALL` + `GROUP BY` with `MAX`, and the outer SELECT blends with
-# COALESCE so a term a branch could not compute counts as 0.0, exactly as
-# the former single-scan blend did.
+# takes the top `:cand_limit` full-text matches. Only `vec` computes the
+# 1024-d distance up front; `bm` defers it to a PK join on the <=2*cand_limit
+# deduped candidates in the final SELECT (identical blend arithmetic).
+# `combined` dedupes chunks found by both branches via UNION ALL + GROUP BY
+# with MAX, and the outer SELECT blends with COALESCE so a term a branch
+# could not compute counts as 0.0, exactly as the former single-scan blend did.
 HYBRID_SQL = "".join(  # noqa: FLY002 - join (not f-string) keeps Bandit B608 clean
     [
-        "\n    WITH ",
+        "\n    WITH q AS MATERIALIZED (SELECT to_tsquery('portuguese', :tsquery) AS t), ",
         BELIEF_CTE,
         """,
     vec AS (
@@ -212,9 +230,15 @@ HYBRID_SQL = "".join(  # noqa: FLY002 - join (not f-string) keeps Bandit B608 cl
             c.page,
             c.text,
             1 - (c.embedding <=> CAST(:query_embedding AS vector)) AS vsim,
-            ts_rank(c.tsv, to_tsquery('portuguese', :tsquery)) AS frank,
+            ts_rank(c.tsv, (SELECT t FROM q)) AS frank,
             c.text_source,
-            c.ocr_confidence
+            c.ocr_confidence,
+            b.document_id,
+            b.version_no,
+            b.valid_from,
+            b.valid_to,
+            b.status,
+            b.title
         FROM chunks c
         JOIN belief b ON b.id = c.version_id
         WHERE c.embedding IS NOT NULL
@@ -230,15 +254,21 @@ HYBRID_SQL = "".join(  # noqa: FLY002 - join (not f-string) keeps Bandit B608 cl
             c.position,
             c.page,
             c.text,
-            1 - (c.embedding <=> CAST(:query_embedding AS vector)) AS vsim,
-            ts_rank(c.tsv, to_tsquery('portuguese', :tsquery)) AS frank,
+            NULL::double precision AS vsim,
+            ts_rank(c.tsv, (SELECT t FROM q)) AS frank,
             c.text_source,
-            c.ocr_confidence
+            c.ocr_confidence,
+            b.document_id,
+            b.version_no,
+            b.valid_from,
+            b.valid_to,
+            b.status,
+            b.title
         FROM chunks c
         JOIN belief b ON b.id = c.version_id
-        WHERE c.tsv @@ to_tsquery('portuguese', :tsquery)
+        WHERE c.tsv @@ (SELECT t FROM q)
           AND c.tenant_id = COALESCE(:tenant_id, c.tenant_id)
-        ORDER BY ts_rank(c.tsv, to_tsquery('portuguese', :tsquery)) DESC, c.id
+        ORDER BY ts_rank(c.tsv, (SELECT t FROM q)) DESC, c.id
         LIMIT :cand_limit
     ),
     combined AS (
@@ -252,34 +282,58 @@ HYBRID_SQL = "".join(  # noqa: FLY002 - join (not f-string) keeps Bandit B608 cl
             MAX(vsim) AS vsim,
             MAX(frank) AS frank,
             text_source,
-            ocr_confidence
+            ocr_confidence,
+            document_id,
+            version_no,
+            valid_from,
+            valid_to,
+            status,
+            title
         FROM (
             SELECT
                 chunk_id, version_id, section, position, page, text,
-                vsim, frank, text_source, ocr_confidence
+                vsim, frank, text_source, ocr_confidence,
+                document_id, version_no, valid_from, valid_to, status, title
             FROM vec
             UNION ALL
             SELECT
                 chunk_id, version_id, section, position, page, text,
-                vsim, frank, text_source, ocr_confidence
+                vsim, frank, text_source, ocr_confidence,
+                document_id, version_no, valid_from, valid_to, status, title
             FROM bm
         ) candidates
         GROUP BY
             chunk_id, version_id, section, position, page, text,
-            text_source, ocr_confidence
+            text_source, ocr_confidence,
+            document_id, version_no, valid_from, valid_to, status, title
     )
     SELECT
-        chunk_id,
-        version_id,
-        section,
-        position,
-        page,
-        text,
-        COALESCE(vsim, 0.0) * :alpha + COALESCE(frank, 0.0) * (1 - :alpha) AS score,
-        text_source,
-        ocr_confidence
+        combined.chunk_id,
+        combined.version_id,
+        combined.section,
+        combined.position,
+        combined.page,
+        combined.text,
+        COALESCE(
+            COALESCE(
+                combined.vsim,
+                CASE WHEN fc.embedding IS NOT NULL
+                     THEN 1 - (fc.embedding <=> CAST(:query_embedding AS vector))
+                END
+            ),
+            0.0
+        ) * :alpha + COALESCE(combined.frank, 0.0) * (1 - :alpha) AS score,
+        combined.text_source,
+        combined.ocr_confidence,
+        combined.document_id,
+        combined.version_no,
+        combined.valid_from,
+        combined.valid_to,
+        combined.status,
+        combined.title
     FROM combined
-    ORDER BY score DESC NULLS LAST, chunk_id
+    LEFT JOIN chunks fc ON fc.id = combined.chunk_id
+    ORDER BY score DESC NULLS LAST, combined.chunk_id
     LIMIT :limit
     """,
     ]
@@ -484,9 +538,28 @@ class TemporalRetriever:
                 return []
 
             # Enrich only the versions behind the returned hits, in
-            # first-appearance (ranking) order, de-duplicated.
-            hit_version_ids = list(dict.fromkeys(r["version_id"] for r in results))
-            versions = await self._get_versions_by_ids(hit_version_ids)
+            # first-appearance (ranking) order, de-duplicated. Ranking
+            # rows already carry provenance (folded into the SELECTs);
+            # the by-ids query remains the fallback for rows without it.
+            if all(r.get("document_id") is not None for r in results):
+                by_version: dict[Any, tuple[Any, ...]] = {}
+                for r in results:
+                    by_version.setdefault(
+                        r["version_id"],
+                        (
+                            r["version_id"],
+                            r["document_id"],
+                            r["version_no"],
+                            r["valid_from"],
+                            r["valid_to"],
+                            r["status"],
+                            r["document_title"],
+                        ),
+                    )
+                versions = list(by_version.values())
+            else:
+                hit_version_ids = list(dict.fromkeys(r["version_id"] for r in results))
+                versions = await self._get_versions_by_ids(hit_version_ids)
 
             return await self._enrich_results(results, versions)
 
@@ -631,6 +704,59 @@ class TemporalRetriever:
         result = await self.session.execute(query, params)
         return [tuple(r) for r in result.fetchall()]
 
+    @staticmethod
+    def _rows_to_dicts(
+        rows: Any, kind: str, min_score: float, *, skip_null_score: bool
+    ) -> list[dict[str, Any]]:
+        """Map ranking rows to result dicts (score is positional index 6).
+
+        Provenance columns (indices 9-14), when present in the row,
+        ride along as ``document_*``/``version_no``/... keys so search()
+        can enrich without a second query; legacy 9-column rows (test
+        fakes) simply omit them and search() falls back to
+        `_get_versions_by_ids`.
+
+        Args:
+            rows: Fetched ranking rows.
+            kind: Mode name stamped as ``type`` (surfaced as search_type).
+            min_score: Score floor in the mode's units.
+            skip_null_score: Hybrid skips NULL scores; BM25/vector keep
+                the historical comparison (NULL raises TypeError, wrapped
+                by search() as RetrievalError).
+
+        Returns:
+            Score-filtered result dicts in SQL order.
+        """
+        results: list[dict[str, Any]] = []
+        for row in rows:
+            score = row[6]
+            if skip_null_score and score is None:
+                continue
+            if score >= min_score:
+                result: dict[str, Any] = {
+                    "chunk_id": row[0],
+                    "version_id": row[1],
+                    "section": row[2],
+                    "position": row[3],
+                    "page": row[4],
+                    "text": row[5],
+                    "score": float(score),
+                    "text_source": row[7],
+                    "ocr_confidence": row[8],
+                    "type": kind,
+                }
+                if len(row) > 9:
+                    result.update(
+                        document_id=row[9],
+                        version_no=row[10],
+                        valid_from=row[11],
+                        valid_to=row[12],
+                        status=row[13],
+                        document_title=row[14],
+                    )
+                results.append(result)
+        return results
+
     async def _bm25_search(
         self,
         query: str,
@@ -678,27 +804,7 @@ class TemporalRetriever:
         result = await self.session.execute(query_sql, params)
         rows = result.fetchall()
 
-        # `row[6]` is `ts_rank` (see the positional contract on VECTOR_SQL).
-        results = []
-        for row in rows:
-            score = row[6]
-            if score >= min_score:
-                results.append(
-                    {
-                        "chunk_id": row[0],
-                        "version_id": row[1],
-                        "section": row[2],
-                        "position": row[3],
-                        "page": row[4],
-                        "text": row[5],
-                        "score": float(score),
-                        "text_source": row[7],
-                        "ocr_confidence": row[8],
-                        "type": "bm25",
-                    }
-                )
-
-        return results
+        return self._rows_to_dicts(rows, "bm25", min_score, skip_null_score=False)
 
     async def _vector_search(
         self,
@@ -755,27 +861,7 @@ class TemporalRetriever:
         result = await self.session.execute(query_sql, params)
         rows = result.fetchall()
 
-        # `row[6]` is cosine similarity (see the positional contract).
-        results = []
-        for row in rows:
-            score = float(row[6])
-            if score >= min_score:
-                results.append(
-                    {
-                        "chunk_id": row[0],
-                        "version_id": row[1],
-                        "section": row[2],
-                        "position": row[3],
-                        "page": row[4],
-                        "text": row[5],
-                        "score": score,
-                        "text_source": row[7],
-                        "ocr_confidence": row[8],
-                        "type": "vector",
-                    }
-                )
-
-        return results
+        return self._rows_to_dicts(rows, "vector", min_score, skip_null_score=False)
 
     async def _hybrid_search(
         self,
@@ -849,31 +935,9 @@ class TemporalRetriever:
 
         rows = result.fetchall()
 
-        # `row[6]` is the blended score (see the positional contract).
-        # Defensive: a NULL score (should be impossible with the COALESCE
-        # above) skips the row instead of crashing the whole search.
-        results = []
-        for row in rows:
-            if row[6] is None:
-                continue
-            score = float(row[6])
-            if score >= min_score:
-                results.append(
-                    {
-                        "chunk_id": row[0],
-                        "version_id": row[1],
-                        "section": row[2],
-                        "position": row[3],
-                        "page": row[4],
-                        "text": row[5],
-                        "score": score,
-                        "text_source": row[7],
-                        "ocr_confidence": row[8],
-                        "type": "hybrid",
-                    }
-                )
-
-        return results
+        # Defensive NULL-skip: blended score is COALESCE'd in SQL, so a
+        # NULL here means a row-shape surprise — skip, don't crash.
+        return self._rows_to_dicts(rows, "hybrid", min_score, skip_null_score=True)
 
     async def _get_embedding(self, text_content: str) -> list[float] | None:
         """Get a query embedding via a fresh `OllamaClient` (retries + breaker).

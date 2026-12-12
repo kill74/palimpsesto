@@ -440,6 +440,49 @@ class TestEmbedChunk:
         assert vec is not None and len(vec) == settings.embedding_dim
 
 
+class TestEmbedChunksBatch:
+    @pytest.mark.asyncio
+    async def test_empty_texts_short_circuits(self, tmp_path: Path) -> None:
+        pipe, _ = _pipeline(tmp_path)
+        assert await pipe._embed_chunks([]) == []
+
+    @pytest.mark.asyncio
+    async def test_batch_success_filters_wrong_dim_vectors(self, tmp_path: Path) -> None:
+        pipe, _ = _pipeline(tmp_path)
+        good = [0.1] * settings.embedding_dim
+        pipe._embedding_client = SimpleNamespace(  # type: ignore[attr-defined]
+            embed_batch=AsyncMock(return_value=[good, [], [0.2] * (settings.embedding_dim - 1)])
+        )
+        assert await pipe._embed_chunks(["a", "b", "c"]) == [good, None, None]
+
+    @pytest.mark.asyncio
+    async def test_batch_failure_falls_back_per_chunk(self, tmp_path: Path) -> None:
+        pipe, _ = _pipeline(tmp_path)
+        pipe._embedding_client = SimpleNamespace(  # type: ignore[attr-defined]
+            embed_batch=AsyncMock(side_effect=RuntimeError("batch down"))
+        )
+        good = [0.3] * settings.embedding_dim
+        pipe._embed_chunk = AsyncMock(side_effect=[good, None])  # type: ignore[method-assign]
+        assert await pipe._embed_chunks(["a", "b"]) == [good, None]
+
+    @pytest.mark.asyncio
+    async def test_no_batch_method_falls_back_per_chunk(self, tmp_path: Path) -> None:
+        pipe, _ = _pipeline(tmp_path)
+        # _pipeline's fake client has only `embed` (no embed_batch attr).
+        good = [0.4] * settings.embedding_dim
+        pipe._embed_chunk = AsyncMock(return_value=good)  # type: ignore[method-assign]
+        assert await pipe._embed_chunks(["a"]) == [good]
+
+    @pytest.mark.asyncio
+    async def test_batch_cancellation_propagates(self, tmp_path: Path) -> None:
+        pipe, _ = _pipeline(tmp_path)
+        pipe._embedding_client = SimpleNamespace(  # type: ignore[attr-defined]
+            embed_batch=AsyncMock(side_effect=asyncio.CancelledError())
+        )
+        with pytest.raises(asyncio.CancelledError):
+            await pipe._embed_chunks(["a"])
+
+
 class TestBackfillEmbeddings:
     def _pipe_with_missing(self, tmp_path: Path, missing: list[Any]) -> tuple[Any, AsyncMock]:
         session = _session(execute=AsyncMock(return_value=_result(scalars=missing)))

@@ -35,6 +35,7 @@ without writing.
 from __future__ import annotations
 
 import asyncio
+import json
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -44,7 +45,6 @@ from rich.console import Console
 from rich.markup import escape
 from rich.table import Table
 
-from palimpsesto.api.schemas import AskRequest
 from palimpsesto.db.session import db
 
 app = typer.Typer(
@@ -54,6 +54,17 @@ app = typer.Typer(
 )
 
 console = Console()
+
+
+def _emit_json(data: Any) -> None:
+    """Print `data` as a single JSON line on stdout.
+
+    Deliberately plain `typer.echo(json.dumps(...))` instead of Rich's
+    `console.print_json`: lifecycle payloads (retention candidate
+    lists) can reach 10k entries, where print_json's highlighting and
+    pretty-printing cost seconds of CPU for output scripts only parse.
+    """
+    typer.echo(json.dumps(data, ensure_ascii=False, default=str))
 
 
 @app.command()
@@ -163,6 +174,7 @@ def ask(
         """Async body of the `ask` command."""
         async with db.session() as session:
             from palimpsesto.api.routes.ask import ask as ask_endpoint
+            from palimpsesto.api.schemas import AskRequest
 
             try:
                 # Construction inside the try: an overlong question is a
@@ -666,7 +678,7 @@ def data_export(
             return manifest
 
     manifest = _run_lifecycle(_go)
-    console.print_json(data=manifest)
+    _emit_json(manifest)
 
 
 @data_app.command("erase")
@@ -703,7 +715,7 @@ def data_erase(
                 session, tenant, actor="cli", dry_run=not apply, confirm=confirm
             )
 
-    console.print_json(data=_run_lifecycle(_go))
+    _emit_json(_run_lifecycle(_go))
 
 
 @data_app.command("retention")
@@ -742,7 +754,7 @@ def data_retention(
                 session, tenant, resolved_days, actor="cli", dry_run=not apply, confirm=confirm
             )
 
-    console.print_json(data=_run_lifecycle(_go))
+    _emit_json(_run_lifecycle(_go))
 
 
 # --- External source sync (SharePoint/Graph) -----------------------------

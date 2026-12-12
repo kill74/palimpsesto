@@ -505,6 +505,14 @@ async def test_find_supersedes_below_threshold_pair_then_next() -> None:
 def test_canonical_number_en_thousands_and_invalid() -> None:
     assert _canonical_number("1,000") == "1000"
     assert _canonical_number("1,234.50") == "1234.5"
+    # String fast paths (equivalent to Decimal normalize formatting).
+    assert _canonical_number("007") == "7"
+    assert _canonical_number("-007") == "-7"
+    assert _canonical_number("-0") == "-0"
+    assert _canonical_number("100.0") == "100"
+    assert _canonical_number("-0.5") == "-0.5"
+    assert _canonical_number("00.50") == "0.5"
+    assert _canonical_number(".5") == "0.5"
     # InvalidOperation fallback: non-numeric token returned unchanged.
     assert _canonical_number("abc") == "abc"
     assert not signatures_differ("valor 1,000 euros", "valor 1000 euros")
@@ -983,6 +991,50 @@ async def test_ratelimit_auth_peek_exhausted_rejects_before_check(
     assert response.headers["Retry-After"] == "5"
     assert called is False
     assert middleware._auth.check_calls == 0  # type: ignore[attr-defined]
+
+
+@pytest.mark.asyncio
+async def test_ratelimit_unauthenticated_skips_auth_peek(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Unauthenticated requests draw from the auth tier directly.
+
+    The peek pre-check is skipped (check returns the same verdict);
+    an exhausted auth budget still 429s with the check's retry-after.
+    """
+    monkeypatch.setattr(settings, "rate_limit_enabled", True)
+    middleware = RateLimitMiddleware(_ok_app)  # type: ignore[arg-type]
+    auth = _FakeStore(peek_result=(False, 5), check_result=(False, 7))
+    middleware._auth = auth  # type: ignore[assignment]
+    middleware._general = _FakeStore()  # type: ignore[assignment]
+
+    async def _call_next(_req: Any) -> Response:
+        return Response("ok")
+
+    response = await middleware.dispatch(_request(authenticated=False), _call_next)
+    assert response.status_code == 429
+    assert response.headers["Retry-After"] == "7"
+    assert auth.peek_calls == 0
+    assert auth.check_calls == 1
+
+
+@pytest.mark.asyncio
+async def test_ratelimit_store_without_peek_skips_precheck(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Stores predating `peek` (no attribute) skip straight to check."""
+    monkeypatch.setattr(settings, "rate_limit_enabled", True)
+    middleware = RateLimitMiddleware(_ok_app)  # type: ignore[arg-type]
+    middleware._auth = SimpleNamespace(  # type: ignore[assignment]
+        check=AsyncMock(return_value=(True, 0)), reset=AsyncMock()
+    )
+    middleware._general = _FakeStore()  # type: ignore[assignment]
+
+    async def _call_next(_req: Any) -> Response:
+        return Response("ok")
+
+    response = await middleware.dispatch(_request(authenticated=True), _call_next)
+    assert response.status_code == 200
 
 
 @pytest.mark.asyncio

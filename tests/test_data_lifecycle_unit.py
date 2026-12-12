@@ -17,6 +17,8 @@ from typing import Any
 import pytest
 
 from palimpsesto.data_lifecycle import (
+    _count_tenant,
+    _delete_document_trees,
     _json_default,
     _tenant_tables,
     apply_retention,
@@ -66,7 +68,10 @@ class _FakeSession:
 
     async def execute(self, statement: Any, *_a: Any, **_k: Any) -> _Result:
         self.executed.append(statement)
-        if "max(" in str(statement).lower() or "count(document_versions" in str(statement):
+        lowered = str(statement).lower()
+        if "union all" in lowered:
+            return _Result(rows=[(name, self.counts) for name in erasable_tables()])
+        if "max(" in lowered or "count(document_versions" in lowered:
             return _Result(rows=self.retention_rows)
         return _Result(scalar=self.counts)
 
@@ -197,4 +202,18 @@ async def test_apply_retention_dry_run_then_token_then_apply() -> None:
     )
     assert applied["removed"] == 2 and applied["audit_id"] == 7
     deletes = [s for s in session.executed if str(s).upper().startswith("DELETE")]
-    assert len(deletes) == 2  # one per candidate; the audit entry is added, not executed
+    # Batched tree delete: fake returns no version rows, so only the
+    # single documents DELETE runs for both candidates.
+    assert len(deletes) == 1
+
+
+async def test_delete_document_trees_empty_ids_noop() -> None:
+    session = _FakeSession()
+    await _delete_document_trees(session, "t", [])  # type: ignore[arg-type]
+    assert session.executed == []
+
+
+async def test_count_tenant_empty_tables_short_circuits() -> None:
+    session = _FakeSession()
+    assert await _count_tenant(session, "t", []) == {}  # type: ignore[arg-type]
+    assert session.executed == []

@@ -45,6 +45,7 @@ import unicodedata
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from enum import Enum
+from functools import lru_cache
 
 from palimpsesto.llm.nli import NLIClassifier
 
@@ -159,6 +160,16 @@ _WS_RE = re.compile(r"\s+")
 _MD_FMT_RE = re.compile(r"[*_`#]+")
 
 
+def _nfc(text: str) -> str:
+    """NFC-normalize, skipping the pass for pure-ASCII text.
+
+    ASCII is invariant under NFC, and `str.isascii` is a fast C scan,
+    so the common no-accent case avoids a second full-text allocation
+    per helper (classify ran ~12 of these per pair).
+    """
+    return text if text.isascii() else unicodedata.normalize("NFC", text)
+
+
 def normalize_text(text: str) -> str:
     """Normalize text for hashing/comparison: trim, collapse, lower, de-format.
 
@@ -177,7 +188,7 @@ def normalize_text(text: str) -> str:
         >>> normalize_text("  Regulamento   de  *Férias* 22 dias ")
         'regulamento de férias 22 dias'
     """
-    text = unicodedata.normalize("NFC", text)
+    text = _nfc(text)
     return _WS_RE.sub(" ", _MD_FMT_RE.sub("", text).strip()).lower()
 
 
@@ -216,7 +227,7 @@ def extract_numbers_and_dates(text: str) -> list[str]:
         Input is NFC-normalized first so accented tokens compare equal
         regardless of the source file's encoding form.
     """
-    text = unicodedata.normalize("NFC", text)
+    text = _nfc(text)
     tokens: list[str] = []
 
     # Dates first (so date digits aren't double counted as plain numbers).
@@ -259,7 +270,7 @@ def extract_negations(text: str) -> list[str]:
         `no` also matches the Portuguese contraction *no* ("in the"),
         a known false-positive source accepted by the signature rule.
     """
-    text = unicodedata.normalize("NFC", text)
+    text = _nfc(text)
     return [m.group(0).lower() for m in _NEGATION_RE.finditer(text)]
 
 
@@ -269,6 +280,7 @@ _PT_THOUSANDS_RE = re.compile(r"^-?\d{1,3}(?:\.\d{3})+(?:,\d+)?$")
 _EN_THOUSANDS_RE = re.compile(r"^-?\d{1,3}(?:,\d{3})+(?:\.\d+)?$")
 
 
+@lru_cache(maxsize=8192)
 def _canonical_number(token: str) -> str:
     """Canonicalize a numeric/date token for equality comparison.
 
@@ -284,6 +296,16 @@ def _canonical_number(token: str) -> str:
     equals `"50"`; the percent sign is not part of the signature.
     """
     t = token.strip().lower().rstrip("ºª°%")
+    # Plain-integer fast path first: the overwhelmingly common token
+    # shape skips the date/thousands regexes below entirely (string
+    # surgery equivalent to Decimal normalize formatting, signed zero
+    # preserved as "-0"). Separators/dates cannot be all-digits, so
+    # this ordering does not change any other token's handling.
+    neg = t.startswith("-")
+    body = t[1:] if neg else t
+    if body.isdigit():
+        stripped = body.lstrip("0") or "0"
+        return f"-{stripped}" if neg else stripped
     # Format-only canonicalization (no range validation): even invalid
     # dates like 31/02 canonicalize consistently across DMY/ISO forms,
     # so equivalent spellings still compare equal.
@@ -301,10 +323,32 @@ def _canonical_number(token: str) -> str:
         t = t.replace(".", "").replace(",", ".")
     else:
         t = t.replace(",", ".")
+    # Decimal fast path (integer fast path ran above): trailing
+    # fraction zeros dropped, equivalent to Decimal normalize
+    # formatting without constructing a Decimal per token.
+    body = t[1:] if neg else t
+    if body.count(".") == 1:
+        int_part, frac_part = body.split(".")
+        if int_part.isdigit() and frac_part.isdigit():
+            int_part = int_part.lstrip("0") or "0"
+            frac_part = frac_part.rstrip("0")
+            core = int_part if not frac_part else f"{int_part}.{frac_part}"
+            return f"-{core}" if neg else core
     try:
         return format(Decimal(t).normalize(), "f")
     except InvalidOperation:
         return t
+
+
+@lru_cache(maxsize=64)
+def _fold_negation(token: str) -> str:
+    """Accent-fold a negation marker (``não`` == ``nao`` for signatures).
+
+    Markers come from a small fixed vocabulary, so the NFKD pass is
+    cached per distinct token.
+    """
+    decomposed = unicodedata.normalize("NFKD", token)
+    return "".join(ch for ch in decomposed if not unicodedata.combining(ch))
 
 
 def _numeric_key(tokens: list[str]) -> list[str]:
@@ -342,13 +386,8 @@ def signatures_differ(old: str, new: str) -> bool:
     if old_nums != new_nums:
         return True
 
-    def _fold(token: str) -> str:
-        """Accent-fold a negation marker (``não`` == ``nao`` for signatures)."""
-        decomposed = unicodedata.normalize("NFKD", token)
-        return "".join(ch for ch in decomposed if not unicodedata.combining(ch))
-
-    old_neg = sorted(_fold(t) for t in extract_negations(old))
-    new_neg = sorted(_fold(t) for t in extract_negations(new))
+    old_neg = sorted(_fold_negation(t) for t in extract_negations(old))
+    new_neg = sorted(_fold_negation(t) for t in extract_negations(new))
     if len(old_neg) != len(new_neg):
         return True
     if old_neg != new_neg:
@@ -369,13 +408,19 @@ def _distinguishing_keywords_differ(old: str, new: str) -> bool:
         opposite side (*corridos* "calendar days") — a case where the
         numeric signature is unchanged yet the meaning flips.
     """
-    old_l = unicodedata.normalize("NFC", old).lower()
-    new_l = unicodedata.normalize("NFC", new).lower()
+    old_l = _nfc(old).lower()
+    new_l = _nfc(new).lower()
 
     def _has_keyword(text: str, keywords: set[str]) -> bool:
         """True when any keyword appears as a whole word in ``text``."""
         # Word-boundary match: "úteis" must not fire inside "inúteis".
-        return any(re.search(rf"(?<!\w){re.escape(k)}(?!\w)", text) for k in keywords)
+        # The C substring scan runs first: a whole-word hit implies the
+        # substring, so absent keywords never pay for a regex search
+        # over the full text.
+        return any(
+            k in text and re.search(rf"(?<!\w){re.escape(k)}(?!\w)", text) is not None
+            for k in keywords
+        )
 
     for group_x, group_y in _DISTINGUISHING_PAIRS:
         if (_has_keyword(old_l, group_x) and _has_keyword(new_l, group_y)) or (
@@ -445,7 +490,7 @@ def extract_modalities(text: str) -> list[str]:
         *é proibido*, ...). Comparing these sets between old and new
         grades `change_kind` as `semantic_risk`.
     """
-    text = unicodedata.normalize("NFC", text)
+    text = _nfc(text)
     return sorted({m.group(0).lower() for m in _MODALITY_RE.finditer(text)})
 
 
@@ -465,7 +510,7 @@ def _entity_tokens(text: str) -> set[str]:
         sentence starts do not register as entities. Any change in
         this set between old and new grades `semantic_risk`.
     """
-    text = unicodedata.normalize("NFC", text)
+    text = _nfc(text)
     tokens: set[str] = set()
     for match in _ENTITY_WORD.finditer(text):
         j = match.start() - 1

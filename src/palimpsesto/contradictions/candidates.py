@@ -97,6 +97,81 @@ class CandidateResult:
     as_of: date | None = None
 
 
+def _score_blocked(
+    chunks: list[CandidateChunk],
+    normalized: Any,
+    norms: Any,
+    embedded_idx: list[int],
+    min_similarity: float,
+    top_k_per_chunk: int,
+) -> list[CandidatePair]:
+    """Blocked-matmul scoring for the uniform-dimension case.
+
+    Semantics are identical to the per-pair python loop in
+    `_score_candidates`: cross-document pairs only, unscorable pairs
+    (missing/zero-norm embeddings) kept as ``None`` sorting as 0.0,
+    scorable pairs below `min_similarity` dropped, per-chunk stable
+    order (score desc, chunk index asc) truncated to top-k. The
+    similarity matrix is computed in row blocks (one matmul per block
+    instead of one matvec per chunk re-reading the whole matrix).
+    """
+    import numpy as np
+
+    n = len(chunks)
+    doc_ids = np.array([c.document_id for c in chunks])
+    embedded_arr = np.array(embedded_idx, dtype=int)
+    emb_pos = np.full(n, -1, dtype=int)
+    emb_pos[embedded_arr] = np.arange(len(embedded_idx))
+    norm_by_chunk = np.zeros(n)
+    norm_by_chunk[embedded_arr] = norms
+    scored: list[CandidatePair] = []
+    for start in range(0, n, 256):
+        end = min(start + 256, n)
+        block = np.zeros((end - start, n))
+        rows_emb = emb_pos[start:end]
+        valid_rows = rows_emb >= 0
+        if valid_rows.any():
+            sims = normalized[rows_emb[valid_rows]] @ normalized.T
+            np.clip(sims, -1.0, 1.0, out=sims)
+            block[np.ix_(np.where(valid_rows)[0], embedded_arr)] = sims
+        for bi in range(end - start):
+            i = start + bi
+            ca = chunks[i]
+            eff = block[bi].copy()
+            scorable = np.zeros(n, dtype=bool)
+            if valid_rows[bi] and norms[rows_emb[bi]] > 0:
+                scorable[embedded_arr] = norms > 0
+            valid = np.ones(n, dtype=bool)
+            valid[: i + 1] = False
+            valid &= doc_ids != doc_ids[i]
+            excluded = scorable & (eff < min_similarity)
+            eff[~scorable] = 0.0
+            eff[~valid | excluded] = -np.inf
+            cand_idx = np.flatnonzero(np.isfinite(eff))
+            k = min(top_k_per_chunk, len(cand_idx))
+            if k <= 0:
+                continue
+            if len(cand_idx) > k:
+                vals = eff[cand_idx]
+                thr = np.partition(vals, len(vals) - k)[len(vals) - k]
+                chosen = np.concatenate(
+                    [cand_idx[vals > thr], cand_idx[vals == thr][: k - int((vals > thr).sum())]]
+                )
+            else:
+                chosen = cand_idx
+            order = chosen[np.lexsort((chosen, -eff[chosen]))]
+            for j in order:
+                jj = int(j)
+                scored.append(
+                    CandidatePair(
+                        chunk_a=ca,
+                        chunk_b=chunks[jj],
+                        similarity=float(eff[jj]) if scorable[jj] else None,
+                    )
+                )
+    return scored
+
+
 def _score_candidates(
     chunks: list[CandidateChunk],
     min_similarity: float,
@@ -110,9 +185,10 @@ def _score_candidates(
     `top_k_per_chunk` partners of the lower-index chunk.
 
     Scoring path: when every embedded chunk shares one dimension,
-    similarities come from a pre-normalized NumPy matrix — one BLAS
-    matvec per chunk instead of a pure-Python three-pass cosine per
-    pair — and the result is clamped to [-1, 1]. Pairs the Python
+    similarities come from a pre-normalized NumPy matrix scored in
+    row blocks (one BLAS matmul per block instead of a pure-Python
+    three-pass cosine per pair) — and the result is clamped to
+    [-1, 1]. Pairs the Python
     `cosine_similarity` would score `None` (missing embedding,
     mismatched dims, zero norm) stay `None` here too; mismatched
     dimensions or unavailable NumPy fall back to the Python loop,
@@ -138,7 +214,6 @@ def _score_candidates(
     dims = {len(chunks[i].embedding or []) for i in embedded_idx}
     normalized: Any = None
     norms: Any = None
-    pos_of: dict[int, int] = {}
     if len(dims) == 1:
         try:
             import numpy as np
@@ -152,41 +227,32 @@ def _score_candidates(
                     out=np.zeros_like(matrix),
                     where=norms[:, None] > 0,
                 )
-                pos_of = {chunk_idx: pos for pos, chunk_idx in enumerate(embedded_idx)}
             # else: extreme components overflowed the norm to inf — leave
             # normalized=None so the Python fallback below handles those
             # cosines (clamped) instead of inf/inf -> 0.0 rows here.
         except Exception:  # noqa: BLE001 - numpy unavailable: python fallback below
             logger.warning("numpy candidate scoring unavailable; python fallback", exc_info=True)
             normalized = None
-            pos_of = {}
 
+    if normalized is not None:
+        return _score_blocked(
+            chunks, normalized, norms, embedded_idx, min_similarity, top_k_per_chunk
+        )
+
+    # Python fallback (mixed dimensions or no NumPy): per-pair cosine.
     scored: list[CandidatePair] = []
     for i, ca in enumerate(chunks):
-        # Similarities from chunk i to every embedded chunk, in one matvec
-        # (row i of the pre-normalized matrix dotted with all rows).
-        sims = None
-        if normalized is not None and i in pos_of and float(norms[pos_of[i]]) > 0.0:
-            sims = normalized @ normalized[pos_of[i]]
         per_chunk: list[CandidatePair] = []
         for j, cb in enumerate(chunks):
             if j <= i or ca.document_id == cb.document_id:
                 continue  # same document -> versions, not contradictions
-            if sims is not None and j in pos_of and float(norms[pos_of[j]]) > 0.0:
-                sim: float | None = max(-1.0, min(1.0, float(sims[pos_of[j]])))
-            elif normalized is not None and (i in pos_of or j in pos_of):
-                sim = None  # missing embedding or zero norm (python semantics)
-            else:
-                sim = cosine_similarity(ca.embedding or [], cb.embedding or [])
-            # Unscorable pairs (sim=None) are kept deliberately — the
-            # min-similarity filter below applies only where scorable —
-            # so both-unembedded corpora still produce candidates.
+            sim = cosine_similarity(ca.embedding or [], cb.embedding or [])
+            # Unscorable pairs (sim=None: missing/zero-norm/mismatched
+            # embeddings) are kept deliberately — the min-similarity
+            # filter applies only where scorable — so both-unembedded
+            # corpora still produce candidates (sorted as 0.0 downstream).
             if sim is not None and sim < min_similarity:
                 continue
-            if sim is None and (ca.embedding or cb.embedding):
-                # One side embedded, other not (or zero-norm/mismatch):
-                # cannot score; keep as None, sorted as 0.0 downstream.
-                pass
             per_chunk.append(CandidatePair(chunk_a=ca, chunk_b=cb, similarity=sim))
         per_chunk.sort(
             key=lambda p: p.similarity if p.similarity is not None else 0.0, reverse=True

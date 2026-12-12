@@ -157,35 +157,83 @@ def split_sentences(text: str, max_chars: int = DEFAULT_MAX_INPUT_CHARS) -> list
     sentences = _SENTENCE_RE.split(text) if text else [text]
     sentences = [s.strip() for s in sentences if s.strip()]
 
+    # Greedy packing: consecutive sentences coalesce into one chunk up
+    # to max_chars (one NLI call per chunk — sentence-per-chunk meant
+    # 12-60 model calls for a single 1-3 KB excerpt). A single sentence
+    # longer than max_chars is hard-wrapped as before.
     chunks: list[str] = []
+    current = ""
     for sentence in sentences:
-        if len(sentence) <= max_chars:
-            chunks.append(sentence)
-        else:
+        if len(sentence) > max_chars:
+            if current:
+                chunks.append(current)
+                current = ""
             # Fall back to whitespace-aware hard wrap.
-            words = sentence.split()
-            current = ""
-            for word in words:
-                candidate = f"{current} {word}".strip() if current else word
+            wrap_current = ""
+            for word in sentence.split():
+                candidate = f"{wrap_current} {word}".strip() if wrap_current else word
                 if len(word) > max_chars:
-                    if current:
-                        chunks.append(current)
-                        current = ""
+                    if wrap_current:
+                        chunks.append(wrap_current)
+                        wrap_current = ""
                     for offset in range(0, len(word), max_chars):
                         chunks.append(word[offset : offset + max_chars])
                     continue
                 if len(candidate) <= max_chars:
-                    current = candidate
+                    wrap_current = candidate
                 else:
-                    # current is necessarily non-empty here: with an
-                    # empty current, candidate == word <= max_chars
+                    # wrap_current is necessarily non-empty here: with an
+                    # empty buffer, candidate == word <= max_chars
                     # (overlong words were sliced above).
-                    chunks.append(current)
-                    current = word
-            if current:
-                chunks.append(current)
+                    chunks.append(wrap_current)
+                    wrap_current = word
+            if wrap_current:
+                chunks.append(wrap_current)
+            continue
+        candidate = f"{current} {sentence}" if current else sentence
+        if len(candidate) <= max_chars:
+            current = candidate
+        else:
+            chunks.append(current)
+            current = sentence
+    if current:
+        chunks.append(current)
 
     return chunks or [text[:max_chars]]
+
+
+def build_pairs(premise: str, hypothesis: str, max_chars: int) -> list[tuple[str, str]]:
+    """Build chunk pairs to classify, honouring `max_chars` per side.
+
+    Shared by `OllamaNLIClassifier._build_pairs` and the transformers
+    backend (previously two verbatim copies kept in sync by comment).
+    Only-long side wins: if just the premise (resp. hypothesis) splits
+    into several chunks, each is paired with the intact other side.
+    If both sides split, chunks are aligned positionally (zip after
+    padding the shorter side with `""`) — there is no cross-pair
+    comparison, so positional partners are assumed to correspond.
+    Empty sides degrade to a single `""` chunk.
+
+    Args:
+        premise: Supporting text (split by `split_sentences`).
+        hypothesis: Claim to check (split likewise).
+        max_chars: Per-side character budget before splitting.
+
+    Returns:
+        The chunk pairs to classify and aggregate; never empty.
+    """
+    p_chunks = split_sentences(premise, max_chars) or [""]
+    h_chunks = split_sentences(hypothesis, max_chars) or [""]
+    if len(p_chunks) > 1 and len(h_chunks) == 1:
+        return [(p, h_chunks[0]) for p in p_chunks]
+    if len(h_chunks) > 1 and len(p_chunks) == 1:
+        return [(p_chunks[0], h) for h in h_chunks]
+    if len(p_chunks) > 1 and len(h_chunks) > 1:
+        n = max(len(p_chunks), len(h_chunks))
+        p_chunks += [""] * (n - len(p_chunks))
+        h_chunks += [""] * (n - len(h_chunks))
+        return list(zip(p_chunks, h_chunks, strict=False))
+    return [(p_chunks[0], h_chunks[0])]
 
 
 def aggregate_labels(results: list[NLIResult]) -> NLIResult:
@@ -453,32 +501,8 @@ class OllamaNLIClassifier:
         return await asyncio.gather(*[_bounded(p, h) for p, h in pairs])
 
     def _build_pairs(self, premise: str, hypothesis: str) -> list[tuple[str, str]]:
-        """Build chunk pairs to classify, honouring `max_input_chars` per side.
-
-        Only-long side wins: if just the premise (resp. hypothesis) splits
-        into several chunks, each is paired with the intact other side.
-        If both sides split, chunks are aligned positionally (zip after
-        padding the shorter side with `""`) — there is no cross-pair
-        comparison, so positional partners are assumed to correspond.
-        Empty sides degrade to a single `""` chunk. Falls back to the
-        original unsplit pair if pairing somehow yields nothing.
-        """
-        p_chunks = split_sentences(premise, self.max_input_chars) or [""]
-        h_chunks = split_sentences(hypothesis, self.max_input_chars) or [""]
-
-        pairs: list[tuple[str, str]] = []
-        if len(p_chunks) > 1 and len(h_chunks) == 1:
-            pairs = [(p, h_chunks[0]) for p in p_chunks]
-        elif len(h_chunks) > 1 and len(p_chunks) == 1:
-            pairs = [(p_chunks[0], h) for h in h_chunks]
-        elif len(p_chunks) > 1 and len(h_chunks) > 1:
-            n = max(len(p_chunks), len(h_chunks))
-            p_chunks += [""] * (n - len(p_chunks))
-            h_chunks += [""] * (n - len(h_chunks))
-            pairs = list(zip(p_chunks, h_chunks, strict=False))
-        else:
-            pairs = [(p_chunks[0], h_chunks[0])]
-        return pairs or [(premise, hypothesis)]
+        """Build chunk pairs honouring `max_input_chars` (see `build_pairs`)."""
+        return build_pairs(premise, hypothesis, self.max_input_chars)
 
     async def _classify_pair(self, premise: str, hypothesis: str) -> NLIResult:
         """Classify one unsplit pair via Ollama; never raises for backend errors.

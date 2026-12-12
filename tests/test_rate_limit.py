@@ -95,6 +95,17 @@ def test_disabled_is_passthrough(monkeypatch: pytest.MonkeyPatch) -> None:
         assert client.get("/ping", headers={"Authorization": "x"}).status_code == 200
 
 
+def test_exhausted_reports_full_window_without_recording() -> None:
+    rl = RateLimiter(max_requests=1, window_seconds=60)
+    assert rl.exhausted("k", now=100.0) == (False, 0)
+    assert rl.check("k", now=100.0) is True
+    exhausted, retry = rl.exhausted("k", now=101.0)
+    assert exhausted is True
+    assert retry >= 1
+    # Peeking recorded nothing: after the window the key is admitted.
+    assert rl.check("k", now=161.0) is True
+
+
 def test_idle_keys_are_evicted() -> None:
     """Regression: a key with no in-window hits is removed (bounded memory)."""
     from palimpsesto.api.ratelimit import RateLimiter
@@ -103,6 +114,26 @@ def test_idle_keys_are_evicted() -> None:
     assert limiter.check("ip-1", now=100.0)
     limiter.retry_after("ip-1", now=100.0 + 61.0)  # prune everything, no re-add
     assert "ip-1" not in limiter._hits
+
+
+def test_key_rotation_sweep_is_incremental_and_evicts_idle_keys() -> None:
+    """Past 1024 keys, idle buckets drain gradually over later checks.
+
+    The sweep must neither spike on one request (bounded slice per
+    check) nor leak: after the window passes, repeated checks evict
+    every stale key.
+    """
+    limiter = RateLimiter(max_requests=5, window_seconds=60)
+    for i in range(1100):
+        assert limiter.check(f"ip-{i}", now=100.0)
+    # Within the window nothing expires, so all keys survive the fill
+    # (sweep cycles run but prune nothing live).
+    assert len(limiter._hits) >= 1024
+    # Advance past the window; each check prunes one bounded slice.
+    for _ in range(40):
+        limiter.check("fresh", now=200.0)
+        limiter._hits.pop("fresh", None)  # keep only the sweep effect
+    assert not [k for k in limiter._hits if k.startswith("ip-")]
 
 
 # --- shared store abstraction --------------------------------------------------
