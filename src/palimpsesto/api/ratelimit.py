@@ -33,6 +33,13 @@ keep working during an attack or an outage. Exceeding a tier returns
 ``429`` with a ``Retry-After`` header (seconds until the oldest
 in-window hit expires); rejected hits are not recorded, so hammering
 does not extend its own penalty window.
+
+Implementation: pure ASGI (no ``BaseHTTPMiddleware``). Measured
+in-process with an identical FastAPI app over httpx ASGITransport,
+the Starlette wrapper cost ~40-50% throughput (~3700-4900 rps vs
+~8000 rps without middleware, flat across concurrency); this
+callable forwards ASGI messages untouched on admit paths, so only
+the store decision itself costs anything.
 """
 
 from __future__ import annotations
@@ -40,14 +47,10 @@ from __future__ import annotations
 import logging
 import time
 from collections import defaultdict, deque
-from collections.abc import Awaitable, Callable
 from typing import Any, Protocol
 from uuid import uuid4
 
-from starlette.middleware.base import BaseHTTPMiddleware
-from starlette.requests import Request
-from starlette.responses import PlainTextResponse, Response
-from starlette.types import ASGIApp
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from palimpsesto.config import settings
 
@@ -457,28 +460,58 @@ class RedisStore:
             await client.delete(*keys)
 
 
-def _is_unauthenticated(request: Request) -> bool:
+def _is_unauthenticated(scope: Scope) -> bool:
     """Select the stricter auth tier when no credential header is present.
 
     Args:
-        request: Incoming request. Only header *presence* is inspected
-            (``Authorization`` or ``X-API-Key``); credentials are not
-            validated here, because rate limiting runs before authN.
-            A present-but-invalid credential therefore selects the
-            general tier and fails later with 401.
+        scope: ASGI connection scope. Only header *presence* with a
+            non-empty value counts (the previous Starlette
+            ``Request.headers`` truthiness semantics), because rate
+            limiting runs before authentication and never validates
+            the credential: a present-but-invalid credential selects
+            the general tier and fails later with 401.
 
     Returns:
-        True when neither credential header is present.
+        True when neither `Authorization` nor `X-API-Key` carries a
+        value.
     """
-    return not (request.headers.get("authorization") or request.headers.get("x-api-key"))
+    for name, value in scope.get("headers", []):
+        if value and name.lower() in (b"authorization", b"x-api-key"):
+            return False
+    return True
 
 
-class RateLimitMiddleware(BaseHTTPMiddleware):
+async def _send_too_many(send: Send, retry_after: int) -> None:
+    """Emit the shared plain-text 429 exhaustion response.
+
+    Args:
+        send: Client send callable.
+        retry_after: Seconds until the client's oldest in-window hit
+            expires, mirrored into the `Retry-After` header.
+    """
+    body = b"Too Many Requests"
+    await send(
+        {
+            "type": "http.response.start",
+            "status": 429,
+            "headers": [
+                (b"content-type", b"text/plain; charset=utf-8"),
+                (b"content-length", str(len(body)).encode("latin-1")),
+                (b"retry-after", str(retry_after).encode("latin-1")),
+            ],
+        }
+    )
+    await send({"type": "http.response.body", "body": body})
+
+
+class RateLimitMiddleware:
     """Reject over-budget clients with 429 before routing/authN run.
 
     The two tiers are independent budgets keyed by client IP (see the
     module docstring): unauthenticated requests draw from the stricter
-    auth tier, credentialed ones from the general tier.
+    auth tier, credentialed ones from the general tier. Pure ASGI:
+    admit paths forward scope/receive/send untouched, so nothing is
+    allocated per request beyond the store decision itself.
     """
 
     def __init__(self, app: ASGIApp) -> None:
@@ -493,7 +526,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         and window are snapshotted from settings at construction, so
         changing settings afterwards requires rebuilding the middleware.
         """
-        super().__init__(app)
+        self.app = app
         general, auth = self._store_factory()
         self._general = general
         self._auth = auth
@@ -528,38 +561,34 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
             InMemoryStore(settings.rate_limit_auth_requests, settings.rate_limit_window_seconds),
         )
 
-    async def dispatch(
-        self, request: Request, call_next: Callable[[Request], Awaitable[Response]]
-    ) -> Response:
-        """Admit the request to the downstream app or reject it with 429.
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        """Admit the request downstream or reject it with 429.
+
+        Non-HTTP scopes (lifespan/websocket) pass through untouched
+        and uncounted, as do exempt infra paths and every request
+        while limiting is disabled. The downstream app's exceptions
+        (including client disconnects) propagate unchanged; only
+        store failures are caught, and they fail open.
 
         Args:
-            request: Incoming request; its path decides exemption and
-                its peer address is the bucket key.
-            call_next: Downstream handler, invoked only on admission
-                (or immediately, uncounted, when limiting is disabled
-                or the path is an exempt infra route).
-
-        Returns:
-            The downstream response when admitted, otherwise a plain-text
-            ``429 Too Many Requests`` carrying ``Retry-After`` with the
-            seconds until the client's oldest in-window hit expires.
+            scope: ASGI connection scope (`path`/`client`/`headers`
+                are read; everything else forwards as-is).
+            receive: Receive callable, forwarded untouched.
+            send: Send callable; wrapped only on the general-tier
+                admit path, to observe 401 responses.
         """
-        if not settings.rate_limit_enabled or request.url.path in EXEMPT_PATHS:
-            return await call_next(request)
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        if not settings.rate_limit_enabled or scope.get("path") in EXEMPT_PATHS:
+            await self.app(scope, receive, send)
+            return
 
-        key = request.client.host if request.client else "unknown"
-
-        def _too_many(retry_after: int) -> PlainTextResponse:
-            """Build the shared 429 response for exhaustion rejections."""
-            return PlainTextResponse(
-                "Too Many Requests",
-                status_code=429,
-                headers={"Retry-After": str(retry_after)},
-            )
+        client = scope.get("client")
+        key = client[0] if client else "unknown"
 
         try:
-            unauthenticated = _is_unauthenticated(request)
+            unauthenticated = _is_unauthenticated(scope)
             store = self._auth if unauthenticated else self._general
             if not unauthenticated:
                 # Auth-failure pre-check (count-only): a credentialed
@@ -573,7 +602,8 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
                 if peek is not None:
                     allowed, retry_after = await peek(key)
                     if not allowed:
-                        return _too_many(retry_after)
+                        await _send_too_many(send, retry_after)
+                        return
             allowed, retry_after = await store.check(key)
         except Exception:
             # A broken store (e.g. Redis down, missing extra) must never
@@ -581,15 +611,29 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
             # Availability wins over limiting; the exception is logged for
             # operators and limiting resumes when the store recovers.
             logger.exception("rate limit store check failed; failing open")
-            return await call_next(request)
+            await self.app(scope, receive, send)
+            return
         if not allowed:
-            return _too_many(retry_after)
-        response = await call_next(request)
-        if response.status_code == 401 and store is not self._auth:
+            await _send_too_many(send, retry_after)
+            return
+        if store is self._auth:
+            await self.app(scope, receive, send)
+            return
+
+        status: int | None = None
+
+        async def _send(message: Message) -> None:
+            """Forward downstream messages, noting a 401 response start."""
+            nonlocal status
+            if message["type"] == "http.response.start":
+                status = message["status"]
+            await send(message)
+
+        await self.app(scope, receive, _send)
+        if status == 401:
             # Record the failed authentication against the auth-tier
             # budget (header-less requests already drew from it above).
             try:
                 await self._auth.check(key)
             except Exception:  # noqa: BLE001 - best effort; response already produced
                 logger.exception("rate limit auth-failure record failed; failing open")
-        return response
