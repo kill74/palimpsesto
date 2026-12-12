@@ -28,10 +28,13 @@ design). With Redis available the suite is 26 passed / 1 skipped.
 
 1. `test_concurrent_ingest_is_consistent_and_retryable` — one
    `DeadlockDetectedError` in CI (PR #53 first run), green on rerun
-   and 5/5 locally. Owner: ingest pipeline concurrency. Next action:
-   if it recurs, capture the deadlock detail (`log_lock_waits`) and
-   align lock ordering in `_close_previous_version` (order version
-   rows by id before updating).
+   and 5/5 locally. **Fixed after this report's first run**: a second
+   CI occurrence (PR #56 update) confirmed it was a real
+   same-document ingest race, not noise. `ingest_document` now takes
+   a transaction-scoped advisory lock per (tenant, title) before
+   get-or-create (PR #61); the test passed 8/8 consecutive local runs
+   and the full CI integration step with the fix. Owner: ingest
+   pipeline concurrency — closed unless it recurs.
 2. `test_backward_compat_and_past_known_time` — one count mismatch
    (`26 != 25`) on first local full-suite run with a live-but-empty
    Ollama present; green isolated and on full re-run. Owner: test
