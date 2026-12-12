@@ -140,7 +140,7 @@ below rather than hidden.
 | ANN adoption gate | Retrieval owner | Re-run `scripts/bench_ann.py` on a production-like ≥50k corpus incl. filtered recall; ship HNSW via migration only if filtered recall@10 ≥ 0.99 |
 | Multi-hour soak | Platform owner | Extend `scripts/load_test.py` durations in a staging env; watch pool/RSS drift |
 | transformers 5.x compatibility | LLM owner | Verify `nli_transformers.py` on transformers 5.x before allowing it (pinned `transformers>=4.40.0,<5` in the `nli` extra; verified on 4.57.6) |
-| mypy untyped-call with transformers stubs installed | LLM owner | Add typed-call handling or a narrow override when the extra is installed |
+| mypy untyped-call with transformers stubs installed | LLM owner | Fixed: `cast(Any, AutoTokenizer).from_pretrained(...)` — clean with the extra installed or absent (no unused-ignore trap) |
 | Generate-model live check used qwen2.5:0.5b, not production qwen2.5:14b | LLM owner | Pull 14b in a GPU/staging env and re-run `check_live_providers.py`, or accept transport-level evidence |
 | Known-time test-order flake (1 local occurrence, unreproduced since) | Test owner | If it recurs, scope `_versions()` by title in `test_known_time.py` |
 | Readiness human gates (OIDC/TLS/restore-drill/etc.) | Human verifiers | `make readiness` — 10 NOT_VERIFIED gates remain human/external by design |

@@ -134,7 +134,11 @@ class TransformersNLIClassifier:
         try:
             from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
-            self._tokenizer = AutoTokenizer.from_pretrained(
+            # transformers ships no annotations for AutoTokenizer.from_pretrained; call it
+            # via Any (like the Any-typed _tokenizer/_model fields). This is clean whether
+            # transformers is installed (untyped method) or missing (import resolves to Any),
+            # unlike a bare `type: ignore` which would be unused in the latter case.
+            self._tokenizer = cast(Any, AutoTokenizer).from_pretrained(
                 self.model, revision=self.revision, local_files_only=self.local_files_only
             )
             self._model = AutoModelForSequenceClassification.from_pretrained(
