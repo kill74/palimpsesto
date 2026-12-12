@@ -175,7 +175,7 @@ def page_text_with_provenance(
         if isinstance(width, (int, float)) and isinstance(height, (int, float)):
             pixels = (width / 72 * 300) * (height / 72 * 300)
             if not math.isfinite(pixels) or pixels > _MAX_OCR_PIXELS:
-                raise OcrError("ocr_failed: page image too large")
+                raise OcrError("page image too large")
         image = page.to_image(resolution=300).original
         buffer = BytesIO()
         try:
@@ -186,10 +186,10 @@ def page_text_with_provenance(
                 close()
         image_bytes = buffer.getvalue()
         if len(image_bytes) > MAX_IMAGE_BYTES:
-            raise OcrError("ocr_failed: page image too large")
+            raise OcrError("page image too large")
         ocr_text, confidence = engine.image_to_text(image_bytes)
         if not ocr_text.strip():
-            raise OcrError("ocr_failed: empty text")
+            raise OcrError("empty text")
     except OcrError as exc:
         raise ParseError(f"ocr_failed: {exc}") from exc
     return ocr_text, "ocr", confidence, engine.name
@@ -391,6 +391,14 @@ def parse_pdf(file_path: Path) -> ParsedDocument:
                             section_prov = provenance[page_num]
                         else:
                             if section_page is None:
+                                section_page = page_num
+                                section_prov = provenance[page_num]
+                            elif not current_content and provenance[page_num] != section_prov:
+                                # First body line of this section lands on
+                                # a later/differently-sourced page than the
+                                # heading (heading ended the previous page):
+                                # stamp the section with where its content
+                                # actually starts, not the heading's page.
                                 section_page = page_num
                                 section_prov = provenance[page_num]
                             current_content.append(line)
@@ -601,7 +609,7 @@ def parse_markdown(file_path: Path) -> ParsedDocument:
                 # opening run length closes the block: ``` inside a
                 # ```` block is code content, not a closer.
                 fence_marker = None if fence_marker is not None else marker
-                if stripped:
+                if stripped:  # pragma: no branch - marker matched on stripped itself
                     current_content.append(line)
                     full_text.append(line)
                 continue

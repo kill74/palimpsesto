@@ -1059,3 +1059,192 @@ def test_parse_docx_nested_table_text(tmp_path: Path) -> None:
     parsed = parse_docx(path)
     assert "OUTER" in parsed.text
     assert "NESTED_A" in parsed.text and "NESTED_B" in parsed.text
+
+
+# --------------------------------------------------------------- coverage0114 tail
+
+
+async def test_jwks_refresh_generic_failure_serves_stale_keys(monkeypatch) -> None:
+    """Generic refresh exception with servable stale keys: log + keep keys."""
+    import time as _time
+
+    from palimpsesto.api import auth as auth_mod
+
+    cache = auth_mod.JwksCache("https://idp.example/jwks", ttl_seconds=0)
+    sentinel = object()
+    cache._keys = {"k1": sentinel}  # type: ignore[assignment]
+    cache._keys_fetched_at = _time.monotonic()
+
+    async def _boom(_url: str) -> dict:
+        raise RuntimeError("network exploded")
+
+    monkeypatch.setattr(auth_mod, "_fetch_jwks", _boom)
+    await cache._refresh()  # must not raise
+    assert cache._keys == {"k1": sentinel}
+
+
+async def test_jwks_refresh_empty_document_serves_stale_keys(monkeypatch) -> None:
+    """Empty JWKS document with servable stale keys: log + keep keys."""
+    import time as _time
+
+    from palimpsesto.api import auth as auth_mod
+
+    cache = auth_mod.JwksCache("https://idp.example/jwks", ttl_seconds=0)
+    sentinel = object()
+    cache._keys = {"k1": sentinel}  # type: ignore[assignment]
+    cache._keys_fetched_at = _time.monotonic()
+
+    async def _empty(_url: str) -> dict:
+        return {"keys": []}
+
+    class _EmptySet:
+        keys: list = []
+
+    monkeypatch.setattr(auth_mod.PyJWKSet, "from_dict", staticmethod(lambda payload: _EmptySet()))
+    monkeypatch.setattr(auth_mod, "_fetch_jwks", _empty)
+    await cache._refresh()
+    assert cache._keys == {"k1": sentinel}
+
+
+def test_production_config_flags_wildcard_cors(monkeypatch) -> None:
+    """Wildcard CORS in production is reported by validate_production_config."""
+    from palimpsesto.api.auth import validate_production_config
+    from palimpsesto.config import settings as app_settings
+
+    monkeypatch.setattr(app_settings, "environment", "production")
+    monkeypatch.setattr(app_settings, "cors_origins", ["*"])
+    monkeypatch.setattr(app_settings, "auth_mode", "oidc")
+    monkeypatch.setattr(app_settings, "require_auth", False)
+    monkeypatch.setattr(app_settings, "oidc_issuer", "https://idp.example.com")
+    monkeypatch.setattr(app_settings, "oidc_audience", "palimpsesto")
+    monkeypatch.setattr(app_settings, "oidc_jwks_url", "https://idp.example.com/jwks.json")
+    monkeypatch.setattr(app_settings, "require_rls", True)
+    monkeypatch.setattr(app_settings, "rate_limit_enabled", True)
+    monkeypatch.setattr(app_settings, "metrics_enabled", False)
+    monkeypatch.setattr(app_settings, "api_key", None)
+    monkeypatch.setattr(app_settings, "api_key_reader", None)
+    monkeypatch.setattr(app_settings, "metrics_api_key", None)
+    monkeypatch.setattr(
+        app_settings,
+        "database_url",
+        "postgresql+asyncpg://app:S3cure!Pass@db:5432/palimpsesto",
+    )
+    problems = validate_production_config()
+    assert any("PALIMPSESTO_CORS_ORIGINS must not be '*'" in p for p in problems)
+
+
+def test_candidates_numpy_failure_falls_back_to_python(monkeypatch) -> None:
+    """Numpy import failure degrades to the python cosine path."""
+    import sys
+
+    from palimpsesto.contradictions.candidates import CandidateChunk, _score_candidates
+
+    monkeypatch.setitem(sys.modules, "numpy", None)
+    chunks = [
+        CandidateChunk(1, 1, 10, "A", 1, None, None, "a", embedding=[1.0, 0.0]),
+        CandidateChunk(2, 2, 20, "B", 1, None, None, "b", embedding=[1.0, 0.0]),
+    ]
+    scored = _score_candidates(chunks, 0.4, 10)
+    assert len(scored) == 1
+    assert scored[0].similarity == 1.0
+
+
+def test_candidates_zero_norm_pair_kept_unscored() -> None:
+    """Zero-norm embedding: pair kept with similarity None (no crash)."""
+    from palimpsesto.contradictions.candidates import CandidateChunk, _score_candidates
+
+    chunks = [
+        CandidateChunk(1, 1, 10, "A", 1, None, None, "a", embedding=[0.0, 0.0]),
+        CandidateChunk(2, 2, 20, "B", 1, None, None, "b", embedding=[1.0, 0.0]),
+    ]
+    scored = _score_candidates(chunks, 0.4, 10)
+    assert len(scored) == 1
+    assert scored[0].similarity is None
+
+
+async def test_find_candidates_negative_top_k_rejected() -> None:
+    """Negative top_k_per_chunk raises before any DB work."""
+    from palimpsesto.contradictions.candidates import find_candidates
+
+    with pytest.raises(ValueError, match="top_k_per_chunk"):
+        await find_candidates(object(), top_k_per_chunk=-1)  # type: ignore[arg-type]
+
+
+async def test_get_vigent_chunks_future_known_at_rejected() -> None:
+    """Future known_at is rejected before SQL reaches the session."""
+    from datetime import timedelta
+
+    from palimpsesto.contradictions.candidates import _get_vigent_chunks
+
+    class _NoTouchSession:
+        async def execute(self, *_a: Any, **_k: Any) -> Any:
+            raise AssertionError("session must not be touched")
+
+    future = datetime.now(UTC) + timedelta(days=1)
+    with pytest.raises(ValueError, match="future"):
+        await _get_vigent_chunks(
+            _NoTouchSession(),  # type: ignore[arg-type]
+            date(2025, 1, 1),
+            known_at=future,
+        )
+
+
+async def test_persist_reuses_existing_open_row(tmp_path: Path) -> None:
+    """Second persist of the same open pair+mode returns the existing id."""
+    from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+
+    from palimpsesto.contradictions.candidates import CandidateChunk, CandidatePair
+    from palimpsesto.contradictions.detection import ContradictionResult
+    from palimpsesto.contradictions.service import ContradictionService
+    from palimpsesto.db.models import Base
+
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'reuse.db'}")
+    try:
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        async with AsyncSession(engine) as session:
+            svc = ContradictionService(session=session)
+            pair = CandidatePair(
+                chunk_a=CandidateChunk(1, 1, 1, "A", 1, None, None, "a"),
+                chunk_b=CandidateChunk(2, 2, 2, "B", 1, None, None, "b"),
+                similarity=0.9,
+            )
+            res = ContradictionResult(
+                is_contradiction=True, score=0.9, mode="hybrid", signals=["x"]
+            )
+            first = await svc._persist(pair, res, date(2025, 1, 1))
+            second = await svc._persist(pair, res, date(2025, 1, 2))
+            assert first is not None and second == first
+    finally:
+        await engine.dispose()
+
+
+async def test_get_vigent_chunks_naive_known_at_rejected() -> None:
+    """Naive known_at raises ValueError before touching the session."""
+    from palimpsesto.contradictions.candidates import _get_vigent_chunks
+
+    class _NoTouchSession2:
+        info: dict[str, Any] = {}
+
+        async def execute(self, *_a: Any, **_k: Any) -> Any:
+            raise AssertionError("session must not be touched")
+
+    with pytest.raises(ValueError, match="timezone-aware"):
+        await _get_vigent_chunks(
+            _NoTouchSession2(),  # type: ignore[arg-type]
+            date(2025, 1, 1),
+            known_at=datetime(2025, 1, 1),  # noqa: DTZ001 - deliberately naive
+        )
+
+
+def test_candidates_nonfinite_norms_skip_numpy_path() -> None:
+    """Non-finite norms skip the numpy matrix; python fallback scores None."""
+    from palimpsesto.contradictions.candidates import CandidateChunk, _score_candidates
+
+    chunks = [
+        CandidateChunk(1, 1, 10, "A", 1, None, None, "a", embedding=[1.0, 0.0]),
+        CandidateChunk(2, 2, 20, "B", 1, None, None, "b", embedding=[float("inf"), 0.0]),
+    ]
+    scored = _score_candidates(chunks, 0.4, 10)
+    assert len(scored) == 1
+    assert scored[0].similarity is None

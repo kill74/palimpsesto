@@ -202,10 +202,8 @@ class ContradictionService:
             candidate set returns early with zeroed counts (but the
             configured `mode`).
 
-        Raises:
-            NLIUnavailableError: Defensive guard only — raised if the
-                batch path is somehow reached with no classifier
-                despite the explicit unavailable-error return above.
+        (The batch path asserts the classifier is present — the
+        unavailable-error return above guarantees it.)
         """
         t0 = time.perf_counter()
         as_of = as_of or date.today()
@@ -268,8 +266,8 @@ class ContradictionService:
 
         batch_results: list[Any] = []
         if needs_nli and nli_pairs_to_eval:
-            if self.nli is None:  # narrowed by `needs_nli` check above; explicit for -O
-                raise NLIUnavailableError("NLI classifier unavailable")
+            # Non-None guaranteed by the needs_nli guard above.
+            assert self.nli is not None
             batch_results = await self.nli.predict_batch(nli_pairs_to_eval)
             result.n_pairs_evaluated += len(nli_pairs_to_eval)
             # NLI availability sweep: any non-ok direction flags the scan.

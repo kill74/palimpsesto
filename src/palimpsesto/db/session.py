@@ -651,12 +651,12 @@ async def get_db(request: Request) -> AsyncGenerator[AsyncSession, None]:
 def get_sync_engine(database_url: str | None = None) -> object:
     """Return a synchronous engine for Alembic migrations.
 
-    Alembic runs synchronously, so the async driver suffix is stripped
-    from the configured URL (``+asyncpg`` / ``+psycopg2``) and a sync
-    engine is built for the same database. Only those two suffixes are
-    translated — other async URLs (e.g. ``sqlite+aiosqlite``) are passed
-    through unchanged and will fail in SQLAlchemy, which is acceptable
-    because migrations target PostgreSQL.
+    Alembic runs synchronously, so the asyncpg driver suffix is mapped
+    to psycopg2 (``+asyncpg`` -> ``+psycopg2``) and a sync engine is
+    built for the same database. Other async URLs (e.g.
+    ``sqlite+aiosqlite``) are passed through unchanged and will fail in
+    SQLAlchemy, which is acceptable because migrations target
+    PostgreSQL.
 
     Args:
         database_url: Async SQLAlchemy URL; defaults to
@@ -667,7 +667,8 @@ def get_sync_engine(database_url: str | None = None) -> object:
         module otherwise never builds sync engines).
     """
     url = database_url or settings.database_url
-    # Convert async URL to sync for Alembic: strip the async driver suffix
-    # so the default sync DBAPI (psycopg2 for PostgreSQL) is selected.
-    sync_url = url.replace("+asyncpg", "").replace("+psycopg2", "")
+    # Convert async URL to sync for Alembic: map asyncpg TO psycopg2
+    # explicitly -- a bare postgresql:// URL resolves to psycopg (v3) in
+    # SQLAlchemy 2, which this project does not depend on.
+    sync_url = url.replace("+asyncpg", "+psycopg2")
     return create_engine(sync_url, pool_pre_ping=True)

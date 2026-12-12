@@ -287,12 +287,12 @@ async def _get_vigent_chunks(
     """
     from palimpsesto.db.session import raw_tenant_params
 
-    tenant_params = raw_tenant_params(session)
     resolved_known_at = known_at or datetime.now(UTC)
     if resolved_known_at.tzinfo is None:
         raise ValueError("known_at must be timezone-aware (UTC)")
     if resolved_known_at > datetime.now(UTC):
         raise ValueError("known_at must not be in the future")
+    tenant_params = raw_tenant_params(session)
     # The eff_valid_to CASE mirrors retrieval's BELIEF_CTE exactly
     # (successor-known-or-no-successor honours the stored end; a
     # successor not yet known at known_at leaves the predecessor

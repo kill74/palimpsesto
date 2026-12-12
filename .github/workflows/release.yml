@@ -90,7 +90,7 @@ jobs:
 
     - name: Unit tests (coverage gate)
       run: |
-        pytest tests/ -v --tb=short -m "not integration and not llm and not live" --cov=palimpsesto --cov-branch --cov-report=term-missing --cov-fail-under=90
+        pytest tests/ -v --tb=short -m "not integration and not llm and not live" --cov=palimpsesto --cov-branch --cov-report=term-missing --cov-fail-under=100
 
     # integration tests run as the non-superuser `app` role (RLS is real)
     - name: Integration tests (real Postgres, as app)

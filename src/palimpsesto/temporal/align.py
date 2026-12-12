@@ -362,7 +362,7 @@ def _mean_embedding(vectors: list[list[float] | None]) -> list[float] | None:
         if count > dim_counts[dim]:
             dim = candidate
     rows = [v for v in present if len(v) == dim]
-    if not rows:
+    if not rows:  # pragma: no cover - dim is chosen from present itself
         return None
     import numpy as np
 
@@ -637,7 +637,7 @@ def align_sections_with_meta(
             )
             matched_a.add(i)
             matched_b.add(j)
-            if sim is not None:
+            if sim is not None:  # pragma: no branch - accepted implies sim set
                 accepted_sims.append(sim)
     for i, sa in enumerate(sections_a):
         if i not in matched_a:

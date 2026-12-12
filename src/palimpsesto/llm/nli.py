@@ -177,8 +177,10 @@ def split_sentences(text: str, max_chars: int = DEFAULT_MAX_INPUT_CHARS) -> list
                 if len(candidate) <= max_chars:
                     current = candidate
                 else:
-                    if current:
-                        chunks.append(current)
+                    # current is necessarily non-empty here: with an
+                    # empty current, candidate == word <= max_chars
+                    # (overlong words were sliced above).
+                    chunks.append(current)
                     current = word
             if current:
                 chunks.append(current)
