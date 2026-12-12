@@ -93,8 +93,10 @@ def test_rate_limiter_evicts_idle_keys() -> None:
     limiter = RateLimiter(max_requests=10, window_seconds=60)
     for i in range(1100):
         assert limiter.check(f"key-{i}", now=0.0)
-    # Long after the window, one new check sweeps every idle bucket.
-    assert limiter.check("new-key", now=10_000.0)
+    # Long after the window, the sweep drains incrementally: each check
+    # prunes a bounded slice, so repeated checks evict every idle bucket.
+    for _ in range(30):
+        limiter.check("new-key", now=10_000.0)
     assert len(limiter._hits) <= 2
     assert "key-0" not in limiter._hits
 

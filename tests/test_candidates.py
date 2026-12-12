@@ -11,6 +11,7 @@ from palimpsesto.contradictions import candidates as candidates_mod
 from palimpsesto.contradictions.candidates import (
     CandidateChunk,
     _get_vigent_chunks,
+    _score_candidates,
     find_candidates,
 )
 
@@ -77,6 +78,35 @@ async def test_find_candidates_top_k_and_max_pairs(_patch_chunks) -> None:
     assert len(result.pairs) == 3
     assert result.n_pairs_returned == 3
     assert result.n_pairs_considered >= 3
+
+
+def test_blocked_scoring_tail_block_without_embeddings() -> None:
+    """Blocked path: a 256-row block with no embeddings still scores.
+
+    Rows past the first block are all unembedded, so the block-matmul
+    branch is skipped (`valid_rows.any()` false) and their pairs stay
+    unscorable (`None`) exactly like the python loop.
+    """
+    chunks = [_chunk(i + 1, 1000 + i, [1.0, 0.0]) for i in range(256)] + [
+        _chunk(1000 + i, 2000 + i, None) for i in range(4)
+    ]
+    scored = _score_candidates(chunks, min_similarity=0.0, top_k_per_chunk=1)
+    assert scored
+    assert any(p.similarity is None and p.chunk_b.chunk_id >= 1000 for p in scored)
+    assert any(p.chunk_a.chunk_id >= 1000 and p.similarity is None for p in scored)
+
+
+def test_python_fallback_filters_below_min_similarity() -> None:
+    """Mixed dimensions force the python loop; scorable lows are dropped."""
+    chunks = [
+        _chunk(1, 10, [1.0, 0.0]),
+        _chunk(2, 20, [0.0, 1.0]),  # orthogonal to chunk 1 -> sim 0.0 < 0.5
+        _chunk(3, 30, [1.0, 0.0, 0.0]),  # different dim -> python path, unscorable
+    ]
+    scored = _score_candidates(chunks, min_similarity=0.5, top_k_per_chunk=5)
+    pairs = {(p.chunk_a.chunk_id, p.chunk_b.chunk_id) for p in scored}
+    assert (1, 2) not in pairs
+    assert (1, 3) in pairs  # unscorable pairs are kept with None
 
 
 @pytest.mark.asyncio

@@ -80,6 +80,8 @@ class RateLimiter:
         self.window_seconds = window_seconds
         self._hits: dict[str, deque[float]] = defaultdict(deque)
         self._last_full_prune: float | None = None
+        self._sweep_keys: list[str] | None = None
+        self._sweep_pos = 0
 
     def _prune(self, key: str, now: float) -> None:
         """Drop expired hits for ``key`` and evict its bucket if empty.
@@ -101,19 +103,37 @@ class RateLimiter:
         if not bucket:
             del self._hits[key]
 
-    def _prune_all(self, now: float) -> None:
-        """Evict every idle bucket, recording the sweep time.
+    # Keys evicted per sweep step: enough to outpace one new key per
+    # request under rotation, small enough that no request pays an
+    # O(total-keys) spike.
+    _PRUNE_BUDGET = 64
+
+    def _prune_some(self, now: float) -> None:
+        """Evict idle buckets incrementally, a bounded slice per call.
+
+        A sweep cycle snapshots the current keys once, then each call
+        prunes the next ``_PRUNE_BUDGET`` of them; keys inserted
+        mid-cycle wait for the next cycle (started after the window
+        throttle, see ``check``). Keys that never return are therefore
+        still reclaimed under rotation, but the cost spreads over
+        requests instead of landing as one full-dict sweep on a
+        single unlucky request.
 
         Args:
             now: Current monotonic timestamp.
-
-        Keys that never return must still be reclaimed: ``_prune`` alone
-        only runs for the key being checked, so without this sweep stale
-        buckets accumulate under key rotation.
         """
-        for stale in list(self._hits):
+        if self._sweep_keys is None:
+            self._sweep_keys = list(self._hits)
+            self._sweep_pos = 0
+            self._last_full_prune = now
+        keys = self._sweep_keys
+        end = min(self._sweep_pos + self._PRUNE_BUDGET, len(keys))
+        for stale in keys[self._sweep_pos : end]:
             self._prune(stale, now)
-        self._last_full_prune = now
+        self._sweep_pos = end
+        if self._sweep_pos >= len(keys):
+            self._sweep_keys = None
+            self._sweep_pos = 0
 
     def check(self, key: str, now: float | None = None) -> bool:
         """Record one hit for ``key`` if the window still has budget.
@@ -130,12 +150,17 @@ class RateLimiter:
             ``retry_after`` be computed from the oldest admitted hit.
         """
         now = time.monotonic() if now is None else now
-        # Bound memory under key rotation: once many distinct keys are held,
-        # sweep all idle buckets at most once per window.
-        if len(self._hits) >= 1024 and (
-            self._last_full_prune is None or now - self._last_full_prune >= self.window_seconds
+        # Bound memory under key rotation: once many distinct keys are
+        # held, sweep idle buckets incrementally — start a cycle at
+        # most once per window, then advance it on every check while
+        # it runs.
+        if self._sweep_keys is not None or (
+            len(self._hits) >= 1024
+            and (
+                self._last_full_prune is None or now - self._last_full_prune >= self.window_seconds
+            )
         ):
-            self._prune_all(now)
+            self._prune_some(now)
         self._prune(key, now)
         bucket = self._hits.setdefault(key, deque())
         if len(bucket) >= self.max_requests:
@@ -534,15 +559,21 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
             )
 
         try:
-            # Auth-failure pre-check (count-only): a client that burned
-            # its auth budget guessing credentials is rejected before
-            # any tier check, dummy credential header or not.
-            peek = getattr(self._auth, "peek", None)
-            if peek is not None:
-                allowed, retry_after = await peek(key)
-                if not allowed:
-                    return _too_many(retry_after)
-            store = self._auth if _is_unauthenticated(request) else self._general
+            unauthenticated = _is_unauthenticated(request)
+            store = self._auth if unauthenticated else self._general
+            if not unauthenticated:
+                # Auth-failure pre-check (count-only): a credentialed
+                # client that burned its auth budget guessing
+                # credentials is rejected before any tier check, dummy
+                # credential header or not. Skipped for unauthenticated
+                # requests: their tier store IS the auth store, so the
+                # check below already returns the same 429 verdict
+                # without a second store round-trip.
+                peek = getattr(self._auth, "peek", None)
+                if peek is not None:
+                    allowed, retry_after = await peek(key)
+                    if not allowed:
+                        return _too_many(retry_after)
             allowed, retry_after = await store.check(key)
         except Exception:
             # A broken store (e.g. Redis down, missing extra) must never

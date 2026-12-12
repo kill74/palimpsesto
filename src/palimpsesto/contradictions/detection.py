@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
+from functools import lru_cache
 from typing import Literal
 
 from palimpsesto.llm.nli import UNAVAILABLE, NLIClassifier, NLIResult
@@ -97,13 +98,111 @@ def rule_numeric_conflict(
         Equal numbers — the "22 dias de férias" vs "22 dias de
         baixa" hard negative — never fire.
     """
-    nums_a = _numeric_key(extract_numbers_and_dates(text_a))
-    nums_b = _numeric_key(extract_numbers_and_dates(text_b))
+    return _keys_conflict(
+        _numeric_signature(text_a), _numeric_signature(text_b), similarity, sim_threshold
+    )
+
+
+@lru_cache(maxsize=4096)
+def _numeric_signature(text: str) -> tuple[str, ...]:
+    """Memoized sorted canonical numeric tokens of one text.
+
+    Candidate scans fan out (one chunk appears in many pairs), so the
+    number/date extraction + canonicalization is computed once per
+    distinct text and reused; bounded like the service NLI cache.
+
+    Args:
+        text: Text to scan.
+
+    Returns:
+        Sorted tuple of `_canonical_number` forms (see `_numeric_key`).
+    """
+    return tuple(_numeric_key(extract_numbers_and_dates(text)))
+
+
+def _keys_conflict(
+    nums_a: tuple[str, ...],
+    nums_b: tuple[str, ...],
+    similarity: float | None,
+    sim_threshold: float = 0.3,
+) -> bool:
+    """Numeric-conflict decision over precomputed signatures.
+
+    Args:
+        nums_a: Canonical numeric signature of the first text.
+        nums_b: Canonical numeric signature of the second text.
+        similarity: Caller-supplied pair similarity, or `None` (abstain).
+        sim_threshold: Minimum `similarity` for the rule to fire.
+
+    Returns:
+        True when both signatures are non-empty, differ, and the
+        similarity gate passes (see `rule_numeric_conflict`).
+    """
     if not nums_a or not nums_b:
         return False
     if nums_a == nums_b:
         return False  # same numbers -> not a numeric conflict
     return similarity is not None and similarity >= sim_threshold
+
+
+def combine_symmetric(
+    ab: NLIResult,
+    ba: NLIResult,
+    threshold: float,
+    mode: DetectionMode,
+    rule_conflict: bool,
+) -> ContradictionResult:
+    """Combine directional NLI verdicts + numeric rule into one result.
+
+    Single home for the symmetric-combine logic shared by `detect_pair`
+    and the batched scan in `contradictions.service`: contradiction
+    scores count only from directions labelled `contradiction`, the
+    max decides against `threshold`, both-directions-positive adds the
+    `nli_symmetric` signal, and `nli_only` ignores the rule for the
+    decision/score (still reporting its flag/signals) while `hybrid`
+    ORs it in at score 1.0.
+
+    Args:
+        ab: A->B NLI result (assumed available; callers handle the
+            unavailable case explicitly before combining).
+        ba: B->A NLI result (assumed available).
+        threshold: Minimum symmetric contradiction score to fire.
+        mode: `nli_only` or `hybrid` (any non-`nli_only` value combines
+            as hybrid, matching both callers).
+        rule_conflict: Precomputed `rule_numeric_conflict` verdict.
+
+    Returns:
+        The combined `ContradictionResult` with firing `signals` in
+        `nli_contradiction`, `nli_symmetric`, `numeric_conflict` order.
+    """
+    signals: list[str] = []
+    contra_ab = ab.score if ab.label == "contradiction" else 0.0
+    contra_ba = ba.score if ba.label == "contradiction" else 0.0
+    nli_max = max(contra_ab, contra_ba)
+    if nli_max >= threshold:
+        signals.append("nli_contradiction")
+    if contra_ab > 0 and contra_ba > 0:
+        signals.append("nli_symmetric")
+    if rule_conflict:
+        signals.append("numeric_conflict")
+    if mode == "nli_only":
+        is_contradiction = nli_max >= threshold
+        score = nli_max
+    else:
+        is_contradiction = nli_max >= threshold or rule_conflict
+        score = max(nli_max, 1.0 if rule_conflict else 0.0)
+    return ContradictionResult(
+        is_contradiction=is_contradiction,
+        score=score,
+        mode=mode,
+        nli_ab=ab.label,
+        nli_ba=ba.label,
+        nli_score_ab=ab.score,
+        nli_score_ba=ba.score,
+        nli_status="ok",
+        rule_conflict=rule_conflict,
+        signals=signals,
+    )
 
 
 async def _symmetric_nli(
@@ -197,41 +296,8 @@ async def detect_pair(
             signals=["nli_unavailable"],
         )
 
-    contra_ab = ab.score if ab.label == "contradiction" else 0.0
-    contra_ba = ba.score if ba.label == "contradiction" else 0.0
-    nli_max = max(contra_ab, contra_ba)
-    nli_contradiction = nli_max >= threshold
-    if nli_contradiction:
-        signals.append("nli_contradiction")
-    if contra_ab > 0 and contra_ba > 0:
-        signals.append("nli_symmetric")
-
     rule_conflict = rule_numeric_conflict(text_a, text_b, similarity)
-    if rule_conflict:
-        signals.append("numeric_conflict")
-
-    # hybrid combination; nli_only ignores rule
-    if mode == "nli_only":
-        is_contradiction = nli_contradiction
-        score = nli_max
-        final_mode = "nli_only"
-    else:  # hybrid
-        is_contradiction = nli_contradiction or rule_conflict
-        score = max(nli_max, 1.0 if rule_conflict else 0.0)
-        final_mode = "hybrid"
-
-    return ContradictionResult(
-        is_contradiction=is_contradiction,
-        score=score,
-        mode=final_mode,
-        nli_ab=ab.label,
-        nli_ba=ba.label,
-        nli_score_ab=ab.score,
-        nli_score_ba=ba.score,
-        nli_status="ok",
-        rule_conflict=rule_conflict,
-        signals=signals,
-    )
+    return combine_symmetric(ab, ba, threshold, mode, rule_conflict)
 
 
 __all__ = [
@@ -239,6 +305,7 @@ __all__ = [
     "DEFAULT_DETECTION_MODE",
     "ContradictionResult",
     "DetectionMode",
+    "combine_symmetric",
     "detect_pair",
     "rule_numeric_conflict",
 ]

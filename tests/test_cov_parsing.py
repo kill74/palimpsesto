@@ -939,10 +939,44 @@ def test_parse_docx_body_none(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     class _FakeDoc:
         core_properties = SimpleNamespace(title=None, author=None)
         element = SimpleNamespace(body=None)
+        styles: list = []
 
     monkeypatch.setattr("docx.Document", lambda _path: _FakeDoc())
     result = parse_docx(path)
     assert (result.text, result.sections, result.metadata) == ("", [], {})
+
+
+def test_parse_docx_undefined_style_id_falls_back_to_python_docx(tmp_path: Path) -> None:
+    """A pStyle val with no matching style definition resolves via para.style."""
+    from docx.oxml.ns import qn
+
+    def build(doc: Any) -> None:
+        doc.add_heading("Intro", level=1)
+        para = doc.add_paragraph("body text")
+        para.style = "Heading 1"
+        pstyle = para._p.get_or_add_pPr().find(qn("w:pStyle"))
+        assert pstyle is not None
+        pstyle.set(qn("w:val"), "NoSuchStyleXYZ")
+
+    result = parse_docx(_make_docx(tmp_path / "undef.docx", build))
+    assert [(s.title, s.content) for s in result.sections] == [("Intro", "body text")]
+
+
+def test_parse_docx_style_without_style_id_is_tolerated(tmp_path: Path) -> None:
+    """Styles lacking w:styleId are skipped by the fast-path style index."""
+    from docx.oxml.ns import qn
+
+    def build(doc: Any) -> None:
+        doc.add_heading("Intro", level=1)
+        doc.add_paragraph("body text")
+        for style in doc.styles:
+            key = qn("w:styleId")
+            if key in style.element.attrib:
+                del style.element.attrib[key]
+                break
+
+    result = parse_docx(_make_docx(tmp_path / "noid.docx", build))
+    assert [(s.title, s.content) for s in result.sections] == [("Intro", "body text")]
 
 
 # ---------------------------------------------------------------------------

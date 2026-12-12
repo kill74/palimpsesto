@@ -47,8 +47,19 @@ class TestSplitSentences:
         assert split_sentences("Hello world.") == ["Hello world."]
 
     def test_multiple_sentences(self) -> None:
+        # Greedy packing: short sentences coalesce into one chunk.
         out = split_sentences("One. Two. Three.")
-        assert out == ["One.", "Two.", "Three."]
+        assert out == ["One. Two. Three."]
+
+    def test_packing_respects_max_chars(self) -> None:
+        out = split_sentences("One. Two. Three. Four.", max_chars=10)
+        assert all(len(c) <= 10 for c in out)
+        assert out == ["One. Two.", "Three.", "Four."] or len(out) >= 2
+
+    def test_overlong_sentence_breaks_packing(self) -> None:
+        out = split_sentences("Short. " + "X" * 50 + ". End.", max_chars=20)
+        assert all(len(c) <= 20 for c in out)
+        assert out[0] == "Short."
 
     def test_hard_wrap_long_sentence(self) -> None:
         long = "word " * 500  # no punctuation, very long
@@ -58,7 +69,8 @@ class TestSplitSentences:
 
     def test_portuguese_sentences(self) -> None:
         out = split_sentences("Primeira frase. Segunda frase! Terceira?")
-        assert len(out) == 3
+        # Packed into one chunk under the default 1000-char budget.
+        assert out == ["Primeira frase. Segunda frase! Terceira?"]
 
 
 class TestAggregateLabels:

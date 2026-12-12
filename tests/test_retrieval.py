@@ -256,6 +256,74 @@ class TestTemporalRetriever:
         assert params["limit"] == 10
 
     @pytest.mark.asyncio
+    async def test_bm25_rows_carry_folded_provenance(self) -> None:
+        """15-column ranking rows map provenance keys onto result dicts."""
+        mock_session = AsyncMock()
+        mock_session.info = {}
+        mock_result = MagicMock()
+        mock_result.fetchall.return_value = [
+            (
+                11,
+                7,
+                "S",
+                0,
+                1,
+                "hit text",
+                0.9,
+                "native",
+                None,
+                70,
+                2,
+                date(2025, 1, 1),
+                None,
+                "vigente",
+                "Doc Seven",
+            ),
+        ]
+        mock_session.execute.return_value = mock_result
+        retriever = TemporalRetriever(session=mock_session)
+        results = await retriever._bm25_search("férias", top_k=5, min_score=0.0)
+        assert results[0]["document_id"] == 70
+        assert results[0]["version_no"] == 2
+        assert results[0]["document_title"] == "Doc Seven"
+        assert results[0]["valid_from"] == date(2025, 1, 1)
+
+    @pytest.mark.asyncio
+    async def test_search_folded_provenance_skips_enrichment_query(self) -> None:
+        """Hits carrying provenance enrich without `_get_versions_by_ids`."""
+        mock_session = AsyncMock()
+        mock_session.info = {}
+        hit = {
+            "chunk_id": 11,
+            "version_id": 7,
+            "section": "S",
+            "position": 0,
+            "page": 1,
+            "text": "hit text",
+            "score": 0.9,
+            "type": "bm25",
+            "document_id": 70,
+            "version_no": 2,
+            "valid_from": date(2025, 1, 1),
+            "valid_to": None,
+            "status": "vigente",
+            "document_title": "Doc Seven",
+        }
+        retriever = TemporalRetriever(session=mock_session)
+        with (
+            patch.object(TemporalRetriever, "_bm25_search", new=AsyncMock(return_value=[hit])),
+            patch.object(
+                TemporalRetriever, "_get_versions_by_ids", new=AsyncMock(return_value=[])
+            ) as mock_by_ids,
+        ):
+            results = await retriever.search(query="férias", hybrid_alpha=0)
+        mock_by_ids.assert_not_awaited()
+        assert len(results) == 1
+        assert results[0].document_title == "Doc Seven"
+        assert results[0].document_id == 70
+        assert results[0].version_no == 2
+
+    @pytest.mark.asyncio
     async def test_get_valid_versions(self) -> None:
         """Test getting valid versions."""
         mock_session = AsyncMock()
@@ -634,13 +702,15 @@ def test_hybrid_sql_two_branch_structure() -> None:
     assert "combined AS" in HYBRID_SQL
     assert HYBRID_SQL.count("LIMIT :cand_limit") == 2
     assert "ORDER BY c.embedding <=> CAST(:query_embedding AS vector)" in HYBRID_SQL
-    assert "ORDER BY ts_rank(c.tsv, to_tsquery('portuguese', :tsquery)) DESC" in HYBRID_SQL
+    assert "ORDER BY ts_rank(c.tsv, (SELECT t FROM q)) DESC" in HYBRID_SQL
+    assert "LEFT JOIN chunks fc ON fc.id = combined.chunk_id" in HYBRID_SQL
     assert "UNION ALL" in HYBRID_SQL
     assert "MAX(vsim) AS vsim" in HYBRID_SQL
     assert "MAX(frank) AS frank" in HYBRID_SQL
     assert "GROUP BY" in HYBRID_SQL
-    assert "COALESCE(vsim, 0.0) * :alpha" in HYBRID_SQL
-    assert "COALESCE(frank, 0.0) * (1 - :alpha) AS score" in HYBRID_SQL
+    assert ") * :alpha + COALESCE(combined.frank, 0.0) * (1 - :alpha) AS score" in HYBRID_SQL
+    assert "CASE WHEN fc.embedding IS NOT NULL" in HYBRID_SQL
+    assert "COALESCE(combined.frank, 0.0) * (1 - :alpha) AS score" in HYBRID_SQL
     assert "ORDER BY score DESC NULLS LAST" in HYBRID_SQL
 
 

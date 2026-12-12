@@ -46,6 +46,7 @@ from palimpsesto.contradictions.detection import (
     DEFAULT_DETECTION_MODE,
     ContradictionResult,
     DetectionMode,
+    combine_symmetric,
     rule_numeric_conflict,
 )
 from palimpsesto.db.models import Contradiction, ContradictionStatus
@@ -319,37 +320,8 @@ class ContradictionService:
                         signals=["nli_unavailable"],
                     )
                 else:
-                    contra_ab = ab.score if ab.label == "contradiction" else 0.0
-                    contra_ba = ba.score if ba.label == "contradiction" else 0.0
-                    nli_max = max(contra_ab, contra_ba)
-                    nli_contradiction = nli_max >= threshold
-                    rule_conflict = rule_numeric_conflict(ta, tb, sim)
-                    signals = []
-                    if nli_contradiction:
-                        signals.append("nli_contradiction")
-                    if contra_ab > 0 and contra_ba > 0:
-                        signals.append("nli_symmetric")
-                    if rule_conflict:
-                        signals.append("numeric_conflict")
-                    if mode == "nli_only":
-                        is_c = nli_contradiction
-                        score = nli_max
-                        fmode = "nli_only"
-                    else:
-                        is_c = nli_contradiction or rule_conflict
-                        score = max(nli_max, 1.0 if rule_conflict else 0.0)
-                        fmode = "hybrid"
-                    res = ContradictionResult(
-                        is_contradiction=is_c,
-                        score=score,
-                        mode=fmode,
-                        nli_ab=ab.label,
-                        nli_ba=ba.label,
-                        nli_score_ab=ab.score,
-                        nli_score_ba=ba.score,
-                        nli_status="ok",
-                        rule_conflict=rule_conflict,
-                        signals=signals,
+                    res = combine_symmetric(
+                        ab, ba, threshold, mode, rule_numeric_conflict(ta, tb, sim)
                     )
                 # Never cache error results in the cross-scan cache: an
                 # unavailable result served from cache on a later scan

@@ -38,6 +38,7 @@ import random
 import re
 import threading
 import time
+from contextlib import suppress
 from dataclasses import dataclass
 from typing import Any
 
@@ -51,6 +52,28 @@ _RETRYABLE_STATUS = {429, 500, 502, 503, 504}
 _CONTEXT_MARKER_RE = re.compile(
     r"(?im)^[^\S\n]{0,3}(?:-{2,}|[—–_*]{3,})\s*(?:Context|Question)\b[^\n]*$"
 )
+
+
+def _validate_embedding_vector(raw: object) -> list[float]:
+    """Validate one Ollama embedding payload into a float list.
+
+    Args:
+        raw: Unvalidated payload value from the backend response.
+
+    Returns:
+        The validated embedding as a list of floats, in payload order.
+
+    Raises:
+        LLMError: If the payload is not a numeric list, or any value
+            is a bool, non-numeric, or non-finite.
+    """
+    if raw is None or not isinstance(raw, list):
+        raise LLMError("Ollama returned a non-list embedding")
+    if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in raw):
+        raise LLMError("Ollama embedding contains a non-numeric value")
+    if not all(map(math.isfinite, raw)):
+        raise LLMError("Ollama embedding contains a non-finite value")
+    return list(map(float, raw))
 
 
 def _neutralize_context_markers(text: str) -> str:
@@ -369,6 +392,39 @@ class OllamaClient:
         self.model = model if model is not None else settings.llm_model
         self.temperature = temperature if temperature is not None else settings.llm_temperature
         self.max_tokens = max_tokens if max_tokens is not None else settings.llm_max_tokens
+        # Shared HTTP client (lazy, loop-bound): constructing an
+        # AsyncClient per call rebuilds an SSL context (~3 ms of
+        # synchronous event-loop-blocking work) and loses keep-alive.
+        self._client: httpx.AsyncClient | None = None
+        self._client_loop: asyncio.AbstractEventLoop | None = None
+
+    async def _get_client(self) -> httpx.AsyncClient:
+        """Return the shared client for the running event loop.
+
+        Created lazily on first use and reused across calls (keep-alive,
+        one SSL-context build per instance+loop instead of per call).
+        A client bound to a different (closed) loop is replaced.
+        """
+        loop = asyncio.get_running_loop()
+        if self._client is None or self._client.is_closed or self._client_loop is not loop:
+            if self._client is not None and self._client_loop is loop:
+                pass  # closed on this loop: nothing to clean up first
+            elif self._client is not None:
+                # Dead-loop client: closing is best-effort only.
+                with suppress(Exception):
+                    await self._client.aclose()
+            self._client = httpx.AsyncClient(
+                limits=httpx.Limits(max_connections=16, max_keepalive_connections=4)
+            )
+            self._client_loop = loop
+        return self._client
+
+    async def aclose(self) -> None:
+        """Close the shared client, if one was created."""
+        if self._client is not None:
+            await self._client.aclose()
+            self._client = None
+            self._client_loop = None
 
     async def generate(
         self,
@@ -442,35 +498,33 @@ class OllamaClient:
         }
 
         try:
-            async with httpx.AsyncClient() as client:
-                response = await _post_with_retries(
-                    client,
-                    f"{self.base_url}/api/generate",
-                    json=payload,
-                    timeout=settings.ollama_timeout,
-                )
-                data = response.json()
-                if not isinstance(data, dict):
-                    raise LLMError("Ollama returned a non-object generate payload")
-                text_value = data.get("response", "")
-                if not isinstance(text_value, str):
-                    raise LLMError(
-                        f"Ollama returned non-text response ({type(text_value).__name__})"
-                    )
-                done_value = data.get("done", True)
-                done = done_value if isinstance(done_value, bool) else done_value is not False
+            client = await self._get_client()
+            response = await _post_with_retries(
+                client,
+                f"{self.base_url}/api/generate",
+                json=payload,
+                timeout=settings.ollama_timeout,
+            )
+            data = response.json()
+            if not isinstance(data, dict):
+                raise LLMError("Ollama returned a non-object generate payload")
+            text_value = data.get("response", "")
+            if not isinstance(text_value, str):
+                raise LLMError(f"Ollama returned non-text response ({type(text_value).__name__})")
+            done_value = data.get("done", True)
+            done = done_value if isinstance(done_value, bool) else done_value is not False
 
-                return LLMResponse(
-                    text=text_value,
-                    model=model,
-                    done=done,
-                    metadata={
-                        "eval_count": data.get("eval_count"),
-                        "eval_duration": data.get("eval_duration"),
-                        "prompt_eval_count": data.get("prompt_eval_count"),
-                        "prompt_eval_duration": data.get("prompt_eval_duration"),
-                    },
-                )
+            return LLMResponse(
+                text=text_value,
+                model=model,
+                done=done,
+                metadata={
+                    "eval_count": data.get("eval_count"),
+                    "eval_duration": data.get("eval_duration"),
+                    "prompt_eval_count": data.get("prompt_eval_count"),
+                    "prompt_eval_duration": data.get("prompt_eval_duration"),
+                },
+            )
         except CircuitOpenError:
             raise  # breaker error is already an LLMError; do not rewrap
         except LLMError:
@@ -519,30 +573,20 @@ class OllamaClient:
         model = model or settings.embedding_model
 
         try:
-            async with httpx.AsyncClient() as client:
-                response = await _post_with_retries(
-                    client,
-                    f"{self.base_url}/api/embeddings",
-                    json={
-                        "model": model,
-                        "prompt": text_content,
-                    },
-                    timeout=30.0,
-                )
-                data = response.json()
-                if not isinstance(data, dict):
-                    raise LLMError("Ollama returned a non-object embeddings payload")
-                raw_embedding = data.get("embedding", [])
-                if raw_embedding is None or not isinstance(raw_embedding, list):
-                    raise LLMError("Ollama returned a non-list embedding")
-                embedding: list[float] = []
-                for value in raw_embedding:
-                    if isinstance(value, bool) or not isinstance(value, (int, float)):
-                        raise LLMError("Ollama embedding contains a non-numeric value")
-                    if not math.isfinite(value):
-                        raise LLMError("Ollama embedding contains a non-finite value")
-                    embedding.append(float(value))
-                return embedding
+            client = await self._get_client()
+            response = await _post_with_retries(
+                client,
+                f"{self.base_url}/api/embeddings",
+                json={
+                    "model": model,
+                    "prompt": text_content,
+                },
+                timeout=30.0,
+            )
+            data = response.json()
+            if not isinstance(data, dict):
+                raise LLMError("Ollama returned a non-object embeddings payload")
+            return _validate_embedding_vector(data.get("embedding", []))
         except CircuitOpenError:
             raise  # breaker error is already an LLMError; do not rewrap
         except LLMError:
@@ -551,6 +595,57 @@ class OllamaClient:
             # Expected during ingest (embedder down for thousands of
             # chunks): a plain warning avoids one traceback per chunk.
             logger.warning("Embedding failed: %s", e)
+            raise LLMError(f"Embedding failed: {e}") from e
+
+    async def embed_batch(
+        self,
+        texts: list[str],
+        model: str | None = None,
+    ) -> list[list[float]]:
+        """Embed many texts in one request via `POST /api/embed`.
+
+        One HTTP round trip for the whole batch instead of one per text
+        (ingest embeds thousands of chunks). The response must carry
+        exactly one numeric vector per input, in order; any malformed
+        payload raises `LLMError` so callers can degrade per batch.
+
+        Args:
+            texts: Texts to embed, in order.
+            model: Embedding model name; falsy falls back to
+                `settings.embedding_model`.
+
+        Returns:
+            One validated embedding per input text, in input order;
+            `[]` for empty input (no request is sent).
+
+        Raises:
+            CircuitOpenError: If the breaker rejects the call.
+            LLMError: On any other failure or malformed payload.
+        """
+        if not texts:
+            return []
+        model = model or settings.embedding_model
+        try:
+            client = await self._get_client()
+            response = await _post_with_retries(
+                client,
+                f"{self.base_url}/api/embed",
+                json={"model": model, "input": texts},
+                timeout=settings.ollama_timeout,
+            )
+            data = response.json()
+            if not isinstance(data, dict):
+                raise LLMError("Ollama returned a non-object embed payload")
+            embeddings = data.get("embeddings")
+            if not isinstance(embeddings, list) or len(embeddings) != len(texts):
+                raise LLMError("Ollama embed batch size mismatch")
+            return [_validate_embedding_vector(v) for v in embeddings]
+        except CircuitOpenError:
+            raise
+        except LLMError:
+            raise
+        except Exception as e:
+            logger.warning("Batch embedding failed: %s", e)
             raise LLMError(f"Embedding failed: {e}") from e
 
     async def list_models(self) -> list[str]:
@@ -565,19 +660,19 @@ class OllamaClient:
             exception is logged, never propagated).
         """
         try:
-            async with httpx.AsyncClient() as client:
-                response = await client.get(f"{self.base_url}/api/tags")
-                response.raise_for_status()
-                data = response.json()
-                if not isinstance(data, dict) or not isinstance(data.get("models", []), list):
-                    return []
-                # Skip malformed entries individually: one bad tag must
-                # not discard every healthy model name.
-                return [
-                    str(model["name"])
-                    for model in data.get("models", [])
-                    if isinstance(model, dict) and isinstance(model.get("name"), str)
-                ]
+            client = await self._get_client()
+            response = await client.get(f"{self.base_url}/api/tags")
+            response.raise_for_status()
+            data = response.json()
+            if not isinstance(data, dict) or not isinstance(data.get("models", []), list):
+                return []
+            # Skip malformed entries individually: one bad tag must
+            # not discard every healthy model name.
+            return [
+                str(model["name"])
+                for model in data.get("models", [])
+                if isinstance(model, dict) and isinstance(model.get("name"), str)
+            ]
         except Exception:
             logger.exception("Failed to list models")
             return []
@@ -590,9 +685,9 @@ class OllamaClient:
             status or any transport/parse failure. Never raises.
         """
         try:
-            async with httpx.AsyncClient() as client:
-                response = await client.get(f"{self.base_url}/api/tags")
-                return response.status_code == 200
+            client = await self._get_client()
+            response = await client.get(f"{self.base_url}/api/tags")
+            return response.status_code == 200
         except Exception:
             logger.debug("Ollama health check failed", exc_info=True)
             return False

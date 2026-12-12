@@ -265,9 +265,11 @@ class TemporalAnalyzer:
 
                     words_a = word_sets.get(older.id or -1, set())
                     words_b = word_sets.get(newer.id or -1, set())
+                    # |union| = |a| + |b| - |intersection| (no second set).
+                    inter = len(words_a & words_b)
                     similarity = (
-                        len(words_a & words_b) / len(words_a | words_b)
-                        if words_a and words_b and (words_a | words_b)
+                        inter / (len(words_a) + len(words_b) - inter)
+                        if words_a and words_b
                         else 0.0
                     )
 
@@ -569,10 +571,9 @@ class TemporalAnalyzer:
         if not words_a or not words_b:
             return True
 
-        intersection = words_a & words_b
-        union = words_a | words_b
+        intersection = len(words_a & words_b)
 
-        similarity = len(intersection) / len(union)
+        similarity = intersection / (len(words_a) + len(words_b) - intersection)
 
         # If similarity is low, meaning likely changed
         return similarity < 0.5
@@ -622,7 +623,8 @@ class TemporalAnalyzer:
         words_b = set(" ".join(texts_b).lower().split())
         if not words_a or not words_b:
             return 0.0
-        return len(words_a & words_b) / len(words_a | words_b)
+        inter = len(words_a & words_b)
+        return inter / (len(words_a) + len(words_b) - inter)
 
     def _calculate_similarity(
         self,

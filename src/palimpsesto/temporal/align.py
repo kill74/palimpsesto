@@ -249,6 +249,9 @@ def _normalize_text(text: str) -> str:
         ends trimmed, so containment/equality checks are insensitive to
         line wrapping and Unicode composition differences.
     """
+    # ASCII is NFC-invariant: skip the normalization allocation.
+    if text.isascii():
+        return re.sub(r"\s+", " ", text).strip()
     return re.sub(r"\s+", " ", unicodedata.normalize("NFC", text)).strip()
 
 
@@ -432,7 +435,8 @@ def _lexical_similarity(a: str, b: str) -> float:
     tokens_b = set(_normalize_text(b).lower().split())
     if not tokens_a or not tokens_b:
         return 0.0
-    return len(tokens_a & tokens_b) / len(tokens_a | tokens_b)
+    inter = len(tokens_a & tokens_b)
+    return inter / (len(tokens_a) + len(tokens_b) - inter)
 
 
 def _finalize(matches: list[SectionMatch], method: str, confidence: float) -> AlignmentResult:
@@ -523,16 +527,32 @@ def align_sections_with_meta(
 
     # Lexical token sets are computed ONCE per section and reused for every
     # pair (previously both texts were re-tokenized per pair: O(A*B) text
-    # processing). The lexical-signal probe is only needed to detect the
-    # structural fallback, i.e. when no embeddings exist at all.
-    tokens_a = [set(_normalize_text(s.text).lower().split()) for s in sections_a]
-    tokens_b = [set(_normalize_text(s.text).lower().split()) for s in sections_b]
+    # processing). They are only needed when some pair must fall back to
+    # lexical scoring: when every section carries an embedding, no pair
+    # ever looks at tokens (and the lexical-signal probe below is moot),
+    # so tokenizing every section was pure waste on the hot path.
+    needs_tokens = (
+        not has_embeddings
+        or any(not s.embedding for s in sections_a)
+        or any(not s.embedding for s in sections_b)
+    )
+    tokens_a = (
+        [set(_normalize_text(s.text).lower().split()) for s in sections_a]
+        if needs_tokens
+        else [set() for _ in sections_a]
+    )
+    tokens_b = (
+        [set(_normalize_text(s.text).lower().split()) for s in sections_b]
+        if needs_tokens
+        else [set() for _ in sections_b]
+    )
 
     def _jaccard(ta: set[str], tb: set[str]) -> float:
         """Token-Jaccard over precomputed sets (0.0 when either is empty)."""
         if not ta or not tb:
             return 0.0
-        return len(ta & tb) / len(ta | tb)
+        inter = len(ta & tb)
+        return inter / (len(ta) + len(tb) - inter)
 
     lexical_signal = (
         False
@@ -592,24 +612,40 @@ def align_sections_with_meta(
     cost = np.full((n_a, n_b), big, dtype=float)
     sim_matrix: list[list[float | None]] = []
     na, nb = max(n_a, 1), max(n_b, 1)
-    for i, sa in enumerate(sections_a):
-        row: list[float | None] = []
-        for j, sb in enumerate(sections_b):
-            if has_embeddings and sa.embedding and sb.embedding:
-                if emb_matrix is not None:
-                    sim: float | None = (
-                        None
-                        if norms_a[i] == 0.0 or norms_b[j] == 0.0
-                        else max(-1.0, min(1.0, float(emb_matrix[i, j])))
-                    )
+    all_embedded = all(s.embedding for s in sections_a) and all(s.embedding for s in sections_b)
+    if emb_matrix is not None and all_embedded and n_a and n_b:
+        # Vectorized cost: identical arithmetic to the per-pair loop
+        # below (zero-norm pairs unscorable -> worst-case cost + None).
+        valid = (np.asarray(norms_a) > 0)[:, None] & (np.asarray(norms_b) > 0)[None, :]
+        sims = np.clip(emb_matrix, -1.0, 1.0)
+        pos_a = np.array([s.index for s in sections_a], dtype=float) / na
+        pos_b = np.array([s.index for s in sections_b], dtype=float) / nb
+        cost = np.where(valid, 1.0 - sims, big) + POSITION_EPSILON * np.abs(
+            pos_a[:, None] - pos_b[None, :]
+        )
+        sim_rows: list[list[float | None]] = sims.tolist()
+        for i_invalid, j_invalid in np.argwhere(~valid):
+            sim_rows[int(i_invalid)][int(j_invalid)] = None
+        sim_matrix = sim_rows
+    else:
+        for i, sa in enumerate(sections_a):
+            row: list[float | None] = []
+            for j, sb in enumerate(sections_b):
+                if has_embeddings and sa.embedding and sb.embedding:
+                    if emb_matrix is not None:
+                        sim: float | None = (
+                            None
+                            if norms_a[i] == 0.0 or norms_b[j] == 0.0
+                            else max(-1.0, min(1.0, float(emb_matrix[i, j])))
+                        )
+                    else:
+                        sim = cosine_similarity(sa.embedding, sb.embedding)
                 else:
-                    sim = cosine_similarity(sa.embedding, sb.embedding)
-            else:
-                sim = _jaccard(tokens_a[i], tokens_b[j])
-            row.append(sim)
-            base = (1.0 - sim) if sim is not None else big
-            cost[i, j] = base + POSITION_EPSILON * abs(sa.index / na - sb.index / nb)
-        sim_matrix.append(row)
+                    sim = _jaccard(tokens_a[i], tokens_b[j])
+                row.append(sim)
+                base = (1.0 - sim) if sim is not None else big
+                cost[i, j] = base + POSITION_EPSILON * abs(sa.index / na - sb.index / nb)
+            sim_matrix.append(row)
 
     from scipy.optimize import linear_sum_assignment  # type: ignore[import-untyped]
 

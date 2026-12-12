@@ -207,48 +207,17 @@ def chunk_by_fixed_size(
         Stripped, non-empty chunks in text order with dense ``position``
         counters; an empty document text yields an empty list.
     """
-    chunks: list[Chunk] = []
-    position = 0
-    text = parsed_doc.text
-
-    if not text:
-        return chunks
-
-    # Overlap >= window would make the stride <= 0 and loop forever; clamp
-    # rather than fail, mirroring chunk_document's policy for direct callers.
-    if chunk_overlap >= chunk_size:
-        chunk_overlap = max(0, chunk_size // 4)
-
-    start = 0
-    while start < len(text):
-        end = start + chunk_size
-
-        # Prefer a word-boundary cut: search backwards only 50 chars so a
-        # pathological unbroken token cannot rewind the window arbitrarily.
-        if end < len(text):
-            # Look for last space in the last 50 characters
-            last_space = text.rfind(" ", max(start, end - 50), end)
-            if last_space > start:
-                end = last_space
-
-        chunk_text = text[start:end].strip()
-        if chunk_text:
-            chunks.append(
-                Chunk(
-                    text=chunk_text,
-                    section=None,
-                    position=position,
-                )
-            )
-            position += 1
-
-        # Advance from the (possibly trimmed) end so the next window
-        # overlaps this chunk by chunk_overlap and no span is skipped;
-        # the max() guarantees progress even when the trim cut the
-        # window shorter than the overlap.
-        start = max(start + 1, end - chunk_overlap)
-
-    return chunks
+    # Identical windowing to _split_text (clamp, word-boundary trim,
+    # advance-from-trimmed-end); fixed-size chunks simply carry no
+    # section/page provenance.
+    return _split_text(
+        parsed_doc.text,
+        chunk_size,
+        chunk_overlap,
+        section=None,
+        page=None,
+        start_position=0,
+    )
 
 
 def _split_text(
