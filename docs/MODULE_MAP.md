@@ -74,7 +74,7 @@
 | `tests/test_candidates.py` | Unit tests for candidate generation/scoring (no real DB). | 6 | 3/18 | — |
 | `tests/test_check_secrets.py` | Tests for the pattern-based secret scanner (synthetic fixtures). | 2 | 1/3 | — |
 | `tests/test_chunking.py` | Tests for text chunking. | 22 | 23/23 | — |
-| `tests/test_classify.py` | Fase 2 tests: change classification. | 69 | 7/71 | — |
+| `tests/test_classify.py` | Fase 2 tests: change classification. | 81 | 9/83 | — |
 | `tests/test_cli.py` | Tests for CLI commands. | 19 | 21/24 | — |
 | `tests/test_cli_commands.py` | Tests for CLI command bodies and display paths (fake DB/endpoints). | 30 | 1/81 | — |
 | `tests/test_concurrency.py` | Concurrency regression: parallel ingests of one document stay consistent. | 2 | 2/5 | — |
