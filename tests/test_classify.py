@@ -2,15 +2,21 @@
 
 from __future__ import annotations
 
+import unicodedata
+
 import pytest
 
 from palimpsesto.llm.nli import FakeNLI, NLIResult
 from palimpsesto.temporal.classify import (
     ChangeType,
+    _canonical_number,
     _entity_tokens,
+    _nfc,
+    change_kind,
     classify_change,
     extract_negations,
     extract_numbers_and_dates,
+    normalize_text,
     normalized_hash,
     signatures_differ,
 )
@@ -445,3 +451,101 @@ class TestMutationHardeningRound3:
         )
         result = await classify_change(old, new, nli)
         assert result.change_type is ChangeType.REFORMULADA_MESMO_SIGNIFICADO
+
+
+class TestCanonicalNumber:
+    """Exact canonical forms (fast path must match Decimal semantics)."""
+
+    @pytest.mark.parametrize(
+        ("token", "expected"),
+        [
+            ("007", "7"),
+            ("-007", "-7"),
+            ("-0", "-0"),
+            ("000", "0"),
+            ("22.50", "22.5"),
+            ("22,5", "22.5"),
+            ("-0.5", "-0.5"),
+            ("100.0", "100"),
+            ("0.0", "0"),
+            ("-0.0", "-0"),
+            ("1,000", "1000"),
+            ("1.000", "1000"),
+            ("1.000,50", "1000.5"),
+            ("1,234.50", "1234.5"),
+            ("2024-9-1", "2024-09-01"),
+            ("1/9/2024", "2024-09-01"),
+            ("31/02/2024", "2024-02-31"),
+            ("50%", "50"),
+            ("22,5º", "22.5"),
+            ("abc", "abc"),
+            (".5", "0.5"),
+            (".50", "0.5"),
+            ("5.", "5"),
+            ("1.2.3", "1.2.3"),
+            ("007.x", "007.x"),
+        ],
+    )
+    def test_canonical_forms(self, token: str, expected: str) -> None:
+        assert _canonical_number(token) == expected
+
+
+class TestClassifyHardening:
+    """Boundary cases pinning negation counts, keywords, None, kind grading."""
+
+    def test_nfc_normalizes_decomposed_text(self) -> None:
+        nfd = unicodedata.normalize("NFD", "férias úteis")
+        assert _nfc(nfd) == unicodedata.normalize("NFC", nfd)
+        assert normalize_text(nfd) == normalize_text("férias úteis")
+
+    def test_negation_count_differs_both_directions(self) -> None:
+        assert signatures_differ("não tem não", "não tem")
+        assert signatures_differ("não tem", "não tem não")
+        assert signatures_differ("não tem", "nunca tem")
+
+    def test_keyword_inside_word_does_not_fire(self) -> None:
+        # "úteis" inside "inúteis" is not a whole-word keyword hit.
+        assert not signatures_differ("dias inúteis de trabalho", "dias corridos de trabalho")
+        assert signatures_differ("dias úteis de trabalho", "dias corridos de trabalho")
+
+    def test_change_kind_both_none_is_identical(self) -> None:
+        assert change_kind(None, None) == "identical"
+
+    @pytest.mark.asyncio
+    async def test_classify_both_none_is_inalterada(self) -> None:
+        r = await classify_change(None, None, FakeNLI())
+        assert r.change_type is ChangeType.INALTERADA
+        assert r.change_kind == "identical"
+
+    @pytest.mark.asyncio
+    async def test_equal_but_distinct_strings_are_identical(self) -> None:
+        a = (b"texto " * 1000).decode()
+        b = (b"texto " * 1000).decode()
+        assert a == b and a is not b
+        nli = FakeNLI(default=NLIResult(label="entailment", score=0.9))
+        r = await classify_change(a, b, nli)
+        assert r.change_type is ChangeType.INALTERADA
+        assert r.change_kind == "identical"
+        assert nli.calls == []
+
+    @pytest.mark.asyncio
+    async def test_modality_only_flip_is_semantic_risk(self) -> None:
+        nli = FakeNLI(default=NLIResult(label="entailment", score=0.9))
+        r = await classify_change("Faltar é permitido aqui.", "Faltar é proibido aqui.", nli)
+        assert r.change_kind == "semantic_risk"
+        r2 = await classify_change("Faltar é proibido aqui.", "Faltar é permitido aqui.", nli)
+        assert r2.change_kind == "semantic_risk"
+
+    @pytest.mark.asyncio
+    async def test_entity_only_flip_is_semantic_risk(self) -> None:
+        nli = FakeNLI(default=NLIResult(label="entailment", score=0.9))
+        r = await classify_change("O João faltou ontem.", "O Maria faltou ontem.", nli)
+        assert r.change_kind == "semantic_risk"
+
+    @pytest.mark.asyncio
+    async def test_plain_rewording_is_modified_kind(self) -> None:
+        nli = FakeNLI(default=NLIResult(label="entailment", score=0.9))
+        r = await classify_change(
+            "O prazo é longo demais.", "O prazo é extenso demais.", nli
+        )
+        assert r.change_kind == "modified"
