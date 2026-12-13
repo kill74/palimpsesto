@@ -44,6 +44,9 @@ ENDPOINT_ROLES: dict[tuple[str, str], Role] = {
     ("POST", "/documents/{document_id}/versions"): Role.EDITOR,
     ("GET", "/documents/{document_id}/versions"): Role.READER,
     ("GET", "/documents/{document_id}/versions/{version_id}"): Role.READER,
+    # version lifecycle: revoke/reactivate mutate retrieval-visible state
+    ("POST", "/documents/{document_id}/versions/{version_id}/revoke"): Role.EDITOR,
+    ("POST", "/documents/{document_id}/versions/{version_id}/reactivate"): Role.EDITOR,
     ("DELETE", "/documents/{document_id}"): Role.ADMIN,
     # query endpoints (read-only computation counts as reading)
     ("GET", "/search"): Role.READER,

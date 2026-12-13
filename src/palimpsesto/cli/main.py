@@ -1,8 +1,8 @@
 """Main CLI entry point for Palimpsesto (`palimpsesto` Typer app).
 
 Commands: `ingest`, `ask`, `search`, `diff`, `contradictions`,
-`health`, plus sub-apps `data` (export/erase/retention) and `sync`
-(SharePoint/Graph). Most commands call the API route functions
+`health`, plus sub-apps `versions` (revoke/reactivate), `data`
+(export/erase/retention) and `sync` (SharePoint/Graph). Most commands call the API route functions
 directly with a shared async session — no HTTP round-trip — and print
 Rich tables via the `display_*` helpers.
 
@@ -607,6 +607,99 @@ def display_contradictions(response: Any, verbose: bool = False) -> None:
                 f"nli_status={escape(str(getattr(c, 'nli_status', None) or '—'))} as_of={escape(str(getattr(c, 'as_of', None) or '—'))} "
                 f"signals={escape(str(getattr(c, 'signals', None)))}"
             )
+
+
+# --- Version lifecycle (revoke / reactivate) ------------------------------
+versions_app = typer.Typer(help="Ciclo de vida das versões: revogar, reativar")
+app.add_typer(versions_app, name="versions")
+
+
+def _version_transition(doc_title: str, version_no: int, action: str) -> None:
+    """Revoke or reactivate one version, resolved by document title + number.
+
+    Args:
+        doc_title: Exact document title (default-tenant lookup, like `diff`).
+        version_no: ``version_no`` within the document.
+        action: ``"revoke"`` or ``"reactivate"``.
+
+    Raises:
+        typer.Exit: Code 1 when the document or version is not found,
+            or the transition is not allowed for its current status.
+    """
+
+    async def _go() -> Any:
+        """Resolve doc+version and apply the transition in one session."""
+        async with db.session() as session:
+            from sqlalchemy import select
+
+            from palimpsesto.db.models import Document, DocumentVersion
+            from palimpsesto.ingest.pipeline import IngestionPipeline
+
+            result = await session.execute(select(Document).where(Document.title == doc_title))
+            document = result.scalar_one_or_none()
+            if document is None:
+                raise ValueError(f"Document not found: {doc_title}")
+            version_result = await session.execute(
+                select(DocumentVersion).where(
+                    DocumentVersion.document_id == document.id,
+                    DocumentVersion.version_no == version_no,
+                )
+            )
+            version = version_result.scalar_one_or_none()
+            if version is None:
+                raise ValueError(f"Version {version_no} not found for document: {doc_title}")
+            pipeline = IngestionPipeline(session)
+            if action == "revoke":
+                return await pipeline.revoke_version(version)
+            return await pipeline.reactivate_version(version)
+
+    from palimpsesto.ingest.states import InvalidVersionTransitionError
+
+    try:
+        version = asyncio.run(_go())
+    except (ValueError, InvalidVersionTransitionError) as e:
+        console.print(f"[red]✗[/red] {escape(str(e))}")
+        raise typer.Exit(1) from e
+    status = getattr(version.status, "value", version.status)
+    console.print(
+        f"[green]✓[/green] Version {version.version_no} {escape(action)} -> {escape(str(status))}"
+    )
+
+
+@versions_app.command("revoke")
+def versions_revoke(
+    doc: str = typer.Argument(..., help="Document title"),
+    version_no: int = typer.Option(..., "--version", help="Version number to revoke"),
+) -> None:
+    """Revoke a version so it never matches retrieval again.
+
+    Only ``agendada``/``vigente`` versions can be revoked; revoking an
+    already-revoked version is a no-op. The validity interval is left
+    untouched, so `versions reactivate` restores the version losslessly.
+
+    Args:
+        doc: Exact document title.
+        version_no: Version number within the document.
+    """
+    _version_transition(doc, version_no, "revoke")
+
+
+@versions_app.command("reactivate")
+def versions_reactivate(
+    doc: str = typer.Argument(..., help="Document title"),
+    version_no: int = typer.Option(..., "--version", help="Version number to reactivate"),
+) -> None:
+    """Reactivate a revoked version to its date-derived status.
+
+    Only ``revogada`` versions can be reactivated; the restored status
+    follows the version's validity dates (future -> ``agendada``,
+    ended -> ``substituida``, otherwise ``vigente``).
+
+    Args:
+        doc: Exact document title.
+        version_no: Version number within the document.
+    """
+    _version_transition(doc, version_no, "reactivate")
 
 
 # --- Data lifecycle (export / erase / retention) -------------------------

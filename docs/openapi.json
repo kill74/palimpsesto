@@ -2835,6 +2835,182 @@
         ]
       }
     },
+    "/documents/{document_id}/versions/{version_id}/reactivate": {
+      "post": {
+        "description": "Restore a revoked version to its date-derived status (editor).\n\nThe restored status is computed from the version's validity dates\nexactly as ingestion derives it, so a version whose validity has\nsince ended comes back ``substituida``, not ``vigente``.\n\nArgs:\n    document_id: Owning document id.\n    version_id: Version row id.\n    db: Tenant-scoped session.\n\nReturns:\n    The version with its derived status (projected by\n    ``response_model``).\n\nRaises:\n    HTTPException: 404 ``Version not found``; 409 when the version\n        is not currently ``revogada``.",
+        "operationId": "reactivate_version_documents__document_id__versions__version_id__reactivate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Document Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Version Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reactivate Version",
+        "tags": [
+          "documents"
+        ]
+      }
+    },
+    "/documents/{document_id}/versions/{version_id}/revoke": {
+      "post": {
+        "description": "Withdraw a version so it never matches retrieval again (editor).\n\nStatus-only operator withdrawal: ``valid_to`` and the knowledge\ninterval are untouched, so reactivation is lossless. Only\n``agendada``/``vigente`` versions can be revoked; revoking an\nalready-revoked version is an idempotent no-op returning it as-is.\n\nArgs:\n    document_id: Owning document id.\n    version_id: Version row id.\n    db: Tenant-scoped session.\n\nReturns:\n    The version, now ``revogada`` (projected by ``response_model``).\n\nRaises:\n    HTTPException: 404 ``Version not found``; 409 naming the states\n        when the version is ``substituida`` (terminal).",
+        "operationId": "revoke_version_documents__document_id__versions__version_id__revoke_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Document Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Version Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revoke Version",
+        "tags": [
+          "documents"
+        ]
+      }
+    },
     "/health": {
       "get": {
         "description": "Report liveness, probing the database without ever failing the probe.\n\nReturns:\n    HTTP 200 always, with ``database=\"connected\"`` when ``SELECT 1``\n    succeeds and ``database=\"unavailable\"`` (still 200) when it does\n    not. Liveness answers \"is the process up\", so a database outage\n    must not make orchestrators kill an otherwise healthy process;\n    readiness (below) carries the fail-traffic signal instead.\n    Connection details are logged server-side only.",

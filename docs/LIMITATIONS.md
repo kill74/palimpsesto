@@ -12,7 +12,7 @@
 - **`palimpsesto health` / pool:** asyncpg cross-loop tratado; ver troubleshooting.
 - **`DEPRECATED` CORS `*` em produção;** proibido. CORS allowlist obrigatória.
 - **OIDC contra IdP real** não testado (respx/mocks; humano §4 secrets/IdP); **JWKS síncrono** nota.
-- **`eval_runs` global** (sem tenant); `known_at` (só `/search` e `/ask`); N↔M (só metadados `match_kind`/`group_id`, classificação 1↔1); `POST /documents/{id}/versions` reactivação `REVOGADA`→`VIGENTE` só com... (ver `_update_version_status`; não verificado profundamente).
+- **`eval_runs` global** (sem tenant); `known_at` (só `/search` e `/ask`); N↔M (só metadados `match_kind`/`group_id`, classificação 1↔1); revogação é **só-estado** (operator withdrawal via `POST .../revoke|reactivate`): `valid_to`/intervalo de conhecimento intactos, pelo que consultas `known_as_of` históricas posteriores à revogação também excluem a versão (o filtro de estado é o estado atual, mesma classe de aproximação do ADR 0002); fim de validade numa data expressa-se por `valid_to`/`substituida`, não por revogação.
 - **Backups/restauro (RUNBOOK, WP9):** `docs/ops/runbook-pointers.md`; nada inventado.
 - **`docs/`... **não produção.**
 
