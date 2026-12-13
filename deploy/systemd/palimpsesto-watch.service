@@ -1,0 +1,22 @@
+[Unit]
+Description=Palimpsesto watch-folder ingestion (new/changed files become document versions)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Adjust User/WorkingDirectory/ExecStart paths to your installation.
+# The .env file must define at least PALIMPSESTO_DATABASE_URL (values are
+# never committed; see .env.example).
+User=palimpsesto
+WorkingDirectory=/opt/palimpsesto
+EnvironmentFile=/opt/palimpsesto/.env
+# --valid-from is the validity start applied to every watched file; use a
+# dedicated watched folder per document/title if different documents need
+# different validity starts. --interval is the poll interval in seconds.
+ExecStart=/opt/palimpsesto/.venv/bin/palimpsesto watch /srv/documentos --doc "Documentos" --valid-from 2024-01-01 --interval 30
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

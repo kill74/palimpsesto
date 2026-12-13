@@ -1,0 +1,16 @@
+[Unit]
+Description=Palimpsesto SharePoint sync (one delta pass; scheduled by the .timer unit)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# Adjust User/WorkingDirectory/ExecStart paths to your installation.
+# The .env file must define the Graph settings (PALIMPSESTO_GRAPH_SITE_ID,
+# PALIMPSESTO_GRAPH_DRIVE_ID, PALIMPSESTO_GRAPH_TENANT_ID,
+# PALIMPSESTO_GRAPH_TOKEN) plus PALIMPSESTO_DATABASE_URL; values are never
+# committed (see .env.example and docs/ops/sharepoint-graph.md).
+User=palimpsesto
+WorkingDirectory=/opt/palimpsesto
+EnvironmentFile=/opt/palimpsesto/.env
+ExecStart=/opt/palimpsesto/.venv/bin/palimpsesto sync sharepoint
