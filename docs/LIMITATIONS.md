@@ -4,15 +4,15 @@
 
 ## Não implementado (de facto no código)
 
-- **`known_at` / tempo-de-conhecimento:** ainda **não** implementado; só há **tempo válido** (`valid_from`/`valid_to`, `as_of`).
-- **Split/merge N↔M:** agora **rastreados** (`match_kind` split/merge + `group_id`) e **rename** detetado; a classificação de cada parte segue 1↔1 (metadados, não fusão de mudanças).
+- **`known_at` / tempo-de-conhecimento:** implementado como `known_from`/`known_to` com o filtro `known_as_of` em `/search` e `/ask` (ADR 0002), ao lado do **tempo válido** (`valid_from`/`valid_to`, `as_of`); **não** exposto nos endpoints de diff/contradições, e a reconstrução histórica aproxima um `valid_to` explícito substituído depois.
+- **Split/merge N↔M:** **rastreados** (`match_kind` split/merge + `group_id`, com o estado `added`/`removed` mantido) e **rename** detetado; a classificação de cada parte segue 1↔1 (metadados, não fusão de mudanças).
 - **RLS em produção real / restauro-RLS:** verificado contra PostgreSQL 16 real e role não-superuser; **prova em produção real = humano (§4)**. RLS só vincula role **não-superuser sem `BYPASSRLS`**; SQLite sem RLS.
 - **`nli_score` não é probabilidade calibrada;** `nli_status=unavailable` = NLI indisponível, não "não contradição". Sem calibração (REPORT §4).
 - **Rate limiting in-memory por-processo;** multi-worker precisa store partilhado (Redis); não há endpoint `/login` (auth por header; tier estrito para não-autenticados).
 - **`palimpsesto health` / pool:** asyncpg cross-loop tratado; ver troubleshooting.
 - **`DEPRECATED` CORS `*` em produção;** proibido. CORS allowlist obrigatória.
 - **OIDC contra IdP real** não testado (respx/mocks; humano §4 secrets/IdP); **JWKS síncrono** nota.
-- **`eval_runs` global** (sem tenant); `known_at`; N↔M; `POST /documents/{id}/versions` reactivação `REVOGADA`→`VIGENTE` só com... (ver `_update_version_status`; não verificado profundamente).
+- **`eval_runs` global** (sem tenant); `known_at` (só `/search` e `/ask`); N↔M (só metadados `match_kind`/`group_id`, classificação 1↔1); `POST /documents/{id}/versions` reactivação `REVOGADA`→`VIGENTE` só com... (ver `_update_version_status`; não verificado profundamente).
 - **Backups/restauro (RUNBOOK, WP9):** `docs/ops/runbook-pointers.md`; nada inventado.
 - **`docs/`... **não produção.**
 

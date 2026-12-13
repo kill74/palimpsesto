@@ -324,6 +324,38 @@ class TestProductionAuthValidation:
         assert self._problems() == [], self._problems()
 
 
+class TestNotificationSettings:
+    """Webhook notification settings default to disabled."""
+
+    def test_notification_defaults_disabled(self) -> None:
+        """Defaults: no webhook URL, no secret, no filter, 5s timeout."""
+        settings = Settings()
+
+        assert settings.notification_webhook_url == ""
+        assert settings.notification_webhook_secret == ""
+        assert settings.notification_webhook_timeout_s == 5.0
+        assert settings.notification_events == ""
+
+    def test_notification_settings_from_env(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Notification settings load from PALIMPSESTO_NOTIFICATION_* env vars."""
+        monkeypatch.setenv("PALIMPSESTO_NOTIFICATION_WEBHOOK_URL", "https://hooks.example.test/x")
+        monkeypatch.setenv("PALIMPSESTO_NOTIFICATION_WEBHOOK_SECRET", "s3cret")
+        monkeypatch.setenv("PALIMPSESTO_NOTIFICATION_WEBHOOK_TIMEOUT_S", "2.5")
+        monkeypatch.setenv("PALIMPSESTO_NOTIFICATION_EVENTS", "version.created")
+
+        settings = Settings()
+
+        assert settings.notification_webhook_url == "https://hooks.example.test/x"
+        assert settings.notification_webhook_secret == "s3cret"
+        assert settings.notification_webhook_timeout_s == 2.5
+        assert settings.notification_events == "version.created"
+
+    def test_notification_timeout_must_be_positive(self) -> None:
+        """A zero/negative webhook timeout is rejected at construction."""
+        with pytest.raises(ValueError, match="notification_webhook_timeout_s"):
+            Settings(notification_webhook_timeout_s=0)
+
+
 def test_secrets_dir_reads_file_backed_secrets(tmp_path, monkeypatch) -> None:
     """Secrets can come from files (`*_FILE` style) via PALIMPSESTO_SECRETS_DIR."""
     from palimpsesto.config import Settings

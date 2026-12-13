@@ -72,6 +72,7 @@ nav:
       - Regulamento de Férias v3: examples/ferias-v3.md
       - Manual do Colaborador v4: examples/manual-colaborador-v4.md
   - Guias:
+      - Demo (2 minutos): guides/demo.md
       - Primeiros passos: guides/getting-started.md
       - Desenvolvimento local: guides/local-development.md
       - Testes: guides/testing.md
@@ -94,6 +95,7 @@ nav:
       - O que falta: HUMAN_TODO.md
       - Prontidão: PRODUCTION_READINESS.md
       - Revisão de perguntas: eval/QUESTIONS_REVIEW.md
+      - Métricas de confiança: eval/METRICS.md
       - GDPR/DPIA: legal/GDPR.md
   - ADRs: adr/index.md
   - Glossário: GLOSSARY.md

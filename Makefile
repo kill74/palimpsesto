@@ -1,4 +1,4 @@
-.PHONY: help up down test lint eval clean install setup-db migrate seed
+.PHONY: help up down test lint eval clean install setup-db migrate seed demo
 
 .DEFAULT_GOAL := help
 
@@ -299,4 +299,7 @@ docs-check: ## all documentation gates
 	python scripts/gen_readiness_matrix.py && git diff --exit-code docs/hardening/READINESS_MATRIX.md
 	python scripts/readiness.py --write && git diff --exit-code PRODUCTION_READINESS.md docs/PRODUCTION_READINESS.md
 	python scripts/gen_human_todo.py && git diff --exit-code docs/HUMAN_TODO.md
+
+demo: ## Run the guided demo (Docker + Ollama + synthetic examples)
+	./scripts/demo.sh
 

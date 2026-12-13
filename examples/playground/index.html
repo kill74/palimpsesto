@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Palimpsesto — playground estático (dados sintéticos)</title>
+<style>
+  :root {
+    --bg: #0B0F14;
+    --panel: #10161f;
+    --border: #233044;
+    --text: #e6edf3;
+    --muted: #9fb0c3;
+    --accent: #4cc38a;
+    --amber: #f5a623;
+    --amber-text: #ffd27a;
+    --focus: #7dd3fc;
+  }
+  * { box-sizing: border-box; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, "Liberation Mono", monospace;
+    line-height: 1.55;
+    margin: 0;
+  }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 32px 20px 48px; }
+  h1 { font-size: 1.6rem; margin: 0 0 12px; }
+  h2 { font-size: 1.15rem; margin: 32px 0 12px; }
+  .badge {
+    display: inline-block;
+    border: 1px solid var(--amber);
+    color: var(--amber-text);
+    border-radius: 6px;
+    padding: 6px 10px;
+    margin: 0 0 12px;
+    font-size: 0.9rem;
+  }
+  .intro, .hint, .meta, footer { color: var(--muted); }
+  .meta { font-size: 0.9rem; }
+  form, .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+  }
+  .controls-row { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
+  label, legend { font-weight: bold; }
+  label { display: block; margin-bottom: 8px; }
+  fieldset { border: 0; margin: 0; padding: 0; }
+  legend { margin-bottom: 8px; padding: 0; }
+  input[type="date"] {
+    background: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px 10px;
+    font: inherit;
+  }
+  button {
+    background: #16202e;
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px 12px;
+    font: inherit;
+    cursor: pointer;
+    margin: 0 8px 8px 0;
+  }
+  button[aria-pressed="true"] {
+    border-color: var(--accent);
+    background: #123528;
+    color: #ffffff;
+  }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .warning {
+    background: rgba(245, 166, 35, 0.12);
+    border: 1px solid var(--amber);
+    color: var(--amber-text);
+    border-radius: 6px;
+    padding: 10px 12px;
+    margin-top: 12px;
+  }
+  .timeline { list-style: none; margin: 0; padding: 0; }
+  .timeline li {
+    border: 1px solid var(--border);
+    border-left: 4px solid var(--border);
+    border-radius: 6px;
+    padding: 10px 12px;
+    margin-bottom: 8px;
+    background: var(--panel);
+  }
+  .timeline li.active { border-left-color: var(--accent); border-color: var(--accent); color: #ffffff; }
+  .timeline .period { color: var(--muted); display: block; font-size: 0.9rem; }
+  .timeline li.active .period { color: var(--text); }
+  mark.old { background: rgba(248, 81, 73, 0.25); color: #ffb4ab; padding: 0 4px; border-radius: 4px; }
+  mark.new { background: rgba(76, 195, 138, 0.25); color: #7ee2a8; padding: 0 4px; border-radius: 4px; }
+  footer { font-size: 0.9rem; margin-top: 32px; }
+</style>
+</head>
+<body>
+<main class="wrap">
+  <header>
+    <h1>Playground do Palimpsesto</h1>
+    <p class="badge">Playground estático com dados sintéticos de examples/ — sem backend</p>
+    <p class="intro">Escolha uma data e uma pergunta predefinida para ver respostas
+      pré-gravadas a partir dos documentos sintéticos de <code>examples/</code>.
+      Esta página é um único ficheiro: não faz pedidos de rede e não consulta
+      nenhum serviço.</p>
+  </header>
+
+  <form id="demo-form">
+    <div class="controls-row">
+      <div>
+        <label for="as-of">Data (as-of)</label>
+        <input type="date" id="as-of" value="2025-03-01">
+      </div>
+      <fieldset>
+        <legend>Pergunta</legend>
+        <button type="button" id="q-ferias" aria-pressed="true">Quantos dias de férias tem um trabalhador?</button>
+        <button type="button" id="q-teletrabalho" aria-pressed="false">Qual é a política de teletrabalho?</button>
+      </fieldset>
+    </div>
+  </form>
+
+  <section aria-labelledby="answer-title">
+    <h2 id="answer-title">Resposta</h2>
+    <div class="panel" aria-live="polite">
+      <p id="answer-text"></p>
+      <p id="answer-meta" class="meta"></p>
+      <div id="warning" class="warning" hidden>
+        <strong>Aviso:</strong> <span id="warning-text"></span>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="timeline-title">
+    <h2 id="timeline-title">Linha do tempo (dados sintéticos)</h2>
+    <ol class="timeline">
+      <li data-period="v1">
+        <strong>Regulamento de Férias v1</strong>
+        <span class="period">2023-01-01 – 2024-08-31 · 22 dias úteis</span>
+      </li>
+      <li data-period="v2">
+        <strong>Regulamento de Férias v2</strong>
+        <span class="period">2024-09-01 – 2025-08-31 · 25 dias úteis</span>
+      </li>
+      <li data-period="v3">
+        <strong>Regulamento de Férias v3</strong>
+        <span class="period">desde 2025-09-01 · 25 dias + 1 por cada 5 anos de antiguidade, até 30 dias úteis</span>
+      </li>
+      <li data-period="manual">
+        <strong>Manual do Colaborador v4</strong>
+        <span class="period">desde 2024-01-01 · 22 dias úteis</span>
+      </li>
+    </ol>
+    <p class="hint">O período destacado corresponde à data escolhida.</p>
+  </section>
+
+  <section aria-labelledby="diff-title">
+    <h2 id="diff-title">Diff v1 → v2 (pré-gravado)</h2>
+    <div class="panel">
+      <p>v1 §2.2: <mark class="old">22 dias úteis</mark> →
+         v2 §2.2: <mark class="new">25 dias úteis</mark></p>
+      <p class="meta">Alteração do número de dias de férias entre a versão 1 e a versão 2
+        do Regulamento de Férias sintético.</p>
+    </div>
+  </section>
+
+  <footer>
+    <p>Todos os dados apresentados são sintéticos (<code>examples/</code>) e foram
+      pré-gravados nesta página. Para utilizar o Palimpsesto real, com base de dados
+      e modelos locais, execute <code>make demo</code> na raiz do repositório.</p>
+  </footer>
+</main>
+
+<script>
+"use strict";
+
+// Pure answer logic (no DOM access) so it can also be exercised under Node.
+// Boundaries follow the synthetic examples in examples/:
+//   v1 in force until 2024-08-31, v2 from 2024-09-01, v3 from 2025-09-01.
+function periodFor(asOf) {
+  if (!asOf) {
+    return null;
+  }
+  if (asOf < "2024-09-01") {
+    return "v1";
+  }
+  if (asOf < "2025-09-01") {
+    return "v2";
+  }
+  return "v3";
+}
+
+function holidayAnswer(asOf) {
+  var period = periodFor(asOf);
+  if (period === null) {
+    return {
+      kind: "no-date",
+      period: null,
+      text: "Escolha uma data (as-of) para ver a regra em vigor nessa data.",
+      meta: "",
+      warning: false,
+      warningText: ""
+    };
+  }
+  if (period === "v1") {
+    return {
+      kind: "holiday",
+      period: "v1",
+      text: "22 dias úteis por ano civil.",
+      meta: "Fonte: Regulamento de Férias, v1, §2.2 (2023-01-01 – 2024-08-31) · confiança: high",
+      warning: false,
+      warningText: ""
+    };
+  }
+  if (period === "v2") {
+    return {
+      kind: "holiday",
+      period: "v2",
+      text: "25 dias úteis por ano civil.",
+      meta: "Fonte: Regulamento de Férias, v2, §2.2 (2024-09-01 – 2025-08-31) · confiança: high",
+      warning: true,
+      warningText: "o Manual do Colaborador (v4, desde 2024-01-01) indica 22 dias. Possível contradição."
+    };
+  }
+  return {
+    kind: "holiday",
+    period: "v3",
+    text: "25 dias úteis por ano civil, acrescidos de 1 dia por cada 5 anos de antiguidade, até um máximo de 30 dias úteis.",
+    meta: "Fonte: Regulamento de Férias, v3, §2.2–2.3 (desde 2025-09-01) · confiança: high",
+    warning: true,
+    warningText: "o Manual do Colaborador (v4, desde 2024-01-01) indica 22 dias. Possível contradição."
+  };
+}
+
+function answerFor(question, asOf) {
+  if (question === "teletrabalho") {
+    return {
+      kind: "no-evidence",
+      period: periodFor(asOf),
+      text: "Sem evidência suficiente nos documentos sintéticos para responder. Não há qualquer fonte sobre teletrabalho neste conjunto.",
+      meta: "confiança: no_evidence · nenhuma fonte aplicável",
+      warning: false,
+      warningText: ""
+    };
+  }
+  return holidayAnswer(asOf);
+}
+
+// DOM wiring only runs in a browser.
+if (typeof document !== "undefined") {
+  var dateInput = document.getElementById("as-of");
+  var holidayButton = document.getElementById("q-ferias");
+  var teleworkButton = document.getElementById("q-teletrabalho");
+  var answerText = document.getElementById("answer-text");
+  var answerMeta = document.getElementById("answer-meta");
+  var warningBox = document.getElementById("warning");
+  var warningText = document.getElementById("warning-text");
+  var question = "ferias";
+
+  function render() {
+    var asOf = dateInput.value;
+    var result = answerFor(question, asOf);
+    answerText.textContent = result.text;
+    answerMeta.textContent = result.meta;
+    warningBox.hidden = !result.warning;
+    if (result.warning) {
+      warningText.textContent = result.warningText;
+    }
+    holidayButton.setAttribute("aria-pressed", question === "ferias" ? "true" : "false");
+    teleworkButton.setAttribute("aria-pressed", question === "teletrabalho" ? "true" : "false");
+    var items = document.querySelectorAll("[data-period]");
+    items.forEach(function (item) {
+      var period = item.getAttribute("data-period");
+      var active = false;
+      if (period === result.period) {
+        active = true;
+      }
+      if (period === "manual" && asOf && asOf >= "2024-01-01") {
+        active = true;
+      }
+      item.classList.toggle("active", active);
+    });
+  }
+
+  holidayButton.addEventListener("click", function () {
+    question = "ferias";
+    render();
+  });
+  teleworkButton.addEventListener("click", function () {
+    question = "teletrabalho";
+    render();
+  });
+  dateInput.addEventListener("input", render);
+  dateInput.addEventListener("change", render);
+  document.getElementById("demo-form").addEventListener("submit", function (event) {
+    event.preventDefault();
+    render();
+  });
+  render();
+}
+</script>
+</body>
+</html>

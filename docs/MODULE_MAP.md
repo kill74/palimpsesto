@@ -20,6 +20,7 @@
 | `src/palimpsesto/api/routes/documents.py` | Document and version CRUD plus ingestion (editor/admin by RBAC). | 7 | 10/10 | — |
 | `src/palimpsesto/api/routes/search.py` | Temporal hybrid search endpoint (``GET /search``, reader role). | 1 | 2/2 | — |
 | `src/palimpsesto/api/routes/supersedes.py` | Supersedes *suggestions* endpoint (``GET /supersedes/suggestions``, reader). | 1 | 2/2 | — |
+| `src/palimpsesto/api/routes/ui.py` | Static single-page web interface (``GET /ui``, unauthenticated shell). | 1 | 2/2 | — |
 | `src/palimpsesto/api/schemas.py` | Pydantic request/response schemas for the HTTP API boundary. | 20 | 28/28 | — |
 | `src/palimpsesto/cli/__init__.py` | CLI package: re-exports the Typer `app` from `palimpsesto.cli.main`. | 0 | 1/1 | — |
 | `src/palimpsesto/cli/main.py` | Main CLI entry point for Palimpsesto (`palimpsesto` Typer app). | 14 | 30/30 | — |
@@ -49,6 +50,7 @@
 | `src/palimpsesto/llm/nli.py` | NLI (natural language inference) classifier abstraction. | 17 | 25/25 | — |
 | `src/palimpsesto/llm/nli_transformers.py` | Dedicated multilingual NLI backend via HuggingFace transformers. | 3 | 11/11 | — |
 | `src/palimpsesto/log_config.py` | Logging configuration (text or structured JSON). | 3 | 6/6 | — |
+| `src/palimpsesto/notifications.py` | Best-effort outbound webhook notifications (pilot alerting). | 1 | 4/4 | — |
 | `src/palimpsesto/observability.py` | OpenTelemetry tracing (API-only instrumentation; SDK optional). | 4 | 8/8 | — |
 | `src/palimpsesto/retrieval/__init__.py` | Temporal retrieval entry points. | 0 | 1/1 | — |
 | `src/palimpsesto/retrieval/temporal.py` | Temporal retrieval engine with hybrid search (BM25 + vectors). | 6 | 19/19 | — |
@@ -57,6 +59,7 @@
 | `src/palimpsesto/temporal/analyzer.py` | Temporal operations: version diff and supersedes candidate detection. | 7 | 19/19 | — |
 | `src/palimpsesto/temporal/classify.py` | Classification of section changes between document versions. | 11 | 20/20 | — |
 | `src/palimpsesto/temporal/summarize.py` | Semantic summary for `alterada_no_significado` changes, with grounding. | 3 | 5/5 | — |
+| `src/palimpsesto/ui/__init__.py` | Static web interface assets for Palimpsesto (served by the UI router). | 0 | 1/1 | — |
 | `tests/__init__.py` | Tests package. | 0 | 1/1 | — |
 | `tests/conftest.py` | Test configuration and fixtures. | 7 | 9/9 | — |
 | `tests/test_admin_data.py` | Admin data-lifecycle API routes and CLI (lifecycle logic is integration-tested). | 9 | 3/25 | — |
@@ -78,7 +81,7 @@
 | `tests/test_cli.py` | Tests for CLI commands. | 19 | 21/24 | — |
 | `tests/test_cli_commands.py` | Tests for CLI command bodies and display paths (fake DB/endpoints). | 30 | 1/81 | — |
 | `tests/test_concurrency.py` | Concurrency regression: parallel ingests of one document stay consistent. | 2 | 2/5 | — |
-| `tests/test_config.py` | Tests for configuration. | 32 | 25/36 | — |
+| `tests/test_config.py` | Tests for configuration. | 36 | 29/40 | — |
 | `tests/test_constructed_questions.py` | Tests for the constructed QA pipeline (DA3). Synthetic fixtures only. | 5 | 4/7 | — |
 | `tests/test_contradiction_service_unit.py` | Unit tests for ContradictionService.scan (no DB, no NLI model). | 11 | 5/33 | — |
 | `tests/test_cors.py` | WP2.1 CORS allowlist: production forbids `*` origins; default retrocompatível. | 4 | 1/5 | — |
@@ -109,6 +112,7 @@
 | `tests/test_nli.py` | Fase 2 tests: NLI classifier (no Ollama needed). | 25 | 1/26 | — |
 | `tests/test_nli_ollama_unit.py` | Unit tests for the Ollama NLI backend and JSON parsing (no network). | 4 | 1/8 | — |
 | `tests/test_nli_transformers.py` | Tests for the transformers NLI backend without downloading models. | 5 | 6/28 | — |
+| `tests/test_notifications.py` | Tests for best-effort webhook notifications (no real network; respx). | 9 | 11/11 | — |
 | `tests/test_observability.py` | Tests for tracing configuration and the observability assets. | 7 | 8/9 | — |
 | `tests/test_ocr.py` | OCR module tests with a fake engine (real OCR needs external binaries). | 11 | 3/27 | — |
 | `tests/test_parsing.py` | Tests for document parsing. | 21 | 22/22 | — |
@@ -134,6 +138,7 @@
 | `tests/test_swarm_regressions.py` | Regression tests for the 2026-12-12 swarm bug audit. | 57 | 58/82 | — |
 | `tests/test_temporal.py` | Tests for temporal analyzer. | 24 | 20/25 | — |
 | `tests/test_tenant_scoping.py` | WP1: tenant scoping in the session layer (data layer, not routes). | 21 | 8/27 | — |
+| `tests/test_ui.py` | Tests for the static web interface (``GET /ui`` and ``GET /ui/``). | 5 | 2/6 | — |
 | `tests/test_verify_gate.py` | Tests for the human-gate verifiers (scripts/verify_gate.py). | 11 | 1/16 | — |
 | `tests/test_wikipedia_fetch.py` | Tests for the Wikipedia dump fetcher (DA1). Synthetic XML only; no network. | 6 | 7/9 | — |
 | `alembic/env.py` | Alembic environment configuration. | 3 | 4/4 | — |
@@ -197,6 +202,7 @@
 | `scripts/ops/backup_restore.py` | Backup + automated local restore drill (package 2). | 6 | 7/12 | — |
 | `scripts/readiness.py` | Gate-by-gate readiness runner (package 7). | 14 | 16/17 | — |
 | `scripts/verify_gate.py` | One-command verifiers for the human/external readiness gates. | 15 | 16/21 | — |
+| `scripts/verify_sharepoint_live.py` | Live SharePoint/Microsoft Graph preflight (pilot go/no-go evidence). | 1 | 3/3 | — |
 | `benchmark/__init__.py` | Benchmark harnesses (evaluation + annotation drafting; no production code). | 0 | 1/1 | — |
 | `benchmark/eval_contradictions.py` | Contradiction evaluation + calibration (Phase 3, B8). | 9 | 11/14 | — |
 | `benchmark/eval_diff.py` | Diff semantic evaluation (Fase 2 §13 + task). | 9 | 13/16 | — |

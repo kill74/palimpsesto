@@ -2,6 +2,8 @@
 
 [English](README.md) | **Português (PT-PT)**
 
+[![CI](https://github.com/kill74/palimpsesto/actions/workflows/ci.yml/badge.svg)](https://github.com/kill74/palimpsesto/actions/workflows/ci.yml) [![Licença: MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-blue.svg)](LICENSE) [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](pyproject.toml) [![Gate de cobertura de branches: 100%](https://img.shields.io/badge/gate%20de%20cobertura%20de%20branches-100%25-success.svg)](pyproject.toml)
+
 **Uma base de conhecimento com memória temporal para documentos versionados.**
 
 O Palimpsesto responde não só ao que os documentos dizem, mas também ao que diziam numa determinada data, ao que mudou entre versões e em que pontos as fontes se contradizem. Cada resposta assenta em documento, versão, secção, página e data de validade. Quando a evidência é insuficiente, o Palimpsesto recusa-se a adivinhar.
@@ -222,8 +224,12 @@ Carregada de `.env` + ambiente; **prefixo `PALIMPSESTO_`.** `.env.example`. **Nu
 | `PALIMPSESTO_DATA_DIR` | `./data` | snapshots |
 | `PALIMPSESTO_CONTACT` | `palimpsesto@example.invalid` | Contacto no `User-Agent` da obtenção de dados (placeholder; definir um real) |
 | `PALIMPSESTO_LOG_LEVEL` | `INFO` | logging |
+| `PALIMPSESTO_NOTIFICATION_WEBHOOK_URL` | _(vazio)_ | URL do webhook de saída para eventos `version.created`/`contradiction.created`; vazio desactiva as notificações |
+| `PALIMPSESTO_NOTIFICATION_WEBHOOK_SECRET` | _(vazio)_ | Segredo opcional de assinatura HMAC-SHA256 (`X-Palimpsesto-Signature`) |
+| `PALIMPSESTO_NOTIFICATION_WEBHOOK_TIMEOUT_S` | `5.0` | Timeout (s) dos POSTs do webhook; falhas são registadas, nunca propagadas |
+| `PALIMPSESTO_NOTIFICATION_EVENTS` | _(vazio)_ | Lista de eventos permitidos, separada por vírgulas; vazio significa todos os eventos |
 
-`nli_backend=ollama` usa o LLM configurado; `fake` para testes. `POSTGRES_PASSWORD` para o Compose. NLI indisponível → `unavailable`.
+`nli_backend=ollama` usa o LLM configurado; `fake` para testes. `POSTGRES_PASSWORD` para o Compose. NLI indisponível → `unavailable`. As notificações são best-effort: falhas são registadas e nunca fazem falhar o pedido.
 
 ## Utilização
 
@@ -331,7 +337,7 @@ erDiagram
 ### Limitações conhecidas
 
 - `as_of` e `known_as_of` (`/search`, `/ask`) implementados; `known_as_of` não exposto nos endpoints de diff/contradições; a reconstrução histórica aproxima um `valid_to` explícito (ADR 0002).
-- Alinhamento **1↔1**; split/merge **1→N / N→1 não acompanhado.**
+- Alinhamento **1↔1** na classificação; split/merge **1→N / N→1 rastreados** como metadados (`match_kind`/`group_id`, rename detetado), sem classificação N:M fundida.
 - Regex numérica não é total; fundamentação numérica é necessária, não suficiente.
 - NLI não tem disponibilidade/correção garantida; `nli_status=unavailable`.
 - Sem embeddings → `positional`; similaridade não é garantia de tipo.
@@ -375,7 +381,7 @@ make typecheck         # mypy strict
 make lint              # ruff + mypy
 ```
 
-**1566 testes unitários aprovados, 6 ignorados** (testes de integração correm na CI contra PostgreSQL real). BD hermética; `FakeNLI`; mocks. Cobertura unitária com branches **100%**, `fail_under=100`. Testes de mutação em `temporal/classify.py`: 77.12% killed bruto, **92.07% ajustado** após 44 exclusões apenas de anotação provadas mecanicamente (`scripts/annotation_mutants.py`).
+**Mais de 1600 testes unitários aprovados, 6 ignorados** (testes de integração correm na CI contra PostgreSQL real). BD hermética; `FakeNLI`; mocks. Cobertura unitária com branches **100%**, `fail_under=100`. Testes de mutação em `temporal/classify.py`: 77.12% killed bruto, **92.07% ajustado** após 44 exclusões apenas de anotação provadas mecanicamente (`scripts/annotation_mutants.py`).
 
 ## Desenvolvimento e colocação em produção
 
@@ -414,7 +420,7 @@ Ver `PALIMPSESTO.md` §15 + `CHANGELOG.md`.
 - **Em curso:** harness B8 (precisa de dados verificados por humanos); verificação SharePoint/Graph em produção.
 - **Disponível agora (NÃO B8):** pipeline de corpus PT-PT real; padrão LLM-silver (54 `llm_silver` / 106 `needs_human`, controlos aprovados); Q&A temporal construído (150 itens, avaliação exploratória); amostra cega de 40 itens para validação humana.
 - **Requer dados verificados por humanos:** B8 `contradiction_gold.yaml` ≥40 (`human_verified`); `questions.yaml`; `make eval` real.
-- **Adiante:** split/merge N:M; mDeBERTa offline; por utilizador; Rust `PyO3`.
+- **Adiante:** classificação N:M fundida (split/merge já rastreados como metadados); mDeBERTa offline; por utilizador; Rust `PyO3`.
 
 ## Contribuição e licença
 
