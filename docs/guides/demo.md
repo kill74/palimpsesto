@@ -116,7 +116,7 @@ recusa sem evidência e o diff de 22 para 25 dias.
 
 ## Ver também
 
-- [Exemplos](examples/index.md) — as versões v1, v2 e v3 do Regulamento
+- [Exemplos](../examples/index.md) — as versões v1, v2 e v3 do Regulamento
   de Férias e o Manual do Colaborador v4 na documentação.
 - [Primeiros passos](getting-started.md) — instalação e ambiente local.
 - [Resolução de problemas](troubleshooting.md) — quando algo corre mal.
