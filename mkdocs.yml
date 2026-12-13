@@ -95,6 +95,7 @@ nav:
       - O que falta: HUMAN_TODO.md
       - Prontidão: PRODUCTION_READINESS.md
       - Revisão de perguntas: eval/QUESTIONS_REVIEW.md
+      - Métricas de confiança: eval/METRICS.md
       - GDPR/DPIA: legal/GDPR.md
   - ADRs: adr/index.md
   - Glossário: GLOSSARY.md

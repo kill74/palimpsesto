@@ -224,8 +224,12 @@ Loaded from `.env` + env; **prefix `PALIMPSESTO_`.** `.env.example`. **Never com
 | `PALIMPSESTO_DATA_DIR` | `./data` | snapshots |
 | `PALIMPSESTO_CONTACT` | `palimpsesto@example.invalid` | Contact in the data-fetch `User-Agent` (placeholder; set a real one) |
 | `PALIMPSESTO_LOG_LEVEL` | `INFO` | logging |
+| `PALIMPSESTO_NOTIFICATION_WEBHOOK_URL` | _(empty)_ | Outbound webhook URL for `version.created`/`contradiction.created` events; empty disables notifications |
+| `PALIMPSESTO_NOTIFICATION_WEBHOOK_SECRET` | _(empty)_ | Optional HMAC-SHA256 signing secret (`X-Palimpsesto-Signature`) |
+| `PALIMPSESTO_NOTIFICATION_WEBHOOK_TIMEOUT_S` | `5.0` | Webhook POST timeout (s); failures are logged, never raised |
+| `PALIMPSESTO_NOTIFICATION_EVENTS` | _(empty)_ | Comma-separated event allow-list; empty means all events |
 
-`nli_backend=ollama` uses configured LLM; `fake` for tests. `POSTGRES_PASSWORD` for Compose. Unavailable NLI → `unavailable`.
+`nli_backend=ollama` uses configured LLM; `fake` for tests. `POSTGRES_PASSWORD` for Compose. Unavailable NLI → `unavailable`. Notifications are best-effort: failures are logged and never fail the request.
 
 ## Usage
 
@@ -333,7 +337,7 @@ erDiagram
 ### Known limitations
 
 - `as_of` and `known_as_of` (`/search`, `/ask`) implemented; `known_as_of` not exposed on diff/contradiction endpoints; historical reconstruction approximates explicit `valid_to` (ADR 0002). 
-- Alignment **1↔1**; split/merge **1→N / N→1 not tracked.** 
+- Alignment **1↔1** for classification; split/merge **1→N / N→1 tracked** as metadata (`match_kind`/`group_id`, rename detected), not fused N:M classification. 
 - Numeric regex not total; numeric grounding necessary-not-sufficient. 
 - NLI not guaranteed available/correct; `nli_status=unavailable`. 
 - No embeddings → `positional`; similarity not type guarantee. 
@@ -377,7 +381,7 @@ make typecheck         # mypy strict
 make lint              # ruff + mypy
 ```
 
-**1566 unit tests passed, 6 skipped** (integration tests run in CI against real PostgreSQL). Hermetic DB; `FakeNLI`; mocks. Unit-only branch-aware coverage **100%**, `fail_under=100`. Mutation testing on `temporal/classify.py`: 77.12% raw killed, **92.07% adjusted** after 44 mechanically proven annotation-only exclusions (`scripts/annotation_mutants.py`).
+**1600+ unit tests passed, 6 skipped** (integration tests run in CI against real PostgreSQL). Hermetic DB; `FakeNLI`; mocks. Unit-only branch-aware coverage **100%**, `fail_under=100`. Mutation testing on `temporal/classify.py`: 77.12% raw killed, **92.07% adjusted** after 44 mechanically proven annotation-only exclusions (`scripts/annotation_mutants.py`).
 
 ## Development and deployment
 
@@ -416,7 +420,7 @@ See `PALIMPSESTO.md` §15 + `CHANGELOG.md`.
 - **In progress:** B8 harness (needs human-verified data); live SharePoint/Graph verification. 
 - **Available now (NOT B8):** real PT-PT corpus pipeline; LLM-silver standard (54 `llm_silver` / 106 `needs_human`, controls passed); constructed temporal QA (150 items, exploratory eval); blind 40-item human-validation sample.
 - **Requires human-verified data:** B8 `contradiction_gold.yaml` ≥40 (`human_verified`); `questions.yaml`; real `make eval`. 
-- **Further:** N:M split/merge; offline mDeBERTa; per-user; Rust `PyO3`. 
+- **Further:** fused N:M classification (split/merge already tracked as metadata); offline mDeBERTa; per-user; Rust `PyO3`. 
 
 ## Contributing and license
 
