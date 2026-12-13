@@ -6,6 +6,13 @@ same handler, so both spellings share resolution, analysis, and error
 semantics exactly. Version numbers are resolved to rows inside the
 caller's tenant before the temporal analyzer runs.
 
+An omitted ``known_as_of`` preserves the legacy resolution (by
+document + version number alone). When supplied, both resolutions
+additionally require the version to have been *believed* at that
+instant -- ``known_from <= T AND (known_to IS NULL OR T < known_to)``
+-- so a version not believed at ``T`` is indistinguishable from an
+absent one (404). See ``docs/adr/0003-known-as-of-reads.md``.
+
 Error mapping is sanitized (contrast ``supersedes.py``): a missing
 version is 404 (passed through untouched), an analyzer failure is 400
 with the fixed detail ``"diff failed"`` (the analyzer wraps DB/driver
@@ -17,8 +24,11 @@ full detail is logged server-side), and anything else is a generic
 from __future__ import annotations
 
 import logging
+from datetime import datetime
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import Select, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -28,7 +38,9 @@ from palimpsesto.api.schemas import (
     DiffRequest,
     DiffResponse,
     VersionResponse,
+    _validate_known_as_of,
 )
+from palimpsesto.db.models import DocumentVersion
 from palimpsesto.db.session import get_db
 from palimpsesto.temporal.analyzer import TemporalAnalyzer, TemporalError
 
@@ -37,11 +49,54 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/diff", tags=["diff"])
 
 
+def _version_select(
+    doc: int, version_no: int, known_as_of: datetime | None
+) -> Select[DocumentVersion]:
+    """Build the version-resolution query for one document/version number.
+
+    Args:
+        doc: Owning document id.
+        version_no: Version *number* (not row id) to resolve.
+        known_as_of: When supplied, restrict the row to versions
+            believed at that instant (``known_from <= T`` and
+            ``known_to`` either open or strictly after ``T``). When
+            None, no knowledge-time condition is added (legacy
+            resolution).
+
+    Returns:
+        A select over ``DocumentVersion`` matching the document,
+        number, and (when given) belief interval covering
+        ``known_as_of``.
+    """
+    stmt = select(DocumentVersion).where(
+        DocumentVersion.document_id == doc,
+        DocumentVersion.version_no == version_no,
+    )
+    if known_as_of is not None:
+        stmt = stmt.where(
+            DocumentVersion.known_from <= known_as_of,
+            or_(
+                DocumentVersion.known_to.is_(None),
+                known_as_of < DocumentVersion.known_to,
+            ),
+        )
+    return stmt
+
+
 @router.get("", response_model=DiffResponse)
 async def diff(
     doc: int = Query(..., ge=1, le=I64_MAX, description="Document ID"),
     from_version: int = Query(..., ge=1, le=I64_MAX, description="From version number"),
     to_version: int = Query(..., ge=1, le=I64_MAX, description="To version number"),
+    known_as_of: Annotated[
+        datetime | None,
+        Query(
+            description=(
+                "Knowledge-time instant (UTC); omitted = legacy resolution, "
+                "supplied = both versions must have been believed then"
+            ),
+        ),
+    ] = None,
     db: AsyncSession = Depends(get_db),
 ) -> DiffResponse:
     """Compare two versions of one document and return aligned changes.
@@ -50,6 +105,11 @@ async def diff(
         doc: Document id whose versions are compared.
         from_version: Earlier version *number* (not row id).
         to_version: Later version *number* (not row id).
+        known_as_of: Knowledge-time instant (UTC). Omitted (None)
+            keeps the legacy resolution by document + version number
+            alone; supplied, both versions must additionally have
+            been believed at that instant (see ``_version_select``).
+            Must be timezone-aware and not in the future.
         db: Tenant-scoped session used for both lookups and analysis.
 
     Returns:
@@ -59,32 +119,25 @@ async def diff(
         diff is empty and there is no first change.
 
     Raises:
-        HTTPException: 404 ``Version not found`` when either number is
-            absent for this document/tenant; 400 with fixed detail
-            ``diff failed`` on ``TemporalError`` (sanitized -- see the
-            module docstring); 500 ``Internal server error`` on any
-            other failure. The 404 is re-raised untouched by the
-            generic handlers below it.
+        HTTPException: 422 when ``known_as_of`` is naive or future;
+            404 ``Version not found`` when either number is absent
+            for this document/tenant -- or, with ``known_as_of``
+            supplied, was not believed at that instant; 400 with fixed
+            detail ``diff failed`` on ``TemporalError`` (sanitized --
+            see the module docstring); 500 ``Internal server error``
+            on any other failure. The 404/422 are re-raised untouched
+            by the generic handlers below it.
     """
     try:
-        from sqlalchemy import select
+        try:
+            _validate_known_as_of(known_as_of)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-        from palimpsesto.db.models import DocumentVersion
-
-        result = await db.execute(
-            select(DocumentVersion).where(
-                DocumentVersion.document_id == doc,
-                DocumentVersion.version_no == from_version,
-            )
-        )
+        result = await db.execute(_version_select(doc, from_version, known_as_of))
         version_a = result.scalar_one_or_none()
 
-        result = await db.execute(
-            select(DocumentVersion).where(
-                DocumentVersion.document_id == doc,
-                DocumentVersion.version_no == to_version,
-            )
-        )
+        result = await db.execute(_version_select(doc, to_version, known_as_of))
         version_b = result.scalar_one_or_none()
 
         if not version_a or not version_b:
@@ -165,7 +218,9 @@ async def diff_post(
     """Compare two document versions via the POST (body) spelling.
 
     Args:
-        request: Document id and from/to version numbers.
+        request: Document id, from/to version numbers, and the
+            optional ``known_as_of`` (validated by ``DiffRequest``;
+            omitted keeps the legacy resolution).
         db: Tenant-scoped session.
 
     Returns:
@@ -177,5 +232,6 @@ async def diff_post(
         doc=request.document_id,
         from_version=request.from_version,
         to_version=request.to_version,
+        known_as_of=request.known_as_of,
         db=db,
     )

@@ -22,10 +22,12 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+from datetime import date
 from pathlib import Path
 from typing import Annotated
+from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi import Path as APIPath
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
@@ -257,6 +259,122 @@ async def create_version(
         raise HTTPException(status_code=400, detail="failed to ingest document") from e
 
 
+@router.post("/{document_id}/versions/upload", response_model=VersionResponse)
+async def upload_version(
+    document_id: Annotated[int, APIPath(ge=1, le=I64_MAX)],
+    http_request: Request,
+    file: UploadFile = File(...),
+    version_no: int = Form(..., ge=1, le=2_147_483_647),
+    valid_from: date = Form(...),
+    valid_to: date | None = Form(None),
+    db: AsyncSession = Depends(get_db),
+) -> DocumentVersion:
+    """Ingest a multipart-uploaded file as a new version of a document.
+
+    The upload is streamed to a temporary file under the caller's tenant
+    ingest root (``<data_dir>/<tenant>/incoming``, created if missing),
+    handed to the ingestion pipeline, and always deleted afterwards --
+    including on oversize and ingestion failures. Error mapping mirrors
+    ``create_version`` exactly, plus the upload-specific 400 for an
+    unsupported suffix and 413 when the streamed bytes exceed
+    ``settings.max_ingest_bytes``.
+
+    Args:
+        document_id: Owning document (must exist in this tenant).
+        http_request: Current request; ``http_request.state.principal``
+            carries the caller, whose ``tenant_id`` selects the ingest
+            root. Direct-call tests with no principal fall back to
+            ``settings.default_tenant``.
+        file: Uploaded file; its lower-cased suffix must be one of
+            ``.pdf``, ``.docx``, ``.md``, ``.txt``, ``.text``, ``.html``
+            or ``.htm``.
+        version_no: Unused version number for this document (int4 range).
+        valid_from: First day the version is in force.
+        valid_to: Last day in force, or ``None`` for open-ended.
+        db: Tenant-scoped session handed to the ingestion pipeline.
+
+    Returns:
+        The created version row after refresh (projected by
+        ``response_model``), exactly as ``create_version`` returns.
+
+    Raises:
+        HTTPException: 404 ``Document not found``; 409 when
+            ``version_no`` already exists or the pipeline reports a
+            concurrent-version conflict (retryable); 422 when
+            ``valid_to <= valid_from``; 400 for an unsupported suffix or
+            a client-caused ingestion rejection (sanitized detail); 413
+            when the upload exceeds the maximum ingest size; 503 when
+            ingestion fails on a database error.
+    """
+    result = await db.execute(select(Document).where(Document.id == document_id))
+    document = result.scalar_one_or_none()
+
+    if not document:
+        raise HTTPException(status_code=404, detail="Document not found")
+
+    # Check if version number already exists
+    result = await db.execute(
+        select(DocumentVersion).where(
+            DocumentVersion.document_id == document_id,
+            DocumentVersion.version_no == version_no,
+        )
+    )
+    existing = result.scalar_one_or_none()
+
+    if existing:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Version {version_no} already exists for this document",
+        )
+
+    if valid_to is not None and valid_to <= valid_from:
+        raise HTTPException(status_code=422, detail="valid_to must be after valid_from")
+
+    from palimpsesto.config import settings as _settings
+
+    suffix = _upload_suffix(file.filename)
+    root = _tenant_incoming_root(http_request, Path(_settings.data_dir), _settings.default_tenant)
+    temp_path = await _stage_upload_file(file, root, suffix, _settings.max_ingest_bytes)
+
+    try:
+        pipeline = IngestionPipeline(db)
+        new_version = await pipeline.ingest_document(
+            file_path=temp_path,
+            title=document.title,
+            valid_from=valid_from,
+            valid_to=valid_to,
+            source_uri=document.source_uri,
+            version_no=version_no,
+        )
+        await db.refresh(new_version)
+        await notify(
+            VERSION_CREATED,
+            {
+                "version_id": new_version.id,
+                "document_id": document_id,
+                "version_no": new_version.version_no,
+                "status": str(getattr(new_version.status, "value", new_version.status)),
+            },
+        )
+        return new_version
+    except VersionConflictError as e:
+        # Retryable race lost in the pipeline: a 409 the caller may retry,
+        # not a client-caused 400.
+        raise HTTPException(
+            status_code=409, detail="concurrent version change for this document; retry"
+        ) from e
+    except IngestionError as e:
+        if isinstance(e.__cause__, SQLAlchemyError):
+            # DB/driver failure: sanitized 503 (details in server logs) —
+            # never echo SQL/bind text to the client as a "bad request".
+            logger.exception("Ingestion failed on a database error")
+            raise HTTPException(status_code=503, detail="ingestion backend unavailable") from e
+        logger.warning("Ingestion rejected: %s", e)
+        raise HTTPException(status_code=400, detail="failed to ingest document") from e
+    finally:
+        temp_path.unlink(missing_ok=True)
+
+
 @router.get("/{document_id}/versions", response_model=list[VersionResponse])
 async def list_versions(
     document_id: Annotated[int, APIPath(ge=1, le=I64_MAX)],
@@ -324,6 +442,22 @@ async def get_version(
     return version
 
 
+def _request_actor(http_request: Request) -> str:
+    """Return the audit actor for a lifecycle call: principal subject or ``api``.
+
+    Args:
+        http_request: Current request; ``state.principal.subject`` carries
+            the authenticated identity when present.
+
+    Returns:
+        The principal subject when it is a non-empty string, else ``api``
+        (direct-call/CLI-shaped invocations without a principal).
+    """
+    principal = getattr(getattr(http_request, "state", None), "principal", None)
+    subject = getattr(principal, "subject", None)
+    return subject if isinstance(subject, str) and subject else "api"
+
+
 async def _get_version_or_404(
     db: AsyncSession, document_id: int, version_id: int
 ) -> DocumentVersion:
@@ -357,6 +491,7 @@ async def _get_version_or_404(
 async def revoke_version(
     document_id: Annotated[int, APIPath(ge=1, le=I64_MAX)],
     version_id: Annotated[int, APIPath(ge=1, le=I64_MAX)],
+    http_request: Request,
     db: AsyncSession = Depends(get_db),
 ) -> DocumentVersion:
     """Withdraw a version so it never matches retrieval again (editor).
@@ -369,6 +504,8 @@ async def revoke_version(
     Args:
         document_id: Owning document id.
         version_id: Version row id.
+        http_request: Current request; the principal subject (or ``api``)
+            is recorded as the audit actor.
         db: Tenant-scoped session.
 
     Returns:
@@ -380,7 +517,9 @@ async def revoke_version(
     """
     version = await _get_version_or_404(db, document_id, version_id)
     try:
-        return await IngestionPipeline(db).revoke_version(version)
+        return await IngestionPipeline(db).revoke_version(
+            version, actor=_request_actor(http_request)
+        )
     except InvalidVersionTransitionError as e:
         raise HTTPException(status_code=409, detail=str(e)) from e
 
@@ -389,6 +528,7 @@ async def revoke_version(
 async def reactivate_version(
     document_id: Annotated[int, APIPath(ge=1, le=I64_MAX)],
     version_id: Annotated[int, APIPath(ge=1, le=I64_MAX)],
+    http_request: Request,
     db: AsyncSession = Depends(get_db),
 ) -> DocumentVersion:
     """Restore a revoked version to its date-derived status (editor).
@@ -400,6 +540,8 @@ async def reactivate_version(
     Args:
         document_id: Owning document id.
         version_id: Version row id.
+        http_request: Current request; the principal subject (or ``api``)
+            is recorded as the audit actor.
         db: Tenant-scoped session.
 
     Returns:
@@ -412,7 +554,9 @@ async def reactivate_version(
     """
     version = await _get_version_or_404(db, document_id, version_id)
     try:
-        return await IngestionPipeline(db).reactivate_version(version)
+        return await IngestionPipeline(db).reactivate_version(
+            version, actor=_request_actor(http_request)
+        )
     except InvalidVersionTransitionError as e:
         raise HTTPException(status_code=409, detail=str(e)) from e
 
@@ -444,6 +588,100 @@ async def delete_document(
 
     await db.delete(document)
     await db.flush()
+
+
+_ALLOWED_UPLOAD_SUFFIXES = frozenset({".pdf", ".docx", ".md", ".txt", ".text", ".html", ".htm"})
+
+
+def _upload_suffix(filename: str | None) -> str:
+    """Return the lower-cased suffix of an uploaded filename, if supported.
+
+    Args:
+        filename: Client-supplied ``UploadFile.filename``; may be ``None``
+            or extensionless, both of which are rejected.
+
+    Returns:
+        The lower-cased suffix (including the dot), guaranteed to be in
+        the supported set the ingestion pipeline can parse.
+
+    Raises:
+        HTTPException: 400 ``unsupported file type`` when the suffix is
+            missing or not ingestible.
+    """
+    suffix = Path(filename or "").suffix.lower()
+    if suffix not in _ALLOWED_UPLOAD_SUFFIXES:
+        raise HTTPException(status_code=400, detail="unsupported file type")
+    return suffix
+
+
+def _tenant_incoming_root(http_request: Request, data_dir: Path, default_tenant: str) -> Path:
+    """Resolve (and create) the caller's tenant ingest root.
+
+    Exactly the tenant selection ``create_version`` applies: the
+    principal's ``tenant_id`` when it is a non-empty string, otherwise
+    ``settings.default_tenant`` (passed in as ``default_tenant``).
+
+    Args:
+        http_request: Current request carrying ``state.principal``.
+        data_dir: Configured data directory the tenant tree lives under.
+        default_tenant: Fallback tenant for principal-less callers.
+
+    Returns:
+        ``<data_dir>/<tenant>/incoming``, created with parents.
+    """
+    principal = getattr(getattr(http_request, "state", None), "principal", None)
+    principal_tenant = getattr(principal, "tenant_id", None)
+    tenant_id = (
+        principal_tenant
+        if isinstance(principal_tenant, str) and principal_tenant
+        else default_tenant
+    )
+    root = data_dir / tenant_id / "incoming"
+    root.mkdir(parents=True, exist_ok=True)
+    return root
+
+
+async def _stage_upload_file(file: UploadFile, root: Path, suffix: str, max_bytes: int) -> Path:
+    """Stream an upload to a temporary file under ``root``, enforcing the cap.
+
+    The staged name is ``.upload-<uuid4 hex><suffix>`` so concurrent
+    uploads never collide and leftover files are hidden/obvious. Bytes
+    are counted as they stream (1 MiB reads); exceeding ``max_bytes``
+    deletes the partial temp file before raising.
+
+    Args:
+        file: Uploaded file to stream from.
+        root: Tenant ingest root the temp file is staged in (existence
+            is the caller's job, via :func:`_tenant_incoming_root`).
+        suffix: Validated suffix from :func:`_upload_suffix`.
+        max_bytes: Maximum accepted size in bytes
+            (``settings.max_ingest_bytes``).
+
+    Returns:
+        Path of the staged temp file, containing exactly the uploaded
+        bytes. Callers own cleanup (the upload handler unlinks in a
+        ``finally``).
+
+    Raises:
+        HTTPException: 413 ``file exceeds maximum ingest size`` when the
+            streamed total exceeds ``max_bytes`` (temp file deleted).
+    """
+    temp_path = root / f".upload-{uuid4().hex}{suffix}"
+    total = 0
+    try:
+        with temp_path.open("wb") as out:
+            while True:
+                chunk = await file.read(1 << 20)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > max_bytes:
+                    raise HTTPException(status_code=413, detail="file exceeds maximum ingest size")
+                out.write(chunk)
+    except HTTPException:
+        temp_path.unlink(missing_ok=True)
+        raise
+    return temp_path
 
 
 def _resolve_ingest_path(raw: str, data_dir: Path, tenant_id: str) -> Path:

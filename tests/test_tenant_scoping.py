@@ -197,14 +197,27 @@ class TestSessionLayerEdges:
             session.info["tenant_id"] = "tenant-a"
             assert (await session.execute(text("SELECT 1"))).scalar() == 1
 
-    async def test_global_table_select_gets_no_criteria(self, scoped_factory) -> None:
+    async def test_eval_run_select_is_tenant_scoped(self, scoped_factory) -> None:
+        """eval_runs is tenant-scoped since migration 013 (no longer global)."""
         from palimpsesto.db.models import EvalRun
 
         async with scoped_factory() as session:
             session.info["tenant_id"] = "tenant-a"
-            rows = (await session.execute(select(EvalRun))).scalars().all()
+            run = EvalRun(config_json="{}", metrics_json="{}")
+            session.add(run)
+            await session.flush()
+            assert run.tenant_id == "tenant-a"  # insert-fill stamps it
+            await session.commit()
 
-        assert rows == []
+        async with scoped_factory() as session:
+            session.info["tenant_id"] = "tenant-b"
+            other = (await session.execute(select(EvalRun))).scalars().all()
+        assert other == []
+
+        async with scoped_factory() as session:
+            session.info["tenant_id"] = "tenant-a"
+            own = (await session.execute(select(EvalRun))).scalars().all()
+        assert [r.id for r in own] == [run.id]
 
     async def test_unscoped_insert_leaves_tenant_null(self, scoped_factory) -> None:
         async with scoped_factory() as session:

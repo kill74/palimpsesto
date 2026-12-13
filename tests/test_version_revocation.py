@@ -243,6 +243,11 @@ class _FakeSession:
 
     def __init__(self, version: Any) -> None:
         self._version = version
+        self.added: list[Any] = []
+
+    def add(self, obj: Any) -> None:
+        """Record added rows (the pipeline's audit write lands here)."""
+        self.added.append(obj)
 
     async def execute(self, *_a: Any, **_k: Any) -> _FakeResult:
         return _FakeResult(self._version)
@@ -367,11 +372,13 @@ class _FakePipeline:
     def __init__(self, session: Any) -> None:
         self.session = session
 
-    async def revoke_version(self, version: Any) -> Any:
+    async def revoke_version(self, version: Any, actor: str = "pipeline") -> Any:
+        self.last_actor = actor
         version.status = revoke_status(version.status)
         return version
 
-    async def reactivate_version(self, version: Any) -> Any:
+    async def reactivate_version(self, version: Any, actor: str = "pipeline") -> Any:
+        self.last_actor = actor
         version.status = reactivate_status(
             version.status, version.valid_from, version.valid_to, date.today()
         )
@@ -442,3 +449,31 @@ class TestVersionsCli:
         assert result.exit_code == 1
         assert "substituida -> revogada" in result.stdout
         assert version.status == VersionStatus.SUBSTITUIDA
+
+
+class TestRequestActor:
+    """Audit actor resolution for the revoke/reactivate routes."""
+
+    def test_principal_subject_wins(self) -> None:
+        from palimpsesto.api.routes.documents import _request_actor
+
+        request = SimpleNamespace(
+            state=SimpleNamespace(principal=SimpleNamespace(subject="maria@example.pt"))
+        )
+        assert _request_actor(request) == "maria@example.pt"
+
+    def test_empty_subject_falls_back_to_api(self) -> None:
+        from palimpsesto.api.routes.documents import _request_actor
+
+        request = SimpleNamespace(state=SimpleNamespace(principal=SimpleNamespace(subject="")))
+        assert _request_actor(request) == "api"
+
+    def test_missing_principal_falls_back_to_api(self) -> None:
+        from palimpsesto.api.routes.documents import _request_actor
+
+        assert _request_actor(SimpleNamespace(state=SimpleNamespace())) == "api"
+
+    def test_missing_state_falls_back_to_api(self) -> None:
+        from palimpsesto.api.routes.documents import _request_actor
+
+        assert _request_actor(SimpleNamespace()) == "api"

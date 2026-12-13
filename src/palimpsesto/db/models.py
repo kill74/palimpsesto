@@ -33,12 +33,12 @@ with ``Base.metadata.create_all()`` (SQLite tests) therefore has
 code must not assume the database rejects overlapping current-belief
 ranges there.
 
-Tenant scoping: every product table carries ``tenant_id`` with a Python
-and server default of ``"default"`` so unscoped (test/CLI) inserts keep
-working; tenant-scoped sessions overwrite/verify it (see
-``palimpsesto.db.session``). ``EvalRun`` is the one deliberate exception
-— it is global benchmarking state, so tenant discovery in data-lifecycle
-(export/erasure) naturally skips it.
+Tenant scoping: every product table — ``EvalRun`` included (benchmark
+runs became tenant-scoped in migration 013) — carries ``tenant_id`` with
+a Python and server default of ``"default"`` so unscoped (test/CLI)
+inserts keep working; tenant-scoped sessions overwrite/verify it (see
+``palimpsesto.db.session``), and tenant discovery in data-lifecycle
+(export/erasure) covers ``EvalRun`` like any other tenant table.
 
 Relationships use SQLAlchemy's default ``lazy="select"`` on purpose:
 eager ``selectin`` loading would drag every version (and, once touched,
@@ -538,17 +538,23 @@ class SharePointSyncState(Base):
 class EvalRun(Base):
     """One benchmarking/evaluation run (config + metrics snapshots).
 
-    Deliberately global: there is no ``tenant_id`` column, so the
-    tenant-scoping listener ignores it and data-lifecycle's
-    export/erasure table discovery skips it. ``config_json`` /
-    ``metrics_json`` are plain Text columns (not JSON/JSONB): this
-    module treats run payloads as opaque snapshots and never queries
-    inside them.
+    Tenant-scoped since migration 013 (``tenant_id`` with the usual
+    ``"default"`` Python/server defaults): the tenant-scoping listener
+    stamps and filters it like any other tenant table, and
+    data-lifecycle's export/erasure discovery covers it. Existing rows
+    were backfilled to ``"default"`` by the migration.
+    ``config_json`` / ``metrics_json`` are plain Text columns (not
+    JSON/JSONB): this module treats run payloads as opaque snapshots
+    and never queries inside them.
     """
 
     __tablename__ = "eval_runs"
+    __table_args__ = (Index("idx_eval_runs_tenant_created_at", "tenant_id", "created_at"),)
 
     id: Mapped[int] = mapped_column(BigIntId, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="default", server_default="default"
+    )
     config_json: Mapped[str] = mapped_column(Text, nullable=False)  # JSON string
     metrics_json: Mapped[str] = mapped_column(Text, nullable=False)  # JSON string
     git_sha: Mapped[str | None] = mapped_column(String(40))

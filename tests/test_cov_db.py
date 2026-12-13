@@ -137,17 +137,19 @@ async def test_tenant_scope_exists_and_subquery(session: Any) -> None:
     assert count == 1
 
 
-async def test_bulk_dml_on_global_table_skips_tenant_filter(session: Any) -> None:
-    """Bulk UPDATE/DELETE on eval_runs (no tenant column): no filter added."""
-    session.add(EvalRun(config_json="{}", metrics_json="{}"))
-    await session.flush()
+async def test_bulk_dml_on_eval_runs_is_tenant_scoped(session: Any) -> None:
+    """Bulk UPDATE/DELETE on eval_runs (tenant-scoped since 013): filter added."""
+    run_a = EvalRun(config_json="{}", metrics_json="{}", tenant_id="tenant-a")
+    run_b = EvalRun(config_json="{}", metrics_json="{}", tenant_id="tenant-b")
+    session.add_all([run_a, run_b])
+    await session.flush()  # unscoped seed: explicit tenants kept
     await _seed_docs(session, ("Doc B", "tenant-b"))
 
     _bind(session, "tenant-a")
-    deleted_global = await session.execute(delete(EvalRun))
-    assert deleted_global.rowcount == 1  # global table: deleted unfiltered
-    updated_global = await session.execute(update(EvalRun).values(config_json="changed"))
-    assert updated_global.rowcount == 0  # nothing left, but no tenant filter error
+    updated = await session.execute(update(EvalRun).values(config_json="changed"))
+    assert updated.rowcount == 1  # only tenant-a's eval run
+    deleted = await session.execute(delete(EvalRun))
+    assert deleted.rowcount == 1  # only tenant-a's eval run
 
     # ...while bulk DML on a tenant table stays scoped to the session tenant.
     deleted_other = await session.execute(delete(Document).where(Document.title == "Doc B"))
@@ -155,16 +157,24 @@ async def test_bulk_dml_on_global_table_skips_tenant_filter(session: Any) -> Non
 
     session.expire_all()
     remaining = (await session.execute(select(EvalRun))).scalars().all()
-    assert remaining == []
+    assert remaining == []  # tenant-b's eval run is invisible here
+
+    # The other tenant's row survived untouched: unbind and look again.
+    del session.info["tenant_id"]
+    session.expire_all()
+    survivors = (await session.execute(select(EvalRun))).scalars().all()
+    assert [r.id for r in survivors] == [run_b.id]
+    assert survivors[0].config_json == "{}"
 
 
-async def test_insert_fill_skips_global_table(session: Any) -> None:
-    """Scoped insert of a tenant-less row (EvalRun) is skipped, not stamped."""
+async def test_insert_fill_stamps_eval_run(session: Any) -> None:
+    """Scoped insert of an EvalRun is stamped with the session tenant."""
     _bind(session, "tenant-a")
     run = EvalRun(config_json="{}", metrics_json="{}")
     session.add(run)
-    await session.flush()  # must not raise / must not need a tenant_id attr
+    await session.flush()
 
+    assert run.tenant_id == "tenant-a"
     rows = (await session.execute(select(EvalRun))).scalars().all()
     assert [r.id for r in rows] == [run.id]
 
@@ -830,4 +840,4 @@ def test_tenant_tables_include_expected_names() -> None:
     assert {"documents", "document_versions", "chunks", "contradictions", "audit_log"} <= (
         tenant_tables
     )
-    assert "eval_runs" not in tenant_tables
+    assert "eval_runs" in tenant_tables

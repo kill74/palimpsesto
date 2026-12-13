@@ -110,6 +110,45 @@
         "title": "AskResponse",
         "type": "object"
       },
+      "Body_upload_version_documents__document_id__versions_upload_post": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "type": "string"
+          },
+          "valid_from": {
+            "format": "date",
+            "title": "Valid From",
+            "type": "string"
+          },
+          "valid_to": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valid To"
+          },
+          "version_no": {
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Version No",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "file",
+          "version_no",
+          "valid_from"
+        ],
+        "title": "Body_upload_version_documents__document_id__versions_upload_post",
+        "type": "object"
+      },
       "ChangeResponse": {
         "description": "One aligned change between two versions in a diff response.\n\nText fields come in before/after pairs (an absent side means pure\naddition/deletion). The NLI block (``nli_*`` scores/labels,\ndirectional ``nli_ab``/``nli_ba``) is best-effort: when the NLI\nmodel is unavailable ``nli_available`` is False and ``nli_status``\nsays why, with scores left None rather than fabricated.\n``is_metadata`` marks non-prose changes, and\n``text_source``/``low_confidence`` carry the same OCR-provenance\ncaveats as search results.",
         "properties": {
@@ -524,7 +563,7 @@
         "type": "object"
       },
       "DiffRequest": {
-        "description": "Payload for ``POST /diff``: two version *numbers* of one document.\n\nThe route resolves numbers to version rows within the caller's\ntenant (404 when either is absent); the GET form takes the same\ntriple as query parameters.",
+        "description": "Payload for ``POST /diff``: two version *numbers* of one document.\n\nThe route resolves numbers to version rows within the caller's\ntenant (404 when either is absent); the GET form takes the same\ntriple as query parameters. Omitting ``known_as_of`` preserves the\nlegacy resolution (by document + version number alone); supplying\nit additionally requires both versions to have been believed at\nthat instant (see ADR-0003).",
         "properties": {
           "document_id": {
             "maximum": 9.223372036854776e+18,
@@ -537,6 +576,19 @@
             "minimum": 1.0,
             "title": "From Version",
             "type": "integer"
+          },
+          "known_as_of": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Knowledge-time instant (UTC): what the system believed then",
+            "title": "Known As Of"
           },
           "to_version": {
             "maximum": 2147483647.0,
@@ -1092,6 +1144,112 @@
           "total"
         ],
         "title": "SupersedesResponse",
+        "type": "object"
+      },
+      "TimelineResponse": {
+        "description": "Document timeline envelope: identity plus its versions by ``version_no``.",
+        "properties": {
+          "document_id": {
+            "title": "Document Id",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "versions": {
+            "items": {
+              "$ref": "#/components/schemas/TimelineVersion"
+            },
+            "title": "Versions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "document_id",
+          "title",
+          "versions"
+        ],
+        "title": "TimelineResponse",
+        "type": "object"
+      },
+      "TimelineVersion": {
+        "description": "One version row on a document timeline, in version-number order.\n\nCarries both temporal axes verbatim from the row: the valid-time\ninterval ``[valid_from, valid_to)`` (``valid_to=None`` = open-ended)\nand the knowledge-time interval ``[known_from, known_to)``\n(``known_to=None`` = current belief). ``status`` is the row's\ncurrent lifecycle value (e.g. ``vigente``/``substituida``/\n``revogada``), not a knowledge-time reconstruction -- see ADR-0003.\n``supersedes_id`` points at the version this one replaces when a\nlink has been recorded, else None.",
+        "properties": {
+          "content_hash": {
+            "title": "Content Hash",
+            "type": "string"
+          },
+          "known_from": {
+            "format": "date-time",
+            "title": "Known From",
+            "type": "string"
+          },
+          "known_to": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Known To"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "supersedes_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supersedes Id"
+          },
+          "valid_from": {
+            "format": "date",
+            "title": "Valid From",
+            "type": "string"
+          },
+          "valid_to": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valid To"
+          },
+          "version_id": {
+            "title": "Version Id",
+            "type": "integer"
+          },
+          "version_no": {
+            "title": "Version No",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version_id",
+          "version_no",
+          "status",
+          "valid_from",
+          "valid_to",
+          "known_from",
+          "known_to",
+          "supersedes_id",
+          "content_hash"
+        ],
+        "title": "TimelineVersion",
         "type": "object"
       },
       "ValidationError": {
@@ -1706,7 +1864,7 @@
     },
     "/contradictions": {
       "get": {
-        "description": "List contradictions newest-first, with optional filters.\n\nArgs:\n    status: Lifecycle value filter; an unknown value is a 400\n        (echoing the value), not an empty result.\n    as_of: Date filter matching rows dated exactly ``as_of`` *and*\n        rows with no ``as_of`` date at all (undated contradictions\n        are treated as date-agnostic and match every date).\n    skip: Pagination offset (>= 0).\n    limit: Page size, 1..1000 (default 100).\n    db: Tenant-scoped session.\n\nReturns:\n    The page plus ``total``: the count of rows matching the filters\n    *before* pagination, so clients can render page controls.\n    Ordering is ``created_at`` descending.\n\nRaises:\n    HTTPException: 400 on an unrecognized ``status`` value.",
+        "description": "List contradictions newest-first, with optional filters.\n\nArgs:\n    status: Lifecycle value filter; an unknown value is a 400\n        (echoing the value), not an empty result.\n    as_of: Date filter matching rows dated exactly ``as_of`` *and*\n        rows with no ``as_of`` date at all (undated contradictions\n        are treated as date-agnostic and match every date).\n    known_as_of: Knowledge-time instant (UTC). Omitted (None)\n        leaves the listing unfiltered by knowledge time (legacy\n        behavior); supplied, only rows *detected* by that instant\n        are returned (``created_at <= T``). Must be timezone-aware\n        and not in the future.\n    skip: Pagination offset (>= 0).\n    limit: Page size, 1..1000 (default 100).\n    db: Tenant-scoped session.\n\nReturns:\n    The page plus ``total``: the count of rows matching the filters\n    *before* pagination, so clients can render page controls.\n    Ordering is ``created_at`` descending.\n\nRaises:\n    HTTPException: 422 when ``known_as_of`` is naive or future;\n        400 on an unrecognized ``status`` value.",
         "operationId": "list_contradictions_contradictions_get",
         "parameters": [
           {
@@ -1744,6 +1902,25 @@
               ],
               "description": "Filter contradictions at a date (as_of)",
               "title": "As Of"
+            }
+          },
+          {
+            "description": "Knowledge-time instant (UTC); omitted = unfiltered, supplied = only rows detected by then (created_at <= T)",
+            "in": "query",
+            "name": "known_as_of",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Knowledge-time instant (UTC); omitted = unfiltered, supplied = only rows detected by then (created_at <= T)",
+              "title": "Known As Of"
             }
           },
           {
@@ -2067,7 +2244,7 @@
     },
     "/diff": {
       "get": {
-        "description": "Compare two versions of one document and return aligned changes.\n\nArgs:\n    doc: Document id whose versions are compared.\n    from_version: Earlier version *number* (not row id).\n    to_version: Later version *number* (not row id).\n    db: Tenant-scoped session used for both lookups and analysis.\n\nReturns:\n    Both version projections, the aligned change list (with\n    best-effort NLI fields), a summary, and ``alignment_mode``\n    borrowed from the first change -- or ``\"semantic\"`` when the\n    diff is empty and there is no first change.\n\nRaises:\n    HTTPException: 404 ``Version not found`` when either number is\n        absent for this document/tenant; 400 with fixed detail\n        ``diff failed`` on ``TemporalError`` (sanitized -- see the\n        module docstring); 500 ``Internal server error`` on any\n        other failure. The 404 is re-raised untouched by the\n        generic handlers below it.",
+        "description": "Compare two versions of one document and return aligned changes.\n\nArgs:\n    doc: Document id whose versions are compared.\n    from_version: Earlier version *number* (not row id).\n    to_version: Later version *number* (not row id).\n    known_as_of: Knowledge-time instant (UTC). Omitted (None)\n        keeps the legacy resolution by document + version number\n        alone; supplied, both versions must additionally have\n        been believed at that instant (see ``_version_select``).\n        Must be timezone-aware and not in the future.\n    db: Tenant-scoped session used for both lookups and analysis.\n\nReturns:\n    Both version projections, the aligned change list (with\n    best-effort NLI fields), a summary, and ``alignment_mode``\n    borrowed from the first change -- or ``\"semantic\"`` when the\n    diff is empty and there is no first change.\n\nRaises:\n    HTTPException: 422 when ``known_as_of`` is naive or future;\n        404 ``Version not found`` when either number is absent\n        for this document/tenant -- or, with ``known_as_of``\n        supplied, was not believed at that instant; 400 with fixed\n        detail ``diff failed`` on ``TemporalError`` (sanitized --\n        see the module docstring); 500 ``Internal server error``\n        on any other failure. The 404/422 are re-raised untouched\n        by the generic handlers below it.",
         "operationId": "diff_diff_get",
         "parameters": [
           {
@@ -2107,6 +2284,25 @@
               "minimum": 1,
               "title": "To Version",
               "type": "integer"
+            }
+          },
+          {
+            "description": "Knowledge-time instant (UTC); omitted = legacy resolution, supplied = both versions must have been believed then",
+            "in": "query",
+            "name": "known_as_of",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Knowledge-time instant (UTC); omitted = legacy resolution, supplied = both versions must have been believed then",
+              "title": "Known As Of"
             }
           },
           {
@@ -2170,7 +2366,7 @@
         ]
       },
       "post": {
-        "description": "Compare two document versions via the POST (body) spelling.\n\nArgs:\n    request: Document id and from/to version numbers.\n    db: Tenant-scoped session.\n\nReturns:\n    Exactly what ``GET /diff`` returns for the same triple (this\n    handler is a pure delegation); raises the same 404/400/500\n    HTTPExceptions from there.",
+        "description": "Compare two document versions via the POST (body) spelling.\n\nArgs:\n    request: Document id, from/to version numbers, and the\n        optional ``known_as_of`` (validated by ``DiffRequest``;\n        omitted keeps the legacy resolution).\n    db: Tenant-scoped session.\n\nReturns:\n    Exactly what ``GET /diff`` returns for the same triple (this\n    handler is a pure delegation); raises the same 404/400/500\n    HTTPExceptions from there.",
         "operationId": "diff_post_diff_post",
         "parameters": [
           {
@@ -2557,6 +2753,83 @@
         ]
       }
     },
+    "/documents/{document_id}/timeline": {
+      "get": {
+        "description": "Return one document's versions as a timeline ordered by version number.\n\nArgs:\n    document_id: Document primary key.\n    db: Tenant-scoped session.\n\nReturns:\n    The document id/title plus every version row ordered by\n    ``version_no`` ascending, each projected with both temporal\n    intervals (``valid_*`` and ``known_*``), its current\n    ``status``, ``supersedes_id`` link, and ``content_hash``.\n\nRaises:\n    HTTPException: 404 ``Document not found`` when no document\n        with that id exists in the caller's tenant.",
+        "operationId": "get_document_timeline_documents__document_id__timeline_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Document Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimelineResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Document Timeline",
+        "tags": [
+          "timeline"
+        ]
+      }
+    },
     "/documents/{document_id}/versions": {
       "get": {
         "description": "List a document's versions ordered by version number.\n\nArgs:\n    document_id: Owning document. Unlike document reads, an unknown\n        id simply yields an empty page here (no existence check).\n    skip: Pagination offset (>= 0).\n    limit: Page size, 1..1000. The default sits *at* the cap: this\n        listing was previously unbounded, and keeping the default\n        at 1000 preserves practical behaviour while still bounding\n        the worst-case payload.\n    db: Tenant-scoped session.\n\nReturns:\n    The requested page of versions (possibly empty).",
@@ -2747,6 +3020,93 @@
         ]
       }
     },
+    "/documents/{document_id}/versions/upload": {
+      "post": {
+        "description": "Ingest a multipart-uploaded file as a new version of a document.\n\nThe upload is streamed to a temporary file under the caller's tenant\ningest root (``<data_dir>/<tenant>/incoming``, created if missing),\nhanded to the ingestion pipeline, and always deleted afterwards --\nincluding on oversize and ingestion failures. Error mapping mirrors\n``create_version`` exactly, plus the upload-specific 400 for an\nunsupported suffix and 413 when the streamed bytes exceed\n``settings.max_ingest_bytes``.\n\nArgs:\n    document_id: Owning document (must exist in this tenant).\n    http_request: Current request; ``http_request.state.principal``\n        carries the caller, whose ``tenant_id`` selects the ingest\n        root. Direct-call tests with no principal fall back to\n        ``settings.default_tenant``.\n    file: Uploaded file; its lower-cased suffix must be one of\n        ``.pdf``, ``.docx``, ``.md``, ``.txt``, ``.text``, ``.html``\n        or ``.htm``.\n    version_no: Unused version number for this document (int4 range).\n    valid_from: First day the version is in force.\n    valid_to: Last day in force, or ``None`` for open-ended.\n    db: Tenant-scoped session handed to the ingestion pipeline.\n\nReturns:\n    The created version row after refresh (projected by\n    ``response_model``), exactly as ``create_version`` returns.\n\nRaises:\n    HTTPException: 404 ``Document not found``; 409 when\n        ``version_no`` already exists or the pipeline reports a\n        concurrent-version conflict (retryable); 422 when\n        ``valid_to <= valid_from``; 400 for an unsupported suffix or\n        a client-caused ingestion rejection (sanitized detail); 413\n        when the upload exceeds the maximum ingest size; 503 when\n        ingestion fails on a database error.",
+        "operationId": "upload_version_documents__document_id__versions_upload_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Document Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_version_documents__document_id__versions_upload_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Upload Version",
+        "tags": [
+          "documents"
+        ]
+      }
+    },
     "/documents/{document_id}/versions/{version_id}": {
       "get": {
         "description": "Fetch one version, scoped to its owning document.\n\nArgs:\n    document_id: Owning document id; a version id that exists under\n        a different document is *not* returned.\n    version_id: Version row id.\n    db: Tenant-scoped session.\n\nReturns:\n    The version (projected by ``response_model``).\n\nRaises:\n    HTTPException: 404 ``Version not found`` when no version matches\n        both ids in this tenant.",
@@ -2837,7 +3197,7 @@
     },
     "/documents/{document_id}/versions/{version_id}/reactivate": {
       "post": {
-        "description": "Restore a revoked version to its date-derived status (editor).\n\nThe restored status is computed from the version's validity dates\nexactly as ingestion derives it, so a version whose validity has\nsince ended comes back ``substituida``, not ``vigente``.\n\nArgs:\n    document_id: Owning document id.\n    version_id: Version row id.\n    db: Tenant-scoped session.\n\nReturns:\n    The version with its derived status (projected by\n    ``response_model``).\n\nRaises:\n    HTTPException: 404 ``Version not found``; 409 when the version\n        is not currently ``revogada``.",
+        "description": "Restore a revoked version to its date-derived status (editor).\n\nThe restored status is computed from the version's validity dates\nexactly as ingestion derives it, so a version whose validity has\nsince ended comes back ``substituida``, not ``vigente``.\n\nArgs:\n    document_id: Owning document id.\n    version_id: Version row id.\n    http_request: Current request; the principal subject (or ``api``)\n        is recorded as the audit actor.\n    db: Tenant-scoped session.\n\nReturns:\n    The version with its derived status (projected by\n    ``response_model``).\n\nRaises:\n    HTTPException: 404 ``Version not found``; 409 when the version\n        is not currently ``revogada``.",
         "operationId": "reactivate_version_documents__document_id__versions__version_id__reactivate_post",
         "parameters": [
           {
@@ -2925,7 +3285,7 @@
     },
     "/documents/{document_id}/versions/{version_id}/revoke": {
       "post": {
-        "description": "Withdraw a version so it never matches retrieval again (editor).\n\nStatus-only operator withdrawal: ``valid_to`` and the knowledge\ninterval are untouched, so reactivation is lossless. Only\n``agendada``/``vigente`` versions can be revoked; revoking an\nalready-revoked version is an idempotent no-op returning it as-is.\n\nArgs:\n    document_id: Owning document id.\n    version_id: Version row id.\n    db: Tenant-scoped session.\n\nReturns:\n    The version, now ``revogada`` (projected by ``response_model``).\n\nRaises:\n    HTTPException: 404 ``Version not found``; 409 naming the states\n        when the version is ``substituida`` (terminal).",
+        "description": "Withdraw a version so it never matches retrieval again (editor).\n\nStatus-only operator withdrawal: ``valid_to`` and the knowledge\ninterval are untouched, so reactivation is lossless. Only\n``agendada``/``vigente`` versions can be revoked; revoking an\nalready-revoked version is an idempotent no-op returning it as-is.\n\nArgs:\n    document_id: Owning document id.\n    version_id: Version row id.\n    http_request: Current request; the principal subject (or ``api``)\n        is recorded as the audit actor.\n    db: Tenant-scoped session.\n\nReturns:\n    The version, now ``revogada`` (projected by ``response_model``).\n\nRaises:\n    HTTPException: 404 ``Version not found``; 409 naming the states\n        when the version is ``substituida`` (terminal).",
         "operationId": "revoke_version_documents__document_id__versions__version_id__revoke_post",
         "parameters": [
           {
@@ -3271,7 +3631,7 @@
     },
     "/supersedes/suggestions": {
       "get": {
-        "description": "Find candidate supersessions for one document or the whole tenant.\n\nArgs:\n    document_id: When truthy, only this document is analyzed\n        (404 when it does not exist in this tenant). When omitted\n        (or falsy), every distinct document id found in\n        ``document_versions`` is analyzed in turn.\n    min_similarity: Detector floor, 0..1 (default 0.5); candidates\n        below it are excluded by the analyzer.\n    db: Tenant-scoped session.\n\nReturns:\n    All candidates found, with ``total`` equal to their count.\n    Analyzer candidate dicts are splatted directly into\n    ``SupersedesCandidate`` -- a shape change in the analyzer\n    surfaces here as a validation/500 error, not a silent drop.\n\nRaises:\n    HTTPException: 404 ``Document not found``; 400 with a fixed\n        detail on ``TemporalError`` (underlying text logged\n        server-side only); 500 generic on any other failure\n        (logged server-side).",
+        "description": "Find candidate supersessions for one document or the whole tenant.\n\nArgs:\n    document_id: When truthy, only this document is analyzed\n        (404 when it does not exist in this tenant). When omitted\n        (or falsy), every distinct document id found in\n        ``document_versions`` is analyzed in turn.\n    min_similarity: Detector floor, 0..1 (default 0.5); candidates\n        below it are excluded by the analyzer.\n    known_as_of: Knowledge-time instant (UTC). Omitted (None)\n        keeps the legacy behavior (all detected candidates); when\n        supplied, a candidate is kept only if both candidate\n        version rows were believed at that instant (post-filtered\n        here, after detection). Must be timezone-aware and not in\n        the future.\n    db: Tenant-scoped session.\n\nReturns:\n    All candidates found (after the optional ``known_as_of``\n    post-filter), with ``total`` equal to their count. Analyzer\n    candidate dicts are splatted directly into\n    ``SupersedesCandidate`` -- a shape change in the analyzer\n    surfaces here as a validation/500 error, not a silent drop.\n\nRaises:\n    HTTPException: 422 when ``known_as_of`` is naive or future;\n        404 ``Document not found``; 400 with a fixed detail on\n        ``TemporalError`` (underlying text logged server-side\n        only); 500 generic on any other failure (logged\n        server-side).",
         "operationId": "get_supersedes_suggestions_supersedes_suggestions_get",
         "parameters": [
           {
@@ -3306,6 +3666,25 @@
               "minimum": 0.0,
               "title": "Min Similarity",
               "type": "number"
+            }
+          },
+          {
+            "description": "Knowledge-time instant (UTC); omitted = legacy, supplied = both candidate versions must have been believed then",
+            "in": "query",
+            "name": "known_as_of",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Knowledge-time instant (UTC); omitted = legacy, supplied = both candidate versions must have been believed then",
+              "title": "Known As Of"
             }
           },
           {

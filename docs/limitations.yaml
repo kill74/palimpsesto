@@ -56,8 +56,8 @@ corpus:
 
 known_at:
   state: partial
-  implemented: "known_from/known_to columns, known_as_of filter (/search,/ask), exclusion constraint, ADR 0002"
-  not_done: "valid_to still closed in place (historical reconstruction approximation); diff/candidates filters not exposed"
+  implemented: "known_from/known_to columns, known_as_of filter (/search,/ask,/diff,contradictions list,supersedes), exclusion constraint, ADR 0002/0003"
+  not_done: "valid_to still closed in place (historical reconstruction approximation); revogada status filter is current-state"
 
 alignment_nm:
   state: done

@@ -48,8 +48,8 @@ Status reflects `main` and the current CI state.
 
 | Area | Capabilities | Status |
 |---|---|---|
-| **Versioned ingestion** | SHA-256 content hashes, immutable snapshots, version numbers, validity intervals, optional `--version-no`, `supersedes_id`, ingestion timestamps, per-chunk embeddings. PDF, DOCX, Markdown, text. Local-folder connector. | Implemented |
-| **Temporal retrieval** | Hybrid Portuguese BM25 (`tsvector`/`ts_rank`) and pgvector cosine, filtered by `as_of`; `hybrid_alpha`, `min_score`, `top_k`, alignment mode; BM25/positional fallbacks. | Implemented |
+| **Versioned ingestion** | SHA-256 content hashes, immutable snapshots, version numbers, validity intervals, optional `--version-no`, `supersedes_id`, ingestion timestamps, per-chunk embeddings. PDF, DOCX, Markdown, text, HTML. Multipart upload endpoint; local-folder connector. | Implemented |
+| **Temporal retrieval** | Hybrid Portuguese BM25 (`tsvector`/`ts_rank`) and pgvector cosine, filtered by `as_of`+`known_as_of` (search/ask/diff/contradictions/supersedes, ADR 0003); `hybrid_alpha`, `min_score`, `top_k`, alignment mode; BM25/positional fallbacks. | Implemented |
 | **Grounded Q&A** | Ollama LLM, delimited excerpts, source/version/section/page/date citations, `confidence`, warnings for multiple versions and contradictions, prompt-injection safeguards, excerpt fallback. | Implemented |
 | **Semantic diff** | Section alignment (cosine + `linear_sum_assignment`, positional fallback); `inalterada`, `adicionada`, `removida`, `alterada_no_significado`, `reformulada_mesmo_significado`; SHA-256; numeric/date/negation rules; symmetric NLI; grounded summaries. | Implemented |
 | **Substitution** | `supersedes` candidate detection (title, similarity, dates, `revoga`/`altera`/`substitui`/`em vez de`); scored suggestions, never applied automatically. | Implemented |
@@ -103,7 +103,7 @@ The application is layered, typed, asynchronous (FastAPI, asyncpg, SQLAlchemy 2 
 
 A version is valid on date `d` when `valid_from <= d AND (valid_to IS NULL OR d < valid_to)`. Revoked excluded. `as_of` exclusive upper bound.
 
-> `as_of` filtering is implemented. `ingested_at` is stored. `known_at` ("what the system knew on a date") is implemented as the `known_as_of` filter on `/search` and `/ask` (ADR 0002); diff/contradiction endpoints do not expose it, and an explicit `valid_to` set at creation is reconstructed as open for times before a later supersede (documented approximation).
+> `as_of` filtering is implemented. `ingested_at` is stored. `known_at` ("what the system knew on a date") is implemented as the `known_as_of` filter on `/search`, `/ask`, `/diff`, the `/contradictions` list and `/supersedes/suggestions` (ADRs 0002/0003; omitting it keeps legacy content-based diff resolution). An explicit `valid_to` set at creation is reconstructed as open for times before a later supersede (documented approximation).
 
 ### State machines
 
@@ -269,14 +269,16 @@ Base `http://localhost:8000`. `/docs`.
 | `POST` | `/documents` | create `{title, source_uri?}` |
 | `GET` | `/documents`, `/documents/{id}` | list/retrieve (`skip`,`limit`) |
 | `POST` | `/documents/{id}/versions` | add `{version_no, valid_from, valid_to?, file_path}` |
+| `POST` | `/documents/{id}/versions/upload` | multipart upload (`file`, `version_no`, `valid_from`, `valid_to?`) staged into the tenant incoming root → same pipeline (editor) |
 | `GET` | `/documents/{id}/versions`, `/documents/{id}/versions/{vid}` | list/retrieve versions |
+| `GET` | `/documents/{id}/timeline` | versions with valid+known intervals, status, supersession |
 | `POST` | `/documents/{id}/versions/{vid}/revoke`, `.../reactivate` | withdraw (`revogada`, status-only) / restore a version (editor) |
 | `DELETE` | `/documents/{id}` | delete cascade |
 | `GET` | `/search` | hybrid temporal (`q`,`as_of`,`top_k`,`min_score`,`hybrid_alpha`) |
 | `POST` | `/ask` | `{question, as_of?, confidence_threshold?}` → grounded answer |
-| `GET`, `POST` | `/diff` | semantic diff `doc`,`from`,`to` |
-| `GET` | `/supersedes/suggestions` | replacement candidates |
-| `GET` | `/contradictions` | `status`,`as_of`,`skip`,`limit` |
+| `GET`, `POST` | `/diff` | semantic diff `doc`,`from`,`to` (`known_as_of?` belief-scopes resolution, ADR 0003) |
+| `GET` | `/supersedes/suggestions` | replacement candidates (`known_as_of?`) |
+| `GET` | `/contradictions` | `status`,`as_of`,`known_as_of`,`skip`,`limit` |
 | `GET` | `/contradictions/{id}` | retrieve |
 | `PATCH` | `/contradictions/{id}` | `{status, reviewed_by?}`; invalid→409 |
 | `DELETE` | `/contradictions/{id}` | delete |
@@ -291,6 +293,7 @@ palimpsesto ask <question> [--as-of <YYYY-MM-DD>]
 palimpsesto search <query> [--as-of] [--top-k] [--min-score]
 palimpsesto diff <doc-title> --from <n> --to <n> [--verbose]
 palimpsesto versions {revoke,reactivate} <doc-title> --version <n>
+palimpsesto documents {list,show,timeline} [<doc-title>]
 palimpsesto contradictions {list,confirm,reject} [--id] [--status] [--verbose]
 palimpsesto health
 ```
@@ -334,7 +337,7 @@ erDiagram
 
 **Autenticação/autorização (WP1, opt-in):** `PALIMPSESTO_AUTH_MODE=none|api_key|oidc` (default `none`, retrocompatível; `none` recusado em `PALIMPSESTO_ENVIRONMENT=production`). `api_key` exige `PALIMPSESTO_API_KEY`; `oidc` valida JWT contra JWKS (`iss`/`aud`/`exp`, allow-list de algoritmos — `none` nunca aceite, cache TTL + refresh limitado + serve-stale). RBAC fail-closed: `admin>editor>reader`, registry explícito endpoint→role; só `/` e `/health` são públicos. `PALIMPSESTO_REQUIRE_AUTH` legado → `api_key`. **Não expor API/`/docs` publicamente sem auth + restrição de rede.** CORS `*` default; configurar. Sem certificação de compliance. Ver `docs/adr/` e `.env.example`.
 
-**Isolamento multi-tenant (3 camadas, WP1):** `tenant_id` em documents/document_versions/chunks/contradictions (migração `003`, backfill `default`); camada 1 filtro ORM `tenant_id` injectado; camada 2 `tenant_id` preenchido nos inserts + cláusula estática em SQL raw; **camada 3 PostgreSQL row-level security** (migração `004_rls`, `tenant_isolation` + FORCE, GUC transacional `app.tenant_id`). `eval_runs` global. **Produção:** usar role PostgreSQL **não-superuser** (RLS inerte para superusers/BYPASSRLS) + `PALIMPSESTO_REQUIRE_RLS=true` (fail-fast). `PALIMPSESTO_DEFAULT_TENANT=default`.
+**Isolamento multi-tenant (3 camadas, WP1):** `tenant_id` em documents/document_versions/chunks/contradictions (migração `003`, backfill `default`) e eval_runs (migração `013`); camada 1 filtro ORM `tenant_id` injectado; camada 2 `tenant_id` preenchido nos inserts + cláusula estática em SQL raw; **camada 3 PostgreSQL row-level security** (migração `004_rls`, `tenant_isolation` + FORCE, GUC transacional `app.tenant_id`). **Produção:** usar role PostgreSQL **não-superuser** (RLS inerte para superusers/BYPASSRLS) + `PALIMPSESTO_REQUIRE_RLS=true` (fail-fast). `PALIMPSESTO_DEFAULT_TENANT=default`.
 
 ### Known limitations
 

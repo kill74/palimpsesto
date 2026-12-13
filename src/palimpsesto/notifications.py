@@ -33,9 +33,18 @@ logger = logging.getLogger(__name__)
 
 CONTRADICTION_CREATED = "contradiction.created"
 VERSION_CREATED = "version.created"
+VERSION_REACTIVATED = "version.reactivated"
+VERSION_REVOKED = "version.revoked"
 SIGNATURE_HEADER = "X-Palimpsesto-Signature"
 
-__all__ = ["CONTRADICTION_CREATED", "SIGNATURE_HEADER", "VERSION_CREATED", "notify"]
+__all__ = [
+    "CONTRADICTION_CREATED",
+    "SIGNATURE_HEADER",
+    "VERSION_CREATED",
+    "VERSION_REACTIVATED",
+    "VERSION_REVOKED",
+    "notify",
+]
 
 
 def _is_enabled_for(event_type: str) -> bool:

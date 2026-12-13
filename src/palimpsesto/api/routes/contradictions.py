@@ -1,6 +1,9 @@
 """Contradiction review queue: list/read (reader), transition (editor), delete (admin).
 
-Rows are scoped to the caller's tenant by ``get_db``. Review follows a
+Rows are scoped to the caller's tenant by ``get_db``. The list route
+also accepts ``known_as_of``: supplied, it returns only rows detected
+by that instant (``created_at <= T``); omitted, behavior is legacy
+(unfiltered by knowledge time) -- see ADR-0003. Review follows a
 strict state machine (``pendente`` -> ``confirmada``/``rejeitada`` ->
 ``resolvida``): an invalid *value* is a 400/422, an invalid
 *transition* is a 409, and a missing row is a 404. Successful reviews
@@ -12,7 +15,7 @@ transition itself is a compare-and-swap on the status just read.
 from __future__ import annotations
 
 import logging
-from datetime import UTC, date
+from datetime import UTC, date, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -25,6 +28,7 @@ from palimpsesto.api.schemas import (
     ContradictionListResponse,
     ContradictionResponse,
     ContradictionUpdate,
+    _validate_known_as_of,
 )
 from palimpsesto.db.models import Contradiction, ContradictionStatus
 from palimpsesto.db.session import get_db
@@ -38,6 +42,15 @@ router = APIRouter(prefix="/contradictions", tags=["contradictions"])
 async def list_contradictions(
     status: str | None = Query(None, description="Filter by status"),
     as_of: date | None = Query(None, description="Filter contradictions at a date (as_of)"),
+    known_as_of: Annotated[
+        datetime | None,
+        Query(
+            description=(
+                "Knowledge-time instant (UTC); omitted = unfiltered, "
+                "supplied = only rows detected by then (created_at <= T)"
+            ),
+        ),
+    ] = None,
     skip: int = Query(0, ge=0, le=I64_MAX, description="Skip count"),
     limit: int = Query(100, ge=1, le=1000, description="Limit count"),
     db: AsyncSession = Depends(get_db),
@@ -50,6 +63,11 @@ async def list_contradictions(
         as_of: Date filter matching rows dated exactly ``as_of`` *and*
             rows with no ``as_of`` date at all (undated contradictions
             are treated as date-agnostic and match every date).
+        known_as_of: Knowledge-time instant (UTC). Omitted (None)
+            leaves the listing unfiltered by knowledge time (legacy
+            behavior); supplied, only rows *detected* by that instant
+            are returned (``created_at <= T``). Must be timezone-aware
+            and not in the future.
         skip: Pagination offset (>= 0).
         limit: Page size, 1..1000 (default 100).
         db: Tenant-scoped session.
@@ -60,8 +78,14 @@ async def list_contradictions(
         Ordering is ``created_at`` descending.
 
     Raises:
-        HTTPException: 400 on an unrecognized ``status`` value.
+        HTTPException: 422 when ``known_as_of`` is naive or future;
+            400 on an unrecognized ``status`` value.
     """
+    try:
+        _validate_known_as_of(known_as_of)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
     filters = []
     if status:
         try:
@@ -75,6 +99,9 @@ async def list_contradictions(
 
     if as_of is not None:
         filters.append((Contradiction.as_of.is_(None)) | (Contradiction.as_of == as_of))
+
+    if known_as_of is not None:
+        filters.append(Contradiction.created_at <= known_as_of)
 
     query = select(Contradiction).where(*filters)
 

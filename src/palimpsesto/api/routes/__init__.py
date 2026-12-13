@@ -20,6 +20,7 @@ from palimpsesto.api.routes import (
     documents,
     search,
     supersedes,
+    timeline,
 )
 
 # Aggregate router; authN/authZ are attached when this is mounted in main.py.
@@ -30,6 +31,7 @@ api_router.include_router(ask.router)
 api_router.include_router(diff.router)
 api_router.include_router(contradictions.router)
 api_router.include_router(supersedes.router)
+api_router.include_router(timeline.router)
 api_router.include_router(admin_data.router)
 api_router.include_router(admin_sharepoint.router)
 
