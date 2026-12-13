@@ -16,15 +16,16 @@
 | `src/palimpsesto/api/routes/admin_sharepoint.py` | Admin-only SharePoint delta-sync trigger (admin role, audited, idempotent). | 2 | 4/4 | — |
 | `src/palimpsesto/api/routes/ask.py` | Question answering with grounded sources (``POST /ask``, reader role). | 1 | 3/3 | — |
 | `src/palimpsesto/api/routes/contradictions.py` | Contradiction review queue: list/read (reader), transition (editor), delete (admin). | 4 | 5/5 | — |
-| `src/palimpsesto/api/routes/diff.py` | Version-to-version diff endpoint (``GET``/``POST /diff``, reader role). | 2 | 4/4 | — |
+| `src/palimpsesto/api/routes/diff.py` | Version-to-version diff endpoint (``GET``/``POST /diff``, reader role). | 2 | 5/5 | — |
 | `src/palimpsesto/api/routes/documents.py` | Document and version CRUD plus ingestion (editor/admin by RBAC). | 10 | 18/18 | — |
+| `src/palimpsesto/api/routes/evidence.py` | Evidence pack endpoint (``POST /evidence``, reader role). | 2 | 3/3 | — |
 | `src/palimpsesto/api/routes/search.py` | Temporal hybrid search endpoint (``GET /search``, reader role). | 1 | 2/2 | — |
 | `src/palimpsesto/api/routes/supersedes.py` | Supersedes *suggestions* endpoint (``GET /supersedes/suggestions``, reader). | 1 | 5/5 | — |
 | `src/palimpsesto/api/routes/timeline.py` | Document timeline endpoint (``GET /documents/{id}/timeline``, reader). | 1 | 2/2 | — |
 | `src/palimpsesto/api/routes/ui.py` | Static single-page web interface (``GET /ui``, unauthenticated shell). | 1 | 2/2 | — |
-| `src/palimpsesto/api/schemas.py` | Pydantic request/response schemas for the HTTP API boundary. | 22 | 31/31 | — |
+| `src/palimpsesto/api/schemas.py` | Pydantic request/response schemas for the HTTP API boundary. | 25 | 36/36 | — |
 | `src/palimpsesto/cli/__init__.py` | CLI package: re-exports the Typer `app` from `palimpsesto.cli.main`. | 0 | 1/1 | — |
-| `src/palimpsesto/cli/main.py` | Main CLI entry point for Palimpsesto (`palimpsesto` Typer app). | 19 | 41/41 | — |
+| `src/palimpsesto/cli/main.py` | Main CLI entry point for Palimpsesto (`palimpsesto` Typer app). | 20 | 42/42 | — |
 | `src/palimpsesto/config.py` | Application configuration (pydantic-settings), validated fail-fast. | 4 | 16/16 | — |
 | `src/palimpsesto/connectors/__init__.py` | Document source connectors: currently SharePoint via Microsoft Graph only. | 0 | 1/1 | — |
 | `src/palimpsesto/connectors/graph.py` | Microsoft Graph client with an SSRF allow-list and polite retries. | 7 | 12/12 | — |
@@ -47,6 +48,7 @@
 | `src/palimpsesto/ingest/sharepoint_sync.py` | Drive one SharePoint delta sync into the normal ingestion pipeline. | 4 | 5/5 | — |
 | `src/palimpsesto/ingest/snapshot.py` | On-disk raw-file snapshots, one per ingested document version. | 7 | 12/12 | — |
 | `src/palimpsesto/ingest/states.py` | Version-status lifecycle transitions (PALIMPSESTO.md §6). | 4 | 5/5 | — |
+| `src/palimpsesto/ingest/watch.py` | Poll a folder and ingest documents once they have stopped changing. | 2 | 4/4 | — |
 | `src/palimpsesto/llm/__init__.py` | LLM and NLI entry points. | 0 | 1/1 | — |
 | `src/palimpsesto/llm/client.py` | Async Ollama client with retry/backoff and a per-origin circuit breaker. | 11 | 22/22 | — |
 | `src/palimpsesto/llm/nli.py` | NLI (natural language inference) classifier abstraction. | 17 | 25/25 | — |
@@ -97,12 +99,14 @@
 | `tests/test_data_fetch.py` | Tests for the data-acquisition layer (DA0/DA1). No live network in CI. | 14 | 15/17 | — |
 | `tests/test_data_lifecycle.py` | Data lifecycle (export/erase/retention/audit) tests. | 8 | 4/10 | — |
 | `tests/test_data_lifecycle_unit.py` | Unit tests for data lifecycle control flow with a fake session. | 11 | 1/25 | — |
+| `tests/test_diff_by_date.py` | Date-based diff resolution (``as_of_a``/``as_of_b`` on ``/diff``). | 29 | 5/54 | — |
 | `tests/test_diff_integration.py` | Fase 2 integration test (marked; skipped if no DB/Ollama). | 2 | 3/3 | — |
 | `tests/test_e2e_api_integration.py` | End-to-end integration: ingest férias v1->v3, GET /diff via API (real DB + Ollama). | 1 | 2/4 | — |
 | `tests/test_edge_branches.py` | Targeted branch/edge tests for modules with partial branches. | 15 | 1/17 | — |
 | `tests/test_embedding_pooling.py` | Embedding waits must not pin pooled DB connections (routes/search+ask). | 5 | 5/19 | — |
 | `tests/test_eval_contradictions.py` | Tests for eval_contradictions (tooling, synthetic; no real gold; B8 still blocked). | 8 | 2/10 | — |
 | `tests/test_eval_runs_tenant.py` | EvalRun tenant scoping (migration 013): model defaults, isolation, DDL. | 17 | 5/21 | — |
+| `tests/test_evidence_pack.py` | Tests for POST /evidence (direct route calls) and the offline verifier. | 21 | 1/46 | — |
 | `tests/test_external_nli.py` | Tests for external NLI proxy evaluation (DA4). Synthetic stand-in only. | 5 | 6/7 | — |
 | `tests/test_forbidden_wording.py` | Forbidden-wording guard (LS8.4). | 1 | 2/2 | — |
 | `tests/test_hash.py` | Tests for content hashing. | 17 | 18/18 | — |
@@ -150,6 +154,7 @@
 | `tests/test_upload.py` | Tests for the multipart version-upload endpoint and its staging helpers. | 18 | 5/42 | — |
 | `tests/test_verify_gate.py` | Tests for the human-gate verifiers (scripts/verify_gate.py). | 11 | 1/16 | — |
 | `tests/test_version_revocation.py` | Tests for the operator-driven version lifecycle (revogada). | 45 | 7/75 | — |
+| `tests/test_watch_folder.py` | Tests for folder watching: stability window, retries, CLI `watch` command. | 14 | 5/34 | — |
 | `tests/test_wikipedia_fetch.py` | Tests for the Wikipedia dump fetcher (DA1). Synthetic XML only; no network. | 6 | 7/9 | — |
 | `alembic/env.py` | Alembic environment configuration. | 3 | 4/4 | — |
 | `alembic/versions/001_initial_schema.py` | Initial schema. | 2 | 3/3 | — |
@@ -212,6 +217,7 @@
 | `scripts/ops/__init__.py` | Operational scripts (backup/restore drill, readiness). | 0 | 1/1 | — |
 | `scripts/ops/backup_restore.py` | Backup + automated local restore drill (package 2). | 6 | 7/12 | — |
 | `scripts/readiness.py` | Gate-by-gate readiness runner (package 7). | 14 | 16/17 | — |
+| `scripts/verify_evidence_pack.py` | Offline verifier for evidence packs produced by ``POST /evidence``. | 2 | 6/6 | — |
 | `scripts/verify_gate.py` | One-command verifiers for the human/external readiness gates. | 15 | 16/21 | — |
 | `scripts/verify_sharepoint_live.py` | Live SharePoint/Microsoft Graph preflight (pilot go/no-go evidence). | 1 | 3/3 | — |
 | `benchmark/__init__.py` | Benchmark harnesses (evaluation + annotation drafting; no production code). | 0 | 1/1 | — |

@@ -48,10 +48,10 @@ Status reflects `main` and the current CI state.
 
 | Area | Capabilities | Status |
 |---|---|---|
-| **Versioned ingestion** | SHA-256 content hashes, immutable snapshots, version numbers, validity intervals, optional `--version-no`, `supersedes_id`, ingestion timestamps, per-chunk embeddings. PDF, DOCX, Markdown, text, HTML. Multipart upload endpoint; local-folder connector. | Implemented |
+| **Versioned ingestion** | SHA-256 content hashes, immutable snapshots, version numbers, validity intervals, optional `--version-no`, `supersedes_id`, ingestion timestamps, per-chunk embeddings. PDF, DOCX, Markdown, text, HTML. Multipart upload endpoint; local-folder connector; watch-folder polling ingest (2-poll stability). | Implemented |
 | **Temporal retrieval** | Hybrid Portuguese BM25 (`tsvector`/`ts_rank`) and pgvector cosine, filtered by `as_of`+`known_as_of` (search/ask/diff/contradictions/supersedes, ADR 0003); `hybrid_alpha`, `min_score`, `top_k`, alignment mode; BM25/positional fallbacks. | Implemented |
 | **Grounded Q&A** | Ollama LLM, delimited excerpts, source/version/section/page/date citations, `confidence`, warnings for multiple versions and contradictions, prompt-injection safeguards, excerpt fallback. | Implemented |
-| **Semantic diff** | Section alignment (cosine + `linear_sum_assignment`, positional fallback); `inalterada`, `adicionada`, `removida`, `alterada_no_significado`, `reformulada_mesmo_significado`; SHA-256; numeric/date/negation rules; symmetric NLI; grounded summaries. | Implemented |
+| **Semantic diff** | Section alignment (cosine + `linear_sum_assignment`, positional fallback); `inalterada`, `adicionada`, `removida`, `alterada_no_significado`, `reformulada_mesmo_significado`; SHA-256; numeric/date/negation rules; symmetric NLI; grounded summaries; date-based resolution (`as_of_a`/`as_of_b`, ADR 0003 addendum). | Implemented |
 | **Substitution** | `supersedes` candidate detection (title, similarity, dates, `revoga`/`altera`/`substitui`/`em vez de`); scored suggestions, never applied automatically. | Implemented |
 | **Contradictions** | Time-valid, cross-document candidates; `nli_only`/`rules_only`/`hybrid`; symmetric NLI; numeric rules; hard negatives; batching; cache; review state machine; API + Q&A warnings. | **B1–B7 implemented; B8 awaits `human_verified` data (0/40)** |
 | **Connectors** | Local folders (v1). SharePoint / Microsoft Graph (delta sync, wired into ingest). | Local v1; SharePoint v2; live Graph tenant **NOT_VERIFIED** |
@@ -276,7 +276,8 @@ Base `http://localhost:8000`. `/docs`.
 | `DELETE` | `/documents/{id}` | delete cascade |
 | `GET` | `/search` | hybrid temporal (`q`,`as_of`,`top_k`,`min_score`,`hybrid_alpha`) |
 | `POST` | `/ask` | `{question, as_of?, confidence_threshold?}` → grounded answer |
-| `GET`, `POST` | `/diff` | semantic diff `doc`,`from`,`to` (`known_as_of?` belief-scopes resolution, ADR 0003) |
+| `GET`, `POST` | `/diff` | semantic diff by `from`,`to` **or** `as_of_a`,`as_of_b` (`known_as_of?` belief-scopes resolution, ADR 0003) |
+| `POST` | `/evidence` | hash-sealed evidence pack `{question, as_of?, known_as_of?, top_k?, min_score?, hybrid_alpha?}` (verify offline with `scripts/verify_evidence_pack.py`) |
 | `GET` | `/supersedes/suggestions` | replacement candidates (`known_as_of?`) |
 | `GET` | `/contradictions` | `status`,`as_of`,`known_as_of`,`skip`,`limit` |
 | `GET` | `/contradictions/{id}` | retrieve |
@@ -291,7 +292,8 @@ Base `http://localhost:8000`. `/docs`.
 palimpsesto ingest <path> --doc <title> --valid-from <YYYY-MM-DD> [--valid-to] [--source-uri] [--version-no]
 palimpsesto ask <question> [--as-of <YYYY-MM-DD>]
 palimpsesto search <query> [--as-of] [--top-k] [--min-score]
-palimpsesto diff <doc-title> --from <n> --to <n> [--verbose]
+palimpsesto diff <doc-title> (--from <n> --to <n> | --as-of-a <date> --as-of-b <date>) [--known-as-of <datetime>] [--verbose]
+palimpsesto watch <folder> --doc <title> --valid-from <YYYY-MM-DD> [--valid-to] [--interval <seconds>]
 palimpsesto versions {revoke,reactivate} <doc-title> --version <n>
 palimpsesto documents {list,show,timeline} [<doc-title>]
 palimpsesto contradictions {list,confirm,reject} [--id] [--status] [--verbose]

@@ -48,7 +48,7 @@ O estado reflete `main` e o estado atual da CI.
 
 | Área | Capacidades | Estado |
 |---|---|---|
-| **Ingestão versionada** | Hashes de conteúdo SHA-256, snapshots imutáveis, números de versão, intervalos de validade, `--version-no` opcional, `supersedes_id`, timestamps de ingestão, embeddings por chunk. PDF, DOCX, Markdown, texto, HTML. Endpoint de upload multipart; conector de pasta local. | Implementado |
+| **Ingestão versionada** | Hashes de conteúdo SHA-256, snapshots imutáveis, números de versão, intervalos de validade, `--version-no` opcional, `supersedes_id`, timestamps de ingestão, embeddings por chunk. PDF, DOCX, Markdown, texto, HTML. Endpoint de upload multipart; conector de pasta local; ingestão por watch-folder com polling (estabilidade em 2 polls). | Implementado |
 | **Recuperação temporal** | BM25 híbrido em português (`tsvector`/`ts_rank`) e cosseno pgvector, filtrados por `as_of`+`known_as_of` (search/ask/diff/contradictions/supersedes, ADR 0003); `hybrid_alpha`, `min_score`, `top_k`, modo de alinhamento; fallbacks BM25/posicionais. | Implementado |
 | **Q&A assente nas fontes** | LLM Ollama, excertos delimitados, citações com fonte/versão/secção/página/data, `confidence`, avisos para múltiplas versões e contradições, salvaguardas contra prompt injection, fallback para excertos. | Implementado |
 | **Diff semântico** | Alinhamento de secções (cosseno + `linear_sum_assignment`, fallback posicional); `inalterada`, `adicionada`, `removida`, `alterada_no_significado`, `reformulada_mesmo_significado`; SHA-256; regras numéricas/de data/de negação; NLI simétrico; resumos assentes nas fontes. | Implementado |
@@ -276,7 +276,8 @@ Base `http://localhost:8000`. `/docs`.
 | `DELETE` | `/documents/{id}` | eliminar em cascata |
 | `GET` | `/search` | temporal híbrido (`q`,`as_of`,`top_k`,`min_score`,`hybrid_alpha`) |
 | `POST` | `/ask` | `{question, as_of?, confidence_threshold?}` → resposta assente nas fontes |
-| `GET`, `POST` | `/diff` | diff semântico `doc`,`from`,`to` (`known_as_of?` limita por crença, ADR 0003) |
+| `GET`, `POST` | `/diff` | diff semântico por `from`,`to` **ou** `as_of_a`,`as_of_b` (`known_as_of?` limita por crença, ADR 0003) |
+| `POST` | `/evidence` | pacote de evidência selado por hash `{question, as_of?, known_as_of?, top_k?, min_score?, hybrid_alpha?}` (verificar offline com `scripts/verify_evidence_pack.py`) |
 | `GET` | `/supersedes/suggestions` | candidatos a substituição (`known_as_of?`) |
 | `GET` | `/contradictions` | `status`,`as_of`,`known_as_of`,`skip`,`limit` |
 | `GET` | `/contradictions/{id}` | obter |
@@ -291,7 +292,8 @@ Base `http://localhost:8000`. `/docs`.
 palimpsesto ingest <path> --doc <title> --valid-from <YYYY-MM-DD> [--valid-to] [--source-uri] [--version-no]
 palimpsesto ask <question> [--as-of <YYYY-MM-DD>]
 palimpsesto search <query> [--as-of] [--top-k] [--min-score]
-palimpsesto diff <doc-title> --from <n> --to <n> [--verbose]
+palimpsesto diff <doc-title> (--from <n> --to <n> | --as-of-a <date> --as-of-b <date>) [--known-as-of <datetime>] [--verbose]
+palimpsesto watch <folder> --doc <title> --valid-from <YYYY-MM-DD> [--valid-to] [--interval <seconds>]
 palimpsesto versions {revoke,reactivate} <doc-title> --version <n>
 palimpsesto documents {list,show,timeline} [<doc-title>]
 palimpsesto contradictions {list,confirm,reject} [--id] [--status] [--verbose]

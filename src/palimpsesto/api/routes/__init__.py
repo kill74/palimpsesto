@@ -18,6 +18,7 @@ from palimpsesto.api.routes import (
     contradictions,
     diff,
     documents,
+    evidence,
     search,
     supersedes,
     timeline,
@@ -32,6 +33,7 @@ api_router.include_router(diff.router)
 api_router.include_router(contradictions.router)
 api_router.include_router(supersedes.router)
 api_router.include_router(timeline.router)
+api_router.include_router(evidence.router)
 api_router.include_router(admin_data.router)
 api_router.include_router(admin_sharepoint.router)
 

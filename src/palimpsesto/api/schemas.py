@@ -316,24 +316,142 @@ class AskResponse(BaseModel):
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
-# Diff schemas
-class DiffRequest(BaseModel):
-    """Payload for ``POST /diff``: two version *numbers* of one document.
+# Evidence pack schemas
+class EvidenceRequest(BaseModel):
+    """Payload for ``POST /evidence`` (reader role or above).
 
-    The route resolves numbers to version rows within the caller's
-    tenant (404 when either is absent); the GET form takes the same
-    triple as query parameters. Omitting ``known_as_of`` preserves the
-    legacy resolution (by document + version number alone); supplying
-    it additionally requires both versions to have been believed at
-    that instant (see ADR-0003).
+    Every retrieval knob is optional and falls back to the configured
+    settings default (``retrieval_top_k`` / ``retrieval_min_score`` /
+    ``hybrid_alpha``) when omitted; an explicit ``0`` for
+    ``hybrid_alpha`` (pure BM25) or ``min_score`` is honoured, never
+    treated as unset.
     """
 
-    document_id: int = Field(..., ge=1, le=I64_MAX)
-    from_version: int = Field(..., ge=1, le=2_147_483_647)
-    to_version: int = Field(..., ge=1, le=2_147_483_647)
+    question: str = Field(..., min_length=1, max_length=4000)
+    as_of: date | None = Field(None, description="Date for temporal filtering")
     known_as_of: datetime | None = Field(
         None, description="Knowledge-time instant (UTC): what the system believed then"
     )
+    top_k: int | None = Field(None, ge=1, le=100)
+    min_score: float | None = Field(None, ge=0.0, le=1.0)
+    hybrid_alpha: float | None = Field(None, ge=0.0, le=1.0)
+
+    @field_validator("known_as_of")
+    @classmethod
+    def _check_known_as_of(cls, value: datetime | None) -> datetime | None:
+        """Validate ``known_as_of`` via the shared knowledge-time rule.
+
+        Args:
+            value: Supplied knowledge-time instant, or None.
+
+        Returns:
+            The validated instant (see ``_validate_known_as_of`` for the
+            rule). Raises ``ValueError`` on naive/future instants, which
+            Pydantic surfaces as a 422.
+        """
+        return _validate_known_as_of(value)
+
+
+class EvidenceSource(BaseModel):
+    """One retrieved chunk sealed into an evidence pack.
+
+    ``excerpt`` is the full chunk text (not truncated like /ask
+    citations); ``chunk_sha256`` fingerprints exactly that text and
+    ``content_hash``/``status`` are copied from the source
+    ``DocumentVersion`` row at pack time.
+    """
+
+    chunk_id: int
+    document_id: int
+    document_title: str
+    version_id: int
+    version_no: int
+    status: str
+    section: str | None
+    page: int | None
+    valid_from: date
+    valid_to: date | None
+    content_hash: str
+    chunk_sha256: str
+    excerpt: str
+    score: float
+
+
+class EvidencePack(BaseModel):
+    """Sealed evidence envelope returned by ``POST /evidence``.
+
+    ``as_of`` is the *effective* valid-time date (today when omitted)
+    and ``known_as_of`` echoes the knowledge-time bound (None = current
+    belief). ``pack_sha256`` is the canonical hash defined in the
+    evidence route module; ``generated_at`` is deliberately outside
+    the sealed payload.
+    """
+
+    question: str
+    as_of: date
+    known_as_of: datetime | None
+    generated_at: datetime
+    sources: list[EvidenceSource]
+    pack_sha256: str
+
+
+# Diff schemas
+class DiffRequest(BaseModel):
+    """Payload for ``POST /diff``: two versions of one document, by number or date.
+
+    The route resolves the selection to version rows within the
+    caller's tenant (404 when either side cannot be resolved); the GET
+    form takes the same parameters as query parameters. Exactly one
+    complete pair must be supplied: ``from_version``/``to_version``
+    (version numbers) or ``as_of_a``/``as_of_b`` (valid-time dates,
+    resolved to the version in force on each date). Omitting
+    ``known_as_of`` preserves the legacy resolution; supplying it
+    additionally requires both versions to have been believed at that
+    instant (see ADR-0003).
+    """
+
+    document_id: int = Field(..., ge=1, le=I64_MAX)
+    from_version: int | None = Field(None, ge=1, le=2_147_483_647)
+    to_version: int | None = Field(None, ge=1, le=2_147_483_647)
+    as_of_a: date | None = Field(None, description="Valid-time date resolving the 'from' version")
+    as_of_b: date | None = Field(None, description="Valid-time date resolving the 'to' version")
+    known_as_of: datetime | None = Field(
+        None, description="Knowledge-time instant (UTC): what the system believed then"
+    )
+
+    @model_validator(mode="after")
+    def _check_selection(self) -> DiffRequest:
+        """Require exactly one complete selection pair (numbers or dates).
+
+        Returns:
+            ``self`` unchanged when exactly one pair is complete.
+
+        Raises:
+            ValueError: When both pairs are complete ("provide either
+                version numbers or as_of dates, not both"), exactly one
+                side of a pair is supplied ("from_version and
+                to_version must be provided together" / "as_of_a and
+                as_of_b must be provided together"), or neither pair is
+                supplied ("provide from_version/to_version or
+                as_of_a/as_of_b"). Each message is reachable: the
+                both-complete and half-pair checks run before the
+                neither-pair check, which fires only when no pair was
+                started. Pydantic surfaces this as a 422.
+        """
+        if (
+            self.from_version is not None
+            and self.to_version is not None
+            and self.as_of_a is not None
+            and self.as_of_b is not None
+        ):
+            raise ValueError("provide either version numbers or as_of dates, not both")
+        if (self.from_version is None) != (self.to_version is None):
+            raise ValueError("from_version and to_version must be provided together")
+        if (self.as_of_a is None) != (self.as_of_b is None):
+            raise ValueError("as_of_a and as_of_b must be provided together")
+        if self.from_version is None and self.as_of_a is None:
+            raise ValueError("provide from_version/to_version or as_of_a/as_of_b")
+        return self
 
     @field_validator("known_as_of")
     @classmethod

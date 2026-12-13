@@ -106,3 +106,49 @@ not-yet vs already-closed boundary instants, legacy `None`), contradiction
 pure-helper unit tests for each drop reason), 422 for naive/future
 `known_as_of` on every new surface, timeline ordering/fields and missing
 document 404, RBAC registry coverage via `tests/test_rbac.py`.
+
+## Addendum — date-based diff resolution (2026-12-13)
+
+`GET /diff` and `POST /diff` (`DiffRequest`) now accept a second selection
+mode alongside version numbers: `as_of_a`/`as_of_b` valid-time dates.
+Exactly one complete pair must be supplied — `from_version`/`to_version`
+or `as_of_a`/`as_of_b` — enforced identically on every surface (handler
+422, `DiffRequest` model validator 422, CLI red error + exit 1): both
+pairs complete → `provide either version numbers or as_of dates, not
+both`; half a pair → `from_version and to_version must be provided
+together` / `as_of_a and as_of_b must be provided together`; neither pair
+→ `provide from_version/to_version or as_of_a/as_of_b`. `known_as_of`
+semantics are unchanged and compose with either mode.
+
+Date resolution (`_resolve_version_at_date` in `routes/diff.py`) picks,
+per date, the row of the document where
+`valid_from <= as_of AND (valid_to IS NULL OR as_of < valid_to)` and
+`status != 'revogada'`; with `known_as_of` supplied it additionally
+requires `known_from <= T AND (known_to IS NULL OR T < known_to)`. No
+matching row → 404 `No version valid at the requested date`. Boundaries
+are half-open everywhere: `as_of == valid_from` resolves that version,
+`as_of == valid_to` resolves the next one.
+
+- **Overlap tie-break:** matching rows are ordered
+  `valid_from DESC, version_no DESC LIMIT 1`, so when valid windows
+  overlap (possible on `create_all` databases without the PostgreSQL
+  current-belief exclusion constraint, and across closed beliefs) the
+  latest-starting version wins, deterministically.
+- **`revogada` exclusion is date-mode only.** Date resolution never
+  returns a revoked version (a date covered only by a revoked row 404s),
+  but explicit version numbers can still diff a revoked version —
+  deliberate: naming a number is an explicit content comparison, while
+  resolving "the version in force on a date" must not surface withdrawn
+  content.
+
+Inherited approximations (explicitly *not* fixed here):
+
+- **No `eff_valid_to` reconstruction in date resolution.** The stored
+  `valid_from`/`valid_to` are used verbatim; retrieval's effective-end
+  computation (successor-derived ends) is not applied, so a stored-open
+  row still resolves after a later version's start subject to the
+  tie-break above rather than to a reconstructed chain.
+- **Omitted `known_as_of` = no belief filter in date mode either**
+  (valid time + current `status` only), mirroring legacy diff; the
+  `revogada` filter is likewise the row's *current* status, not a
+  knowledge-time reconstruction of status at `T`.

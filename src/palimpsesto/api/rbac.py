@@ -53,6 +53,7 @@ ENDPOINT_ROLES: dict[tuple[str, str], Role] = {
     # query endpoints (read-only computation counts as reading)
     ("GET", "/search"): Role.READER,
     ("POST", "/ask"): Role.READER,
+    ("POST", "/evidence"): Role.READER,
     ("GET", "/diff"): Role.READER,
     ("POST", "/diff"): Role.READER,
     ("GET", "/supersedes/suggestions"): Role.READER,
