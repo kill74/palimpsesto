@@ -439,6 +439,24 @@ class Settings(BaseSettings):
         description="Log output format: text (default) or structured json",
     )
 
+    # Notifications (best-effort outbound webhooks; disabled by default)
+    notification_webhook_url: str = Field(
+        default="",
+        description="Outbound webhook URL for event notifications; empty disables notifications",
+    )
+    notification_webhook_secret: str = Field(
+        default="",
+        description="Optional HMAC-SHA256 signing secret for webhook bodies (X-Palimpsesto-Signature)",
+        repr=False,
+    )
+    notification_webhook_timeout_s: float = Field(
+        default=5.0, gt=0, description="Timeout (s) for notification webhook POSTs"
+    )
+    notification_events: str = Field(
+        default="",
+        description="Comma-separated event types to notify on; empty means all event types",
+    )
+
     # Ollama/HTTP reliability
     ollama_timeout: float = Field(
         default=120.0, gt=0, description="Timeout (s) for Ollama generation calls"

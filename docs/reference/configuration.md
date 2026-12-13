@@ -34,6 +34,10 @@
 | `PALIMPSESTO_METRICS_ENABLED` | `bool` | `False` | Expose Prometheus /metrics (internal network only; default off) |
 | `PALIMPSESTO_NLI_BACKEND` | `Literal` | `'transformers'` | NLI backend: transformers \| ollama \| fake |
 | `PALIMPSESTO_NLI_MODEL` | `str` | `'MoritzLaurer/mDeBERTa-v3-base-mnli-xnli'` | NLI model name for contradiction detection |
+| `PALIMPSESTO_NOTIFICATION_EVENTS` | `str` | `''` | Comma-separated event types to notify on; empty means all event types |
+| `PALIMPSESTO_NOTIFICATION_WEBHOOK_SECRET` | `str` | `''` | Optional HMAC-SHA256 signing secret for webhook bodies (X-Palimpsesto-Signature) |
+| `PALIMPSESTO_NOTIFICATION_WEBHOOK_TIMEOUT_S` | `float` | `5.0` | Timeout (s) for notification webhook POSTs |
+| `PALIMPSESTO_NOTIFICATION_WEBHOOK_URL` | `str` | `''` | Outbound webhook URL for event notifications; empty disables notifications |
 | `PALIMPSESTO_OCR_ENABLED` | `bool` | `False` | Opt-in OCR for scanned PDF pages |
 | `PALIMPSESTO_OCR_LANG` | `str` | `'por'` | Tesseract language(s) for OCR |
 | `PALIMPSESTO_OCR_LOW_CONFIDENCE` | `float` | `0.6` | OCR confidence below this is flagged low_confidence |

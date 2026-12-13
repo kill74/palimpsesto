@@ -51,6 +51,7 @@ from palimpsesto.contradictions.detection import (
 )
 from palimpsesto.db.models import Contradiction, ContradictionStatus
 from palimpsesto.llm.nli import UNAVAILABLE, NLIClassifier
+from palimpsesto.notifications import CONTRADICTION_CREATED, notify
 
 logger = logging.getLogger(__name__)
 
@@ -430,6 +431,18 @@ class ContradictionService:
                 )
                 self.session.add(contradiction)
                 await self.session.flush()
+                await notify(
+                    CONTRADICTION_CREATED,
+                    {
+                        "contradiction_id": contradiction.id,
+                        "chunk_a_id": low_id,
+                        "chunk_b_id": high_id,
+                        "status": contradiction.status.value,
+                        "mode": res.mode,
+                        "nli_score": res.score,
+                        "nli_status": res.nli_status,
+                    },
+                )
                 return contradiction.id
         except Exception as e:  # noqa: BLE001
             logger.warning("Failed to persist contradiction: %s", e)

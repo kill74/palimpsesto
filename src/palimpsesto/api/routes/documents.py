@@ -41,6 +41,7 @@ from palimpsesto.api.schemas import (
 from palimpsesto.db.models import Document, DocumentVersion
 from palimpsesto.db.session import get_db
 from palimpsesto.ingest.pipeline import IngestionError, IngestionPipeline, VersionConflictError
+from palimpsesto.notifications import VERSION_CREATED, notify
 
 logger = logging.getLogger(__name__)
 
@@ -229,6 +230,15 @@ async def create_version(
             version_no=version.version_no,
         )
         await db.refresh(new_version)
+        await notify(
+            VERSION_CREATED,
+            {
+                "version_id": new_version.id,
+                "document_id": document_id,
+                "version_no": new_version.version_no,
+                "status": str(getattr(new_version.status, "value", new_version.status)),
+            },
+        )
         return new_version
     except VersionConflictError as e:
         # Retryable race lost in the pipeline: a 409 the caller may retry,
