@@ -37,7 +37,7 @@
 | `src/palimpsesto/data_lifecycle.py` | Tenant-scoped data lifecycle: export, erasure, retention and audit log. | 8 | 20/20 | — |
 | `src/palimpsesto/db/__init__.py` | Database package: ORM models and the tenant-scoped session factory. | 0 | 1/1 | — |
 | `src/palimpsesto/db/models.py` | SQLAlchemy 2.0 ORM models: documents, versions, chunks, contradictions. | 11 | 19/19 | — |
-| `src/palimpsesto/db/session.py` | Database connection and session management with tenant scoping (WP1). | 11 | 22/22 | — |
+| `src/palimpsesto/db/session.py` | Database connection and session management with tenant scoping (WP1). | 11 | 23/23 | — |
 | `src/palimpsesto/ingest/__init__.py` | Public ingestion facade: parsing, chunking, hashing, snapshots, pipeline. | 0 | 1/1 | — |
 | `src/palimpsesto/ingest/chunking.py` | Split parsed documents into indexable chunks, preserving provenance. | 5 | 8/8 | — |
 | `src/palimpsesto/ingest/hash.py` | Content hashing for document versioning and deduplication. | 3 | 4/4 | — |
@@ -102,7 +102,7 @@
 | `tests/test_edge_branches.py` | Targeted branch/edge tests for modules with partial branches. | 15 | 1/17 | — |
 | `tests/test_embedding_pooling.py` | Embedding waits must not pin pooled DB connections (routes/search+ask). | 5 | 5/19 | — |
 | `tests/test_eval_contradictions.py` | Tests for eval_contradictions (tooling, synthetic; no real gold; B8 still blocked). | 8 | 2/10 | — |
-| `tests/test_eval_runs_tenant.py` | EvalRun tenant scoping (migration 013): model defaults, isolation, DDL. | 15 | 4/17 | — |
+| `tests/test_eval_runs_tenant.py` | EvalRun tenant scoping (migration 013): model defaults, isolation, DDL. | 17 | 5/21 | — |
 | `tests/test_external_nli.py` | Tests for external NLI proxy evaluation (DA4). Synthetic stand-in only. | 5 | 6/7 | — |
 | `tests/test_forbidden_wording.py` | Forbidden-wording guard (LS8.4). | 1 | 2/2 | — |
 | `tests/test_hash.py` | Tests for content hashing. | 17 | 18/18 | — |
