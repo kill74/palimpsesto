@@ -37,7 +37,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -263,8 +263,19 @@ def search(
 @app.command()
 def diff(
     doc: str = typer.Argument(..., help="Document title"),
-    from_version: int = typer.Option(..., "--from", help="From version number"),
-    to_version: int = typer.Option(..., "--to", help="To version number"),
+    from_version: int | None = typer.Option(None, "--from", help="From version number"),
+    to_version: int | None = typer.Option(None, "--to", help="To version number"),
+    as_of_a: date | None = typer.Option(
+        None, "--as-of-a", help="Valid-time date (YYYY-MM-DD) resolving the from version"
+    ),
+    as_of_b: date | None = typer.Option(
+        None, "--as-of-b", help="Valid-time date (YYYY-MM-DD) resolving the to version"
+    ),
+    known_as_of: datetime | None = typer.Option(
+        None,
+        "--known-as-of",
+        help="Knowledge-time ISO8601 datetime (UTC): what the system believed then",
+    ),
     verbose: bool = typer.Option(
         False, "--verbose", "-v", help="Show nli_ab/nli_ba/nli_score/similarity/summary"
     ),
@@ -272,18 +283,54 @@ def diff(
     """Compare two versions of a document (looked up by exact title).
 
     Resolves the document by title in the default-tenant session,
-    then calls the API `diff` route function. A missing document or
-    a failed diff prints the error and exits 1. `--verbose` adds the
-    per-change NLI/alignment diagnostics (see `_show_verbose`).
+    then calls the API `diff` route function. Exactly one selection
+    pair is required: `--from`/`--to` version numbers or
+    `--as-of-a`/`--as-of-b` dates (mirroring the API validation;
+    neither/both/half a pair prints a red error and exits 1 before
+    any session is opened). `--known-as-of` optionally scopes both
+    resolutions to versions believed at that instant. A missing
+    document or a failed diff prints the error and exits 1.
+    `--verbose` adds the per-change NLI/alignment diagnostics (see
+    `_show_verbose`).
 
     Args:
         doc: Exact document title.
-        from_version: Old version number.
-        to_version: New version number.
+        from_version: Old version number (version-number mode).
+        to_version: New version number (version-number mode).
+        as_of_a: Valid-time date resolving the from version (date mode).
+        as_of_b: Valid-time date resolving the to version (date mode).
+        known_as_of: Knowledge-time ISO8601 datetime; omitted keeps
+            the legacy resolution.
         verbose: Print nli_ab/nli_ba/nli_score/similarity/summary.
+
+    Raises:
+        typer.Exit: Code 1 on invalid selection pairs, a missing
+            document, or a failed diff.
     """
+    # Selection validation mirrors the API (which 422s the same cases).
+    if (
+        from_version is not None
+        and to_version is not None
+        and as_of_a is not None
+        and as_of_b is not None
+    ):
+        console.print("[red]✗[/red] provide either version numbers or as_of dates, not both")
+        raise typer.Exit(1)
+    if (from_version is None) != (to_version is None):
+        console.print("[red]✗[/red] from_version and to_version must be provided together")
+        raise typer.Exit(1)
+    if (as_of_a is None) != (as_of_b is None):
+        console.print("[red]✗[/red] as_of_a and as_of_b must be provided together")
+        raise typer.Exit(1)
+    if from_version is None and as_of_a is None:
+        console.print("[red]✗[/red] provide from_version/to_version or as_of_a/as_of_b")
+        raise typer.Exit(1)
+
     console.print(f"[bold]Document:[/bold] {escape(doc)}")
-    console.print(f"[bold]From:[/bold] v{from_version} → [bold]To:[/bold] v{to_version}")
+    if from_version is not None and to_version is not None:
+        console.print(f"[bold]From:[/bold] v{from_version} → [bold]To:[/bold] v{to_version}")
+    else:
+        console.print(f"[bold]As of:[/bold] {as_of_a} → [bold]As of:[/bold] {as_of_b}")
 
     async def run_diff() -> None:
         """Async body of the `diff` command."""
@@ -306,7 +353,9 @@ def diff(
                     doc=document.id,
                     from_version=from_version,
                     to_version=to_version,
-                    known_as_of=None,
+                    as_of_a=as_of_a,
+                    as_of_b=as_of_b,
+                    known_as_of=known_as_of,
                     db=session,
                 )
                 display_diff_response(response, verbose=verbose)
@@ -1135,6 +1184,63 @@ def sync_sharepoint_cmd(
     except (GraphError, IngestionError) as exc:
         console.print(f"[red]✗[/red] SharePoint sync failed: {escape(str(exc))}")
         raise typer.Exit(1) from exc
+
+
+@app.command()
+def watch(
+    folder: Path = typer.Argument(..., help="Folder to watch for new documents"),
+    doc: str = typer.Option(..., "--doc", help="Document title"),
+    valid_from: date = typer.Option(
+        ..., "--valid-from", help="Date when version becomes valid (YYYY-MM-DD)"
+    ),
+    valid_to: date | None = typer.Option(
+        None, "--valid-to", help="Date when version stops being valid"
+    ),
+    interval: float = typer.Option(5.0, "--interval", min=0.1, help="Poll interval in seconds"),
+) -> None:
+    """Watch a folder and ingest each settled file as a new version.
+
+    Delegates to ``watch_folder`` in the default-tenant session: a file is
+    ingested only after its size/mtime signature is unchanged across two
+    polls (see ``palimpsesto.ingest.watch``). Runs until interrupted
+    (Ctrl+C); a missing folder prints the error and exits 1.
+
+    Args:
+        folder: Folder to watch recursively.
+        doc: Document title applied to every ingested file.
+        valid_from: First valid day of each ingested version (required).
+        valid_to: Optional last-valid bound passed to the pipeline.
+        interval: Seconds between folder polls (minimum 0.1).
+
+    Raises:
+        typer.Exit: Code 1 when the watch folder does not exist.
+    """
+    from palimpsesto.ingest.watch import watch_folder
+
+    console.print(f"[bold]Watching:[/bold] {escape(str(folder))}")
+    console.print(f"[bold]Document:[/bold] {escape(doc)}")
+    try:
+        result = asyncio.run(
+            watch_folder(
+                lambda: db.session(),
+                folder,
+                doc,
+                valid_from,
+                valid_to,
+                poll_interval=interval,
+            )
+        )
+    except ValueError as exc:
+        console.print(f"[red]✗[/red] {escape(str(exc))}")
+        raise typer.Exit(1) from exc
+    console.print(
+        f"[green]✓[/green] Watch finished: {result['polls']} poll(s), "
+        f"{len(result['ingested'])} ingested, {len(result['failed'])} failed"
+    )
+    for ingested_path in result["ingested"]:
+        console.print(f"  ingested: {escape(str(ingested_path))}")
+    for failed_path in result["failed"]:
+        console.print(f"[red]✗[/red] failed: {escape(str(failed_path))}")
 
 
 if __name__ == "__main__":

@@ -563,8 +563,34 @@
         "type": "object"
       },
       "DiffRequest": {
-        "description": "Payload for ``POST /diff``: two version *numbers* of one document.\n\nThe route resolves numbers to version rows within the caller's\ntenant (404 when either is absent); the GET form takes the same\ntriple as query parameters. Omitting ``known_as_of`` preserves the\nlegacy resolution (by document + version number alone); supplying\nit additionally requires both versions to have been believed at\nthat instant (see ADR-0003).",
+        "description": "Payload for ``POST /diff``: two versions of one document, by number or date.\n\nThe route resolves the selection to version rows within the\ncaller's tenant (404 when either side cannot be resolved); the GET\nform takes the same parameters as query parameters. Exactly one\ncomplete pair must be supplied: ``from_version``/``to_version``\n(version numbers) or ``as_of_a``/``as_of_b`` (valid-time dates,\nresolved to the version in force on each date). Omitting\n``known_as_of`` preserves the legacy resolution; supplying it\nadditionally requires both versions to have been believed at that\ninstant (see ADR-0003).",
         "properties": {
+          "as_of_a": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Valid-time date resolving the 'from' version",
+            "title": "As Of A"
+          },
+          "as_of_b": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Valid-time date resolving the 'to' version",
+            "title": "As Of B"
+          },
           "document_id": {
             "maximum": 9.223372036854776e+18,
             "minimum": 1.0,
@@ -572,10 +598,17 @@
             "type": "integer"
           },
           "from_version": {
-            "maximum": 2147483647.0,
-            "minimum": 1.0,
-            "title": "From Version",
-            "type": "integer"
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Version"
           },
           "known_as_of": {
             "anyOf": [
@@ -591,16 +624,21 @@
             "title": "Known As Of"
           },
           "to_version": {
-            "maximum": 2147483647.0,
-            "minimum": 1.0,
-            "title": "To Version",
-            "type": "integer"
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Version"
           }
         },
         "required": [
-          "document_id",
-          "from_version",
-          "to_version"
+          "document_id"
         ],
         "title": "DiffRequest",
         "type": "object"
@@ -754,6 +792,241 @@
           "tenant"
         ],
         "title": "EraseRequest",
+        "type": "object"
+      },
+      "EvidencePack": {
+        "description": "Sealed evidence envelope returned by ``POST /evidence``.\n\n``as_of`` is the *effective* valid-time date (today when omitted)\nand ``known_as_of`` echoes the knowledge-time bound (None = current\nbelief). ``pack_sha256`` is the canonical hash defined in the\nevidence route module; ``generated_at`` is deliberately outside\nthe sealed payload.",
+        "properties": {
+          "as_of": {
+            "format": "date",
+            "title": "As Of",
+            "type": "string"
+          },
+          "generated_at": {
+            "format": "date-time",
+            "title": "Generated At",
+            "type": "string"
+          },
+          "known_as_of": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Known As Of"
+          },
+          "pack_sha256": {
+            "title": "Pack Sha256",
+            "type": "string"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceSource"
+            },
+            "title": "Sources",
+            "type": "array"
+          }
+        },
+        "required": [
+          "question",
+          "as_of",
+          "known_as_of",
+          "generated_at",
+          "sources",
+          "pack_sha256"
+        ],
+        "title": "EvidencePack",
+        "type": "object"
+      },
+      "EvidenceRequest": {
+        "description": "Payload for ``POST /evidence`` (reader role or above).\n\nEvery retrieval knob is optional and falls back to the configured\nsettings default (``retrieval_top_k`` / ``retrieval_min_score`` /\n``hybrid_alpha``) when omitted; an explicit ``0`` for\n``hybrid_alpha`` (pure BM25) or ``min_score`` is honoured, never\ntreated as unset.",
+        "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Date for temporal filtering",
+            "title": "As Of"
+          },
+          "hybrid_alpha": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hybrid Alpha"
+          },
+          "known_as_of": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Knowledge-time instant (UTC): what the system believed then",
+            "title": "Known As Of"
+          },
+          "min_score": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Score"
+          },
+          "question": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Question",
+            "type": "string"
+          },
+          "top_k": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Top K"
+          }
+        },
+        "required": [
+          "question"
+        ],
+        "title": "EvidenceRequest",
+        "type": "object"
+      },
+      "EvidenceSource": {
+        "description": "One retrieved chunk sealed into an evidence pack.\n\n``excerpt`` is the full chunk text (not truncated like /ask\ncitations); ``chunk_sha256`` fingerprints exactly that text and\n``content_hash``/``status`` are copied from the source\n``DocumentVersion`` row at pack time.",
+        "properties": {
+          "chunk_id": {
+            "title": "Chunk Id",
+            "type": "integer"
+          },
+          "chunk_sha256": {
+            "title": "Chunk Sha256",
+            "type": "string"
+          },
+          "content_hash": {
+            "title": "Content Hash",
+            "type": "string"
+          },
+          "document_id": {
+            "title": "Document Id",
+            "type": "integer"
+          },
+          "document_title": {
+            "title": "Document Title",
+            "type": "string"
+          },
+          "excerpt": {
+            "title": "Excerpt",
+            "type": "string"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          },
+          "section": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Section"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "valid_from": {
+            "format": "date",
+            "title": "Valid From",
+            "type": "string"
+          },
+          "valid_to": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valid To"
+          },
+          "version_id": {
+            "title": "Version Id",
+            "type": "integer"
+          },
+          "version_no": {
+            "title": "Version No",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "chunk_id",
+          "document_id",
+          "document_title",
+          "version_id",
+          "version_no",
+          "status",
+          "section",
+          "page",
+          "valid_from",
+          "valid_to",
+          "content_hash",
+          "chunk_sha256",
+          "excerpt",
+          "score"
+        ],
+        "title": "EvidenceSource",
         "type": "object"
       },
       "ExportRequest": {
@@ -2244,7 +2517,7 @@
     },
     "/diff": {
       "get": {
-        "description": "Compare two versions of one document and return aligned changes.\n\nArgs:\n    doc: Document id whose versions are compared.\n    from_version: Earlier version *number* (not row id).\n    to_version: Later version *number* (not row id).\n    known_as_of: Knowledge-time instant (UTC). Omitted (None)\n        keeps the legacy resolution by document + version number\n        alone; supplied, both versions must additionally have\n        been believed at that instant (see ``_version_select``).\n        Must be timezone-aware and not in the future.\n    db: Tenant-scoped session used for both lookups and analysis.\n\nReturns:\n    Both version projections, the aligned change list (with\n    best-effort NLI fields), a summary, and ``alignment_mode``\n    borrowed from the first change -- or ``\"semantic\"`` when the\n    diff is empty and there is no first change.\n\nRaises:\n    HTTPException: 422 when ``known_as_of`` is naive or future;\n        404 ``Version not found`` when either number is absent\n        for this document/tenant -- or, with ``known_as_of``\n        supplied, was not believed at that instant; 400 with fixed\n        detail ``diff failed`` on ``TemporalError`` (sanitized --\n        see the module docstring); 500 ``Internal server error``\n        on any other failure. The 404/422 are re-raised untouched\n        by the generic handlers below it.",
+        "description": "Compare two versions of one document and return aligned changes.\n\nArgs:\n    doc: Document id whose versions are compared.\n    from_version: Earlier version *number* (not row id). Must be\n        supplied together with ``to_version`` (version-number\n        mode) and not with the ``as_of`` dates.\n    to_version: Later version *number* (not row id). Must be\n        supplied together with ``from_version`` and not with the\n        ``as_of`` dates.\n    known_as_of: Knowledge-time instant (UTC). Omitted (None)\n        keeps the legacy resolution (by version number, or by\n        valid-time date in date mode); supplied, both versions\n        must additionally have been believed at that instant (see\n        ``_version_select`` / ``_resolve_version_at_date``). Must\n        be timezone-aware and not in the future.\n    as_of_a: Valid-time date resolving the \"from\" version (see\n        ``_resolve_version_at_date``). Must be supplied together\n        with ``as_of_b`` (date mode) and not with the version\n        numbers.\n    as_of_b: Valid-time date resolving the \"to\" version. Must be\n        supplied together with ``as_of_a`` and not with the\n        version numbers.\n    db: Tenant-scoped session used for both lookups and analysis.\n\nReturns:\n    Both version projections, the aligned change list (with\n    best-effort NLI fields), a summary, and ``alignment_mode``\n    borrowed from the first change -- or ``\"semantic\"`` when the\n    diff is empty and there is no first change.\n\nRaises:\n    HTTPException: 422 when ``known_as_of`` is naive or future, or\n        when the selection is invalid (both pairs complete, half\n        a pair, or neither pair -- see the branches below); 404\n        ``Version not found`` when either number is absent for\n        this document/tenant -- or, with ``known_as_of`` supplied,\n        was not believed at that instant -- and 404 ``No version\n        valid at the requested date`` in date mode when no\n        non-revoked version covers a date; 400 with fixed detail\n        ``diff failed`` on ``TemporalError`` (sanitized -- see the\n        module docstring); 500 ``Internal server error`` on any\n        other failure. The 404/422 are re-raised untouched by the\n        generic handlers below it.",
         "operationId": "diff_diff_get",
         "parameters": [
           {
@@ -2264,26 +2537,40 @@
             "description": "From version number",
             "in": "query",
             "name": "from_version",
-            "required": true,
+            "required": false,
             "schema": {
+              "anyOf": [
+                {
+                  "maximum": 9223372036854775807,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
               "description": "From version number",
-              "maximum": 9223372036854775807,
-              "minimum": 1,
-              "title": "From Version",
-              "type": "integer"
+              "title": "From Version"
             }
           },
           {
             "description": "To version number",
             "in": "query",
             "name": "to_version",
-            "required": true,
+            "required": false,
             "schema": {
+              "anyOf": [
+                {
+                  "maximum": 9223372036854775807,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
               "description": "To version number",
-              "maximum": 9223372036854775807,
-              "minimum": 1,
-              "title": "To Version",
-              "type": "integer"
+              "title": "To Version"
             }
           },
           {
@@ -2303,6 +2590,44 @@
               ],
               "description": "Knowledge-time instant (UTC); omitted = legacy resolution, supplied = both versions must have been believed then",
               "title": "Known As Of"
+            }
+          },
+          {
+            "description": "Valid-time date resolving the 'from' version; must be supplied together with as_of_b, and not with from_version/to_version",
+            "in": "query",
+            "name": "as_of_a",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Valid-time date resolving the 'from' version; must be supplied together with as_of_b, and not with from_version/to_version",
+              "title": "As Of A"
+            }
+          },
+          {
+            "description": "Valid-time date resolving the 'to' version; must be supplied together with as_of_a, and not with from_version/to_version",
+            "in": "query",
+            "name": "as_of_b",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Valid-time date resolving the 'to' version; must be supplied together with as_of_a, and not with from_version/to_version",
+              "title": "As Of B"
             }
           },
           {
@@ -2366,7 +2691,7 @@
         ]
       },
       "post": {
-        "description": "Compare two document versions via the POST (body) spelling.\n\nArgs:\n    request: Document id, from/to version numbers, and the\n        optional ``known_as_of`` (validated by ``DiffRequest``;\n        omitted keeps the legacy resolution).\n    db: Tenant-scoped session.\n\nReturns:\n    Exactly what ``GET /diff`` returns for the same triple (this\n    handler is a pure delegation); raises the same 404/400/500\n    HTTPExceptions from there.",
+        "description": "Compare two document versions via the POST (body) spelling.\n\nArgs:\n    request: Document id, the version-number or ``as_of`` date\n        pair, and the optional ``known_as_of`` (validated by\n        ``DiffRequest``; omitted keeps the legacy resolution).\n    db: Tenant-scoped session.\n\nReturns:\n    Exactly what ``GET /diff`` returns for the same selection\n    (this handler is a pure delegation); raises the same\n    404/400/500 HTTPExceptions from there.",
         "operationId": "diff_post_diff_post",
         "parameters": [
           {
@@ -3368,6 +3693,82 @@
         "summary": "Revoke Version",
         "tags": [
           "documents"
+        ]
+      }
+    },
+    "/evidence": {
+      "post": {
+        "description": "Build a hash-sealed evidence pack for one question.\n\nRetrieval mirrors ``POST /ask``/``GET /search``: a\n``TemporalRetriever`` on the tenant-scoped session with\n``top_k``/``min_score``/``hybrid_alpha`` resolved from the request\nor, when None, from settings. Non-BM25 modes commit the empty\ntransaction, embed the question, rebind the transaction-local RLS\nGUC, and search with the precomputed embedding; ``hybrid_alpha=0``\nsearches directly. ``as_of`` defaults to today and the retriever's\n``min_score`` filter already applied ``min_score`` in SQL/Python.\n\nArgs:\n    request: Question (1..4000 chars), optional ``as_of`` /\n        ``known_as_of`` bounds and optional retrieval knobs.\n    db: Tenant-scoped session used for retrieval and enrichment.\n\nReturns:\n    An ``EvidencePack`` whose sources carry the full chunk text,\n    its SHA-256, and the source version's ``content_hash``/``status``,\n    sealed by ``pack_sha256`` (see module docstring). Sources whose\n    version row no longer exists are excluded (defensive: retrieval\n    only returns believed-valid versions, so a missing row means the\n    corpus changed mid-request and the citation cannot be sealed).\n\nNotes:\n    Any retriever/embedding/database failure propagates to the\n    application's generic sanitized error handler (500); no sources\n    are ever fabricated on failure.",
+        "operationId": "create_evidence_pack_evidence_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvidenceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvidencePack"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Evidence Pack",
+        "tags": [
+          "evidence"
         ]
       }
     },
