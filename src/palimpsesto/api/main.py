@@ -48,6 +48,7 @@ from palimpsesto.api.metrics import MetricsMiddleware, render
 from palimpsesto.api.ratelimit import RateLimitMiddleware
 from palimpsesto.api.rbac import enforce_endpoint_role
 from palimpsesto.api.routes import api_router
+from palimpsesto.api.routes.ui import router as ui_router
 from palimpsesto.config import settings
 from palimpsesto.db.session import db, verify_rls_binding
 from palimpsesto.observability import TracingMiddleware, configure_tracing
@@ -156,6 +157,9 @@ app.add_middleware(
 # role (fail-closed -- see palimpsesto.api.rbac). The infra endpoints below
 # are defined directly on the app and stay unauthenticated by design.
 app.include_router(api_router, dependencies=[Depends(enforce_endpoint_role)])
+
+# Unauthenticated static UI shell (no data; API calls still require auth).
+app.include_router(ui_router)
 
 
 @app.get("/health")

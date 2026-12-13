@@ -1,0 +1,878 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Palimpsesto — Base de conhecimento</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f6f4ef;
+    --card: #ffffff;
+    --ink: #1d1a16;
+    --muted: #6b6459;
+    --accent: #7a4b21;
+    --accent-ink: #ffffff;
+    --line: #e3ddd0;
+    --warn-bg: #fdf3e3;
+    --error-bg: #fdecea;
+    --ok-bg: #e9f4ec;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #171512;
+      --card: #221f1b;
+      --ink: #f0ebe2;
+      --muted: #a99f8f;
+      --accent: #d29a5b;
+      --accent-ink: #1d1a16;
+      --line: #3a352e;
+      --warn-bg: #33291a;
+      --error-bg: #3a2220;
+      --ok-bg: #213328;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: Georgia, "Times New Roman", serif;
+    background: var(--bg);
+    color: var(--ink);
+    line-height: 1.5;
+  }
+  header, main { max-width: 960px; margin: 0 auto; padding: 0 1rem; }
+  header { padding-top: 2rem; padding-bottom: 0.5rem; }
+  header h1 { margin: 0; font-size: 2.2rem; letter-spacing: 0.01em; }
+  header p { margin: 0.25rem 0 0; color: var(--muted); }
+  nav { margin-top: 1rem; display: flex; flex-wrap: wrap; gap: 0.5rem; }
+  nav a {
+    color: var(--accent);
+    text-decoration: none;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 0.25rem 0.75rem;
+    background: var(--card);
+    font-size: 0.9rem;
+  }
+  nav a:hover, nav a:focus { text-decoration: underline; }
+  section {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 0.75rem;
+    padding: 1.25rem 1.5rem;
+    margin: 1.25rem 0;
+  }
+  section h2 { margin-top: 0; font-size: 1.35rem; }
+  label { display: block; font-weight: bold; margin: 0.75rem 0 0.25rem; }
+  label:first-of-type { margin-top: 0; }
+  .hint { color: var(--muted); font-size: 0.9rem; margin: 0.15rem 0 0.5rem; }
+  input[type="text"], input[type="password"], input[type="date"],
+  input[type="number"], textarea, select {
+    width: 100%;
+    padding: 0.55rem 0.7rem;
+    border: 1px solid var(--line);
+    border-radius: 0.4rem;
+    background: var(--bg);
+    color: var(--ink);
+    font: inherit;
+  }
+  textarea { min-height: 6rem; resize: vertical; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+  @media (max-width: 640px) { .row { grid-template-columns: 1fr; } }
+  button {
+    margin-top: 1rem;
+    padding: 0.55rem 1.2rem;
+    border: 0;
+    border-radius: 0.4rem;
+    background: var(--accent);
+    color: var(--accent-ink);
+    font: inherit;
+    font-weight: bold;
+    cursor: pointer;
+  }
+  button:hover, button:focus { filter: brightness(1.08); }
+  button.secondary {
+    background: transparent;
+    color: var(--accent);
+    border: 1px solid var(--accent);
+  }
+  button:disabled { opacity: 0.55; cursor: wait; }
+  .actions { display: flex; gap: 0.6rem; flex-wrap: wrap; align-items: center; }
+  .actions button { margin-top: 1rem; }
+  .item { border-top: 1px solid var(--line); padding: 0.9rem 0; }
+  .item:first-child { border-top: 0; }
+  .item h3 { margin: 0 0 0.25rem; font-size: 1.05rem; }
+  .meta { color: var(--muted); font-size: 0.9rem; }
+  pre {
+    white-space: pre-wrap;
+    word-break: break-word;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 0.4rem;
+    padding: 0.7rem 0.9rem;
+    font-family: inherit;
+  }
+  .error, .notice, .warning-item {
+    border-radius: 0.4rem;
+    padding: 0.7rem 0.9rem;
+    margin-top: 1rem;
+  }
+  .error { background: var(--error-bg); }
+  .notice { background: var(--ok-bg); }
+  .warning-item { background: var(--warn-bg); }
+  .empty { color: var(--muted); font-style: italic; }
+  .badge {
+    display: inline-block;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 0.05rem 0.6rem;
+    font-size: 0.85rem;
+    margin-left: 0.4rem;
+  }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Palimpsesto</h1>
+  <p>Base de conhecimento com memória temporal para documentos versionados.</p>
+  <nav aria-label="Secções da página">
+    <a href="#perguntar">Perguntar</a>
+    <a href="#pesquisar">Pesquisar</a>
+    <a href="#documentos">Documentos e versões</a>
+    <a href="#comparar">Comparar versões</a>
+    <a href="#contradicoes">Contradições</a>
+  </nav>
+</header>
+
+<main>
+  <section aria-labelledby="acesso-titulo">
+    <h2 id="acesso-titulo">Acesso</h2>
+    <label for="api-key">Chave de API ou token de acesso (opcional)</label>
+    <input type="password" id="api-key" autocomplete="off"
+           placeholder="Deixe vazio se o servidor não exigir autenticação">
+    <p class="hint">
+      A chave é guardada apenas neste navegador (localStorage) e é enviada,
+      quando preenchida, nos cabeçalhos <code>X-API-Key</code> e
+      <code>Authorization: Bearer</code>. Sem chave, os pedidos seguem sem
+      credenciais — útil apenas em ambiente local de desenvolvimento.
+    </p>
+  </section>
+
+  <section id="perguntar" aria-labelledby="perguntar-titulo">
+    <h2 id="perguntar-titulo">Perguntar à base de conhecimento</h2>
+    <form id="ask-form">
+      <label for="ask-question">A sua pergunta</label>
+      <textarea id="ask-question" maxlength="4000"
+                placeholder="Por exemplo: Quantos dias úteis de férias são devidos por ano?"></textarea>
+      <label for="ask-as-of">Data de referência (opcional)</label>
+      <input type="date" id="ask-as-of">
+      <p class="hint">
+        A data de referência define quais as versões em vigor nessa data.
+        Se ficar vazia, é considerada a data de hoje.
+      </p>
+      <button type="submit" id="ask-submit">Perguntar</button>
+    </form>
+    <div id="ask-error" class="error" role="alert" hidden></div>
+    <div id="ask-result" hidden>
+      <h3>Resposta</h3>
+      <p class="meta">
+        <span id="ask-confidence"></span>
+        <span id="ask-as-of-result"></span>
+      </p>
+      <pre id="ask-answer"></pre>
+      <div id="ask-warnings"></div>
+      <h3>Fontes utilizadas</h3>
+      <div id="ask-sources"></div>
+    </div>
+  </section>
+
+  <section id="pesquisar" aria-labelledby="pesquisar-titulo">
+    <h2 id="pesquisar-titulo">Pesquisar nos documentos</h2>
+    <form id="search-form">
+      <label for="search-query">Texto a pesquisar</label>
+      <input type="text" id="search-query" maxlength="4000"
+             placeholder="Palavras-chave da pesquisa">
+      <label for="search-as-of">Data de referência (opcional)</label>
+      <input type="date" id="search-as-of">
+      <p class="hint">
+        Só são devolvidos excertos das versões em vigor na data indicada
+        (ou hoje, se a data ficar vazia).
+      </p>
+      <button type="submit" id="search-submit">Pesquisar</button>
+    </form>
+    <div id="search-error" class="error" role="alert" hidden></div>
+    <div id="search-result" hidden>
+      <p class="meta" id="search-summary"></p>
+      <div id="search-results"></div>
+    </div>
+  </section>
+
+  <section id="documentos" aria-labelledby="documentos-titulo">
+    <h2 id="documentos-titulo">Documentos e versões</h2>
+    <p class="hint">
+      Carregue a lista de documentos e escolha um documento para ver a
+      linha do tempo das suas versões.
+    </p>
+    <div class="actions">
+      <button type="button" id="documents-load">Carregar documentos</button>
+    </div>
+    <div id="documents-error" class="error" role="alert" hidden></div>
+    <div id="documents-result" hidden>
+      <div id="documents-list"></div>
+      <div id="versions-panel" hidden>
+        <h3 id="versions-title">Versões</h3>
+        <div id="versions-list"></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="comparar" aria-labelledby="comparar-titulo">
+    <h2 id="comparar-titulo">Comparar versões</h2>
+    <p class="hint">
+      Escolha o documento (carregado na secção anterior) e indique os
+      números das duas versões a comparar.
+    </p>
+    <form id="diff-form">
+      <label for="diff-document">Documento</label>
+      <select id="diff-document">
+        <option value="">— Carregue primeiro a lista de documentos —</option>
+      </select>
+      <div class="row">
+        <div>
+          <label for="diff-from">Versão inicial</label>
+          <input type="number" id="diff-from" min="1" step="1" placeholder="1">
+        </div>
+        <div>
+          <label for="diff-to">Versão final</label>
+          <input type="number" id="diff-to" min="1" step="1" placeholder="2">
+        </div>
+      </div>
+      <button type="submit" id="diff-submit">Comparar</button>
+    </form>
+    <div id="diff-error" class="error" role="alert" hidden></div>
+    <div id="diff-result" hidden>
+      <h3>Resumo da comparação</h3>
+      <pre id="diff-summary"></pre>
+      <p class="meta" id="diff-mode"></p>
+      <div id="diff-changes"></div>
+    </div>
+  </section>
+
+  <section id="contradicoes" aria-labelledby="contradicoes-titulo">
+    <h2 id="contradicoes-titulo">Caixa de entrada de contradições</h2>
+    <p class="hint">
+      Contradições detectadas e ainda por rever (<code>pendente</code>).
+      Ao confirmar ou rejeitar, o servidor regista quem reviu a partir
+      da conta autenticada — não é necessário indicar o nome do revisor.
+    </p>
+    <div class="actions">
+      <button type="button" id="contradictions-load">Carregar contradições pendentes</button>
+    </div>
+    <div id="contradictions-error" class="error" role="alert" hidden></div>
+    <div id="contradictions-notice" class="notice" hidden></div>
+    <div id="contradictions-result" hidden>
+      <p class="meta" id="contradictions-summary"></p>
+      <div id="contradictions-list"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+"use strict";
+
+// ---------------------------------------------------------------------------
+// Utilitários gerais
+// ---------------------------------------------------------------------------
+
+const STORAGE_KEY = "palimpsesto.apiKey";
+
+function $(id) {
+  return document.getElementById(id);
+}
+
+function esc(value) {
+  return String(value == null ? "" : value)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+function fmtDate(value) {
+  return value ? String(value) : "—";
+}
+
+function fmtValidity(validFrom, validTo) {
+  return fmtDate(validFrom) + " a " + (validTo ? String(validTo) : "presente");
+}
+
+function fmtScore(value) {
+  return typeof value === "number" ? value.toFixed(3) : "—";
+}
+
+// A chave é enviada como X-API-Key (modo chave de API) e também como
+// Authorization: Bearer (o mesmo cabeçalho serve para tokens OIDC).
+// Sem chave preenchida, nenhum cabeçalho de credenciais é enviado.
+function authHeaders(extra) {
+  const headers = Object.assign({}, extra || {});
+  const key = $("api-key").value.trim();
+  if (key) {
+    headers["X-API-Key"] = key;
+    headers["Authorization"] = "Bearer " + key;
+  }
+  return headers;
+}
+
+async function apiFetch(path, options) {
+  const response = await fetch(path, options);
+  if (!response.ok) {
+    let detail = "HTTP " + response.status;
+    try {
+      const body = await response.json();
+      if (body && body.detail) {
+        detail += " — " + (Array.isArray(body.detail)
+          ? body.detail.map((item) => item.msg || JSON.stringify(item)).join("; ")
+          : String(body.detail));
+      }
+    } catch (_ignored) {
+      // Corpo sem JSON: mantém-se a mensagem com o código de estado.
+    }
+    throw new Error(detail);
+  }
+  if (response.status === 204) return null;
+  return response.json();
+}
+
+function showError(element, message) {
+  element.textContent = message;
+  element.hidden = false;
+}
+
+function hideError(element) {
+  element.hidden = true;
+  element.textContent = "";
+}
+
+function setBusy(button, busy) {
+  button.disabled = busy;
+}
+
+// ---------------------------------------------------------------------------
+// Chave de API: persistida apenas no navegador do utilizador
+// ---------------------------------------------------------------------------
+
+function initApiKeyField() {
+  const field = $("api-key");
+  try {
+    field.value = localStorage.getItem(STORAGE_KEY) || "";
+  } catch (_ignored) {
+    field.value = "";
+  }
+  field.addEventListener("input", () => {
+    try {
+      if (field.value) {
+        localStorage.setItem(STORAGE_KEY, field.value);
+      } else {
+        localStorage.removeItem(STORAGE_KEY);
+      }
+    } catch (_ignored) {
+      // localStorage indisponível (modo privado, etc.): a chave fica só em memória.
+    }
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Perguntar (POST /ask)
+// ---------------------------------------------------------------------------
+
+const CONFIDENCE_LABELS = {
+  high: "Confiança: alta",
+  low: "Confiança: baixa",
+  no_evidence: "Confiança: sem evidência suficiente",
+};
+
+function renderAskWarnings(warnings) {
+  const box = $("ask-warnings");
+  box.replaceChildren();
+  (warnings || []).forEach((warning) => {
+    const div = document.createElement("div");
+    div.className = "warning-item";
+    div.textContent = "Aviso: " + (warning.message || warning.type || "");
+    box.appendChild(div);
+  });
+}
+
+function renderAskSources(sources) {
+  const box = $("ask-sources");
+  box.replaceChildren();
+  if (!sources || sources.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "empty";
+    empty.textContent = "Nenhuma fonte foi utilizada.";
+    box.appendChild(empty);
+    return;
+  }
+  sources.forEach((source) => {
+    const div = document.createElement("div");
+    div.className = "item";
+    const heading = document.createElement("h3");
+    heading.textContent =
+      (source.document || "Documento sem título") + ", versão " + source.version;
+    div.appendChild(heading);
+    const meta = document.createElement("p");
+    meta.className = "meta";
+    meta.textContent =
+      "Secção: " + (source.section || "—") +
+      " · Vigência: " + fmtValidity(source.valid_from, source.valid_to) +
+      (source.page != null ? " · Página: " + source.page : "");
+    div.appendChild(meta);
+    if (source.excerpt) {
+      const excerpt = document.createElement("pre");
+      excerpt.textContent = source.excerpt;
+      div.appendChild(excerpt);
+    }
+    box.appendChild(div);
+  });
+}
+
+async function submitAsk(event) {
+  event.preventDefault();
+  const errorBox = $("ask-error");
+  hideError(errorBox);
+  const question = $("ask-question").value.trim();
+  if (!question) {
+    showError(errorBox, "Escreva uma pergunta antes de enviar.");
+    $("ask-question").focus();
+    return;
+  }
+  const payload = { question: question };
+  const asOf = $("ask-as-of").value;
+  if (asOf) payload.as_of = asOf;
+  const button = $("ask-submit");
+  setBusy(button, true);
+  try {
+    const data = await apiFetch("/ask", {
+      method: "POST",
+      headers: authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify(payload),
+    });
+    $("ask-answer").textContent = data.answer || "";
+    $("ask-confidence").textContent = CONFIDENCE_LABELS[data.confidence] || "";
+    $("ask-as-of-result").textContent = data.as_of
+      ? "Data de referência: " + data.as_of
+      : "";
+    renderAskWarnings(data.warnings);
+    renderAskSources(data.sources);
+    $("ask-result").hidden = false;
+  } catch (error) {
+    showError(errorBox, "Não foi possível obter a resposta: " + error.message);
+  } finally {
+    setBusy(button, false);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Pesquisar (GET /search)
+// ---------------------------------------------------------------------------
+
+function renderSearchResults(data) {
+  const box = $("search-results");
+  box.replaceChildren();
+  const results = data.results || [];
+  if (results.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "empty";
+    empty.textContent = "Nenhum resultado encontrado.";
+    box.appendChild(empty);
+    return;
+  }
+  results.forEach((result) => {
+    const div = document.createElement("div");
+    div.className = "item";
+    const heading = document.createElement("h3");
+    heading.textContent =
+      (result.document_title || "Documento sem título") +
+      ", versão " + result.version_no;
+    const badge = document.createElement("span");
+    badge.className = "badge";
+    badge.textContent = "Relevância: " + fmtScore(result.score);
+    heading.appendChild(badge);
+    div.appendChild(heading);
+    const meta = document.createElement("p");
+    meta.className = "meta";
+    meta.textContent =
+      "Secção: " + (result.section || "—") +
+      " · Vigência: " + fmtValidity(result.valid_from, result.valid_to) +
+      (result.page != null ? " · Página: " + result.page : "");
+    div.appendChild(meta);
+    const text = document.createElement("pre");
+    text.textContent = result.text || "";
+    div.appendChild(text);
+    box.appendChild(div);
+  });
+}
+
+async function submitSearch(event) {
+  event.preventDefault();
+  const errorBox = $("search-error");
+  hideError(errorBox);
+  const query = $("search-query").value.trim();
+  if (!query) {
+    showError(errorBox, "Escreva um termo de pesquisa antes de pesquisar.");
+    $("search-query").focus();
+    return;
+  }
+  const params = new URLSearchParams();
+  params.set("q", query);
+  const asOf = $("search-as-of").value;
+  if (asOf) params.set("as_of", asOf);
+  const button = $("search-submit");
+  setBusy(button, true);
+  try {
+    const data = await apiFetch("/search?" + params.toString(), {
+      method: "GET",
+      headers: authHeaders(),
+    });
+    $("search-summary").textContent =
+      (data.total != null ? data.total : (data.results || []).length) +
+      " resultado(s) para «" + (data.query || query) + "»" +
+      (data.as_of ? " (referência: " + data.as_of + ")" : "");
+    renderSearchResults(data);
+    $("search-result").hidden = false;
+  } catch (error) {
+    showError(errorBox, "Não foi possível pesquisar: " + error.message);
+  } finally {
+    setBusy(button, false);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Documentos e versões (GET /documents, GET /documents/{id}/versions)
+// ---------------------------------------------------------------------------
+
+function renderVersions(document_, versions) {
+  $("versions-title").textContent =
+    "Versões de «" + (document_.title || "documento") + "»";
+  const box = $("versions-list");
+  box.replaceChildren();
+  if (!versions || versions.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "empty";
+    empty.textContent = "Este documento ainda não tem versões.";
+    box.appendChild(empty);
+  } else {
+    versions.forEach((version) => {
+      const div = document.createElement("div");
+      div.className = "item";
+      const heading = document.createElement("h3");
+      heading.textContent = "Versão " + version.version_no;
+      div.appendChild(heading);
+      const meta = document.createElement("p");
+      meta.className = "meta";
+      meta.textContent =
+        "Vigência: " + fmtValidity(version.valid_from, version.valid_to) +
+        " · Estado: " + (version.status || "—") +
+        (version.ingested_at ? " · Incorporado em: " + version.ingested_at : "");
+      div.appendChild(meta);
+      box.appendChild(div);
+    });
+  }
+  $("versions-panel").hidden = false;
+}
+
+async function loadDocumentVersions(document_) {
+  const errorBox = $("documents-error");
+  hideError(errorBox);
+  try {
+    const versions = await apiFetch(
+      "/documents/" + encodeURIComponent(document_.id) + "/versions",
+      { method: "GET", headers: authHeaders() },
+    );
+    renderVersions(document_, versions);
+  } catch (error) {
+    showError(errorBox, "Não foi possível carregar as versões: " + error.message);
+  }
+}
+
+function fillDiffDocumentOptions(documents) {
+  const select = $("diff-document");
+  select.replaceChildren();
+  const placeholder = document.createElement("option");
+  placeholder.value = "";
+  placeholder.textContent = documents.length
+    ? "— Escolha um documento —"
+    : "— Nenhum documento encontrado —";
+  select.appendChild(placeholder);
+  documents.forEach((document_) => {
+    const option = document.createElement("option");
+    option.value = String(document_.id);
+    option.textContent = (document_.title || "Documento sem título") +
+      " (#" + document_.id + ")";
+    select.appendChild(option);
+  });
+}
+
+function renderDocuments(documents) {
+  const box = $("documents-list");
+  box.replaceChildren();
+  if (!documents || documents.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "empty";
+    empty.textContent = "Nenhum documento encontrado.";
+    box.appendChild(empty);
+    return;
+  }
+  documents.forEach((document_) => {
+    const div = document.createElement("div");
+    div.className = "item";
+    const heading = document.createElement("h3");
+    heading.textContent = document_.title || "Documento sem título";
+    div.appendChild(heading);
+    const meta = document.createElement("p");
+    meta.className = "meta";
+    meta.textContent =
+      "Identificador: " + document_.id +
+      (document_.source_uri ? " · Origem: " + document_.source_uri : "");
+    div.appendChild(meta);
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = "Ver versões";
+    button.addEventListener("click", () => loadDocumentVersions(document_));
+    div.appendChild(button);
+    box.appendChild(div);
+  });
+}
+
+async function loadDocuments() {
+  const errorBox = $("documents-error");
+  hideError(errorBox);
+  const button = $("documents-load");
+  setBusy(button, true);
+  try {
+    const documents = await apiFetch("/documents", {
+      method: "GET",
+      headers: authHeaders(),
+    });
+    renderDocuments(documents);
+    fillDiffDocumentOptions(documents || []);
+    $("documents-result").hidden = false;
+  } catch (error) {
+    showError(errorBox, "Não foi possível carregar os documentos: " + error.message);
+  } finally {
+    setBusy(button, false);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Comparar versões (GET /diff)
+// ---------------------------------------------------------------------------
+
+function renderDiffChanges(changes) {
+  const box = $("diff-changes");
+  box.replaceChildren();
+  if (!changes || changes.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "empty";
+    empty.textContent = "Não foram detectadas diferenças entre as duas versões.";
+    box.appendChild(empty);
+    return;
+  }
+  changes.forEach((change) => {
+    const div = document.createElement("div");
+    div.className = "item";
+    const heading = document.createElement("h3");
+    heading.textContent = "Tipo de alteração: " + (change.change_type || "—");
+    div.appendChild(heading);
+    const meta = document.createElement("p");
+    meta.className = "meta";
+    const sections =
+      (change.section_a || "—") + " → " + (change.section_b || "—");
+    meta.textContent =
+      "Secções: " + sections +
+      " · Semelhança: " + fmtScore(change.similarity);
+    div.appendChild(meta);
+    const summary = change.summary || change.description || "";
+    if (summary) {
+      const paragraph = document.createElement("p");
+      paragraph.textContent = summary;
+      div.appendChild(paragraph);
+    }
+    if (change.excerpt_before) {
+      const label = document.createElement("p");
+      label.className = "meta";
+      label.textContent = "Antes:";
+      div.appendChild(label);
+      const before = document.createElement("pre");
+      before.textContent = change.excerpt_before;
+      div.appendChild(before);
+    }
+    if (change.excerpt_after) {
+      const label = document.createElement("p");
+      label.className = "meta";
+      label.textContent = "Depois:";
+      div.appendChild(label);
+      const after = document.createElement("pre");
+      after.textContent = change.excerpt_after;
+      div.appendChild(after);
+    }
+    box.appendChild(div);
+  });
+}
+
+async function submitDiff(event) {
+  event.preventDefault();
+  const errorBox = $("diff-error");
+  hideError(errorBox);
+  const documentId = $("diff-document").value;
+  const fromVersion = $("diff-from").value.trim();
+  const toVersion = $("diff-to").value.trim();
+  if (!documentId) {
+    showError(errorBox, "Escolha um documento. Carregue primeiro a lista de documentos.");
+    return;
+  }
+  if (!fromVersion || !toVersion) {
+    showError(errorBox, "Indique os números das duas versões a comparar.");
+    return;
+  }
+  const params = new URLSearchParams();
+  params.set("doc", documentId);
+  params.set("from_version", fromVersion);
+  params.set("to_version", toVersion);
+  const button = $("diff-submit");
+  setBusy(button, true);
+  try {
+    const data = await apiFetch("/diff?" + params.toString(), {
+      method: "GET",
+      headers: authHeaders(),
+    });
+    $("diff-summary").textContent = data.summary || "Sem resumo.";
+    $("diff-mode").textContent =
+      "Modo de alinhamento: " + (data.alignment_mode || "—") +
+      " · Versões: " +
+      (data.version_a ? data.version_a.version_no : "—") + " → " +
+      (data.version_b ? data.version_b.version_no : "—");
+    renderDiffChanges(data.changes);
+    $("diff-result").hidden = false;
+  } catch (error) {
+    showError(errorBox, "Não foi possível comparar as versões: " + error.message);
+  } finally {
+    setBusy(button, false);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Contradições (GET /contradictions?status=pendente, PATCH /contradictions/{id})
+// ---------------------------------------------------------------------------
+
+async function reviewContradiction(id, status, button) {
+  const errorBox = $("contradictions-error");
+  const notice = $("contradictions-notice");
+  hideError(errorBox);
+  notice.hidden = true;
+  setBusy(button, true);
+  try {
+    // O servidor regista reviewed_by a partir da identidade autenticada;
+    // o campo existe no esquema mas é ignorado quando enviado pelo cliente.
+    await apiFetch("/contradictions/" + encodeURIComponent(id), {
+      method: "PATCH",
+      headers: authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ status: status }),
+    });
+    notice.textContent =
+      "Contradição n.º " + id +
+      (status === "confirmada" ? " confirmada." : " rejeitada.");
+    notice.hidden = false;
+    await loadContradictions();
+  } catch (error) {
+    showError(errorBox, "Não foi possível rever a contradição: " + error.message);
+  } finally {
+    setBusy(button, false);
+  }
+}
+
+function renderContradictions(data) {
+  const box = $("contradictions-list");
+  box.replaceChildren();
+  const items = data.contradictions || [];
+  $("contradictions-summary").textContent =
+    (data.total != null ? data.total : items.length) +
+    " contradição(ões) pendente(s).";
+  if (items.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "empty";
+    empty.textContent = "Não há contradições pendentes.";
+    box.appendChild(empty);
+    return;
+  }
+  items.forEach((item) => {
+    const div = document.createElement("div");
+    div.className = "item";
+    const heading = document.createElement("h3");
+    heading.textContent = "Contradição n.º " + item.id;
+    const badge = document.createElement("span");
+    badge.className = "badge";
+    badge.textContent = "Estado: " + (item.status || "—");
+    heading.appendChild(badge);
+    div.appendChild(heading);
+    const meta = document.createElement("p");
+    meta.className = "meta";
+    meta.textContent =
+      "Excertos: " + item.chunk_a_id + " ↔ " + item.chunk_b_id +
+      " · Pontuação de contradição: " + fmtScore(item.nli_score) +
+      (item.nli_label ? " · Classificação: " + item.nli_label : "") +
+      (item.as_of ? " · Data de referência: " + item.as_of : "") +
+      (item.created_at ? " · Detectada em: " + item.created_at : "");
+    div.appendChild(meta);
+    const actions = document.createElement("div");
+    actions.className = "actions";
+    const confirmButton = document.createElement("button");
+    confirmButton.type = "button";
+    confirmButton.textContent = "Confirmar";
+    confirmButton.addEventListener("click", () =>
+      reviewContradiction(item.id, "confirmada", confirmButton));
+    const rejectButton = document.createElement("button");
+    rejectButton.type = "button";
+    rejectButton.className = "secondary";
+    rejectButton.textContent = "Rejeitar";
+    rejectButton.addEventListener("click", () =>
+      reviewContradiction(item.id, "rejeitada", rejectButton));
+    actions.appendChild(confirmButton);
+    actions.appendChild(rejectButton);
+    div.appendChild(actions);
+    box.appendChild(div);
+  });
+}
+
+async function loadContradictions() {
+  const errorBox = $("contradictions-error");
+  hideError(errorBox);
+  const button = $("contradictions-load");
+  setBusy(button, true);
+  try {
+    const data = await apiFetch("/contradictions?status=pendente", {
+      method: "GET",
+      headers: authHeaders(),
+    });
+    renderContradictions(data);
+    $("contradictions-result").hidden = false;
+  } catch (error) {
+    showError(errorBox, "Não foi possível carregar as contradições: " + error.message);
+  } finally {
+    setBusy(button, false);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Arranque
+// ---------------------------------------------------------------------------
+
+initApiKeyField();
+$("ask-form").addEventListener("submit", submitAsk);
+$("search-form").addEventListener("submit", submitSearch);
+$("diff-form").addEventListener("submit", submitDiff);
+$("documents-load").addEventListener("click", loadDocuments);
+$("contradictions-load").addEventListener("click", loadContradictions);
+</script>
+</body>
+</html>
