@@ -21,6 +21,8 @@ $ palimpsesto ask "Quantos dias de férias tem um trabalhador?" --as-of 2025-03-
 Aviso: o Manual do Colaborador (v4, p. 12) indica 22 dias. Possível contradição.
 ```
 
+![Synthetic terminal demo: as-of answer with a contradiction warning, a semantic diff, and a refusal when evidence is insufficient](docs/assets/demo.gif)
+
 ## Contents
 
 - [Capabilities and status](#capabilities-and-status)
