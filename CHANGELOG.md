@@ -4,6 +4,9 @@ All notable changes. Conventional Commits. Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+- Operator-driven `revogada` lifecycle (resolves `docs/QUESTIONS.md` Q2): `POST /documents/{id}/versions/{vid}/revoke` and `.../reactivate` (editor role, 409 on invalid transitions, revoke idempotent) plus `palimpsesto versions revoke|reactivate <title> --version <n>`. Revocation is status-only (`valid_to`/knowledge interval untouched, so reactivation is lossless); only `agendada`/`vigente` can be revoked, `substituida` is terminal, and reactivation restores the date-derived status via the shared `ingest/states.py` derivation. Ingestion closing a revoked predecessor no longer overwrites `revogada` with `substituida`.
+
 ## [0.5.0] — 2026-12-12
 
 **NOT production ready.** B8 / Phase 4 remains HUMAN-BLOCKED: 0/40 `human_verified` (unchanged). Theme: **three-wave swarm audit + verification + 100% coverage** — six audit agents, three adversarial verification agents, and six coverage agents worked the tree area by area; every confirmed defect is fixed and the suite now enforces **100% line+branch coverage** (`fail_under=100`). **Migration `012_tenant_fk_privileges` is included: run `alembic upgrade head` when deploying** (composite tenant FKs, privilege revokes, uniqueness backstops; pre-existing duplicates/cross-tenant rows are cleaned transactionally).

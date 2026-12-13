@@ -17,13 +17,13 @@
 | `src/palimpsesto/api/routes/ask.py` | Question answering with grounded sources (``POST /ask``, reader role). | 1 | 3/3 | — |
 | `src/palimpsesto/api/routes/contradictions.py` | Contradiction review queue: list/read (reader), transition (editor), delete (admin). | 4 | 5/5 | — |
 | `src/palimpsesto/api/routes/diff.py` | Version-to-version diff endpoint (``GET``/``POST /diff``, reader role). | 2 | 3/3 | — |
-| `src/palimpsesto/api/routes/documents.py` | Document and version CRUD plus ingestion (editor/admin by RBAC). | 7 | 10/10 | — |
+| `src/palimpsesto/api/routes/documents.py` | Document and version CRUD plus ingestion (editor/admin by RBAC). | 9 | 13/13 | — |
 | `src/palimpsesto/api/routes/search.py` | Temporal hybrid search endpoint (``GET /search``, reader role). | 1 | 2/2 | — |
 | `src/palimpsesto/api/routes/supersedes.py` | Supersedes *suggestions* endpoint (``GET /supersedes/suggestions``, reader). | 1 | 2/2 | — |
 | `src/palimpsesto/api/routes/ui.py` | Static single-page web interface (``GET /ui``, unauthenticated shell). | 1 | 2/2 | — |
 | `src/palimpsesto/api/schemas.py` | Pydantic request/response schemas for the HTTP API boundary. | 20 | 28/28 | — |
 | `src/palimpsesto/cli/__init__.py` | CLI package: re-exports the Typer `app` from `palimpsesto.cli.main`. | 0 | 1/1 | — |
-| `src/palimpsesto/cli/main.py` | Main CLI entry point for Palimpsesto (`palimpsesto` Typer app). | 14 | 30/30 | — |
+| `src/palimpsesto/cli/main.py` | Main CLI entry point for Palimpsesto (`palimpsesto` Typer app). | 16 | 34/34 | — |
 | `src/palimpsesto/config.py` | Application configuration (pydantic-settings), validated fail-fast. | 4 | 16/16 | — |
 | `src/palimpsesto/connectors/__init__.py` | Document source connectors: currently SharePoint via Microsoft Graph only. | 0 | 1/1 | — |
 | `src/palimpsesto/connectors/graph.py` | Microsoft Graph client with an SSRF allow-list and polite retries. | 7 | 12/12 | — |
@@ -42,9 +42,10 @@
 | `src/palimpsesto/ingest/hash.py` | Content hashing for document versioning and deduplication. | 3 | 4/4 | — |
 | `src/palimpsesto/ingest/ocr.py` | Opt-in OCR for scanned pages (requires the ``[ocr]`` extra). | 9 | 11/11 | — |
 | `src/palimpsesto/ingest/parsing.py` | Parse supported files (PDF, DOCX, Markdown, TXT) into text plus sections. | 9 | 14/14 | — |
-| `src/palimpsesto/ingest/pipeline.py` | Ingestion pipeline: one source file in, one versioned, embedded DB version out. | 6 | 22/22 | — |
+| `src/palimpsesto/ingest/pipeline.py` | Ingestion pipeline: one source file in, one versioned, embedded DB version out. | 8 | 24/24 | — |
 | `src/palimpsesto/ingest/sharepoint_sync.py` | Drive one SharePoint delta sync into the normal ingestion pipeline. | 4 | 5/5 | — |
 | `src/palimpsesto/ingest/snapshot.py` | On-disk raw-file snapshots, one per ingested document version. | 7 | 12/12 | — |
+| `src/palimpsesto/ingest/states.py` | Version-status lifecycle transitions (PALIMPSESTO.md §6). | 4 | 5/5 | — |
 | `src/palimpsesto/llm/__init__.py` | LLM and NLI entry points. | 0 | 1/1 | — |
 | `src/palimpsesto/llm/client.py` | Async Ollama client with retry/backoff and a per-origin circuit breaker. | 11 | 22/22 | — |
 | `src/palimpsesto/llm/nli.py` | NLI (natural language inference) classifier abstraction. | 17 | 25/25 | — |
@@ -140,6 +141,7 @@
 | `tests/test_tenant_scoping.py` | WP1: tenant scoping in the session layer (data layer, not routes). | 21 | 8/27 | — |
 | `tests/test_ui.py` | Tests for the static web interface (``GET /ui`` and ``GET /ui/``). | 5 | 2/6 | — |
 | `tests/test_verify_gate.py` | Tests for the human-gate verifiers (scripts/verify_gate.py). | 11 | 1/16 | — |
+| `tests/test_version_revocation.py` | Tests for the operator-driven version lifecycle (revogada). | 40 | 5/69 | — |
 | `tests/test_wikipedia_fetch.py` | Tests for the Wikipedia dump fetcher (DA1). Synthetic XML only; no network. | 6 | 7/9 | — |
 | `alembic/env.py` | Alembic environment configuration. | 3 | 4/4 | — |
 | `alembic/versions/001_initial_schema.py` | Initial schema. | 2 | 3/3 | — |

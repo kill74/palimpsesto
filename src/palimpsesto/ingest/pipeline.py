@@ -67,6 +67,7 @@ from palimpsesto.ingest.chunking import chunk_document
 from palimpsesto.ingest.hash import compute_file_hash
 from palimpsesto.ingest.parsing import parse_document
 from palimpsesto.ingest.snapshot import Snapshot
+from palimpsesto.ingest.states import derive_version_status, reactivate_status, revoke_status
 from palimpsesto.llm.client import OllamaClient
 
 logger = logging.getLogger(__name__)
@@ -693,6 +694,56 @@ class IngestionPipeline:
             await self.session.execute(delete(Document).where(Document.id == document.id))
         return bool(documents)
 
+    async def revoke_version(self, version: DocumentVersion) -> DocumentVersion:
+        """Withdraw a version so it never matches retrieval again.
+
+        Operator-driven (``ingest/states.py``): only ``agendada`` and
+        ``vigente`` versions can be revoked; ``substituida`` is terminal
+        and revoking an already-``revogada`` version is an idempotent
+        no-op. The withdrawal is status-only -- ``valid_to`` and the
+        knowledge interval are untouched, so :meth:`reactivate_version`
+        restores the version losslessly. Retrieval excludes
+        ``revogada`` rows unconditionally, and a later ingest closing
+        this version as a predecessor never overwrites the status
+        (see ``_close_previous_version``).
+
+        Args:
+            version: The version to withdraw (mutated in place).
+
+        Returns:
+            The same version, now ``REVOGADA`` (flushed, not committed --
+            the caller owns the transaction, per the module contract).
+            ``InvalidVersionTransitionError`` propagates from
+            ``ingest/states.py`` for a ``substituida`` version.
+        """
+        version.status = revoke_status(version.status)
+        await self.session.flush()
+        return version
+
+    async def reactivate_version(self, version: DocumentVersion) -> DocumentVersion:
+        """Restore a revoked version to its date-derived status.
+
+        Only ``revogada`` versions can be reactivated; the restored
+        status is the same derivation ingestion uses (future ->
+        ``agendada``, ended -> ``substituida``, otherwise ``vigente``),
+        so reactivation can never fabricate a status the dates do not
+        support.
+
+        Args:
+            version: The revoked version to restore (mutated in place).
+
+        Returns:
+            The same version with its derived status (flushed, not
+            committed -- the caller owns the transaction).
+            ``InvalidVersionTransitionError`` propagates from
+            ``ingest/states.py`` when the version is not ``revogada``.
+        """
+        version.status = reactivate_status(
+            version.status, version.valid_from, version.valid_to, date.today()
+        )
+        await self.session.flush()
+        return version
+
     async def _update_version_status(self, version: DocumentVersion) -> None:
         """Set this version's status from its validity dates, then close predecessors.
 
@@ -710,14 +761,10 @@ class IngestionPipeline:
             version: The just-inserted (flushed, so it has an ID) version
                 whose status and predecessors are updated in place.
         """
-        today = date.today()
-
-        if version.valid_from > today:
-            version.status = VersionStatus.AGENDADA
-        elif version.valid_to is not None and today >= version.valid_to:
-            version.status = VersionStatus.SUBSTITUIDA
-        else:
-            version.status = VersionStatus.VIGENTE
+        # The derivation lives in ingest/states.py so operator
+        # reactivation (revogada -> derived) cannot drift from the
+        # automatic assignment here.
+        version.status = derive_version_status(version.valid_from, version.valid_to, date.today())
 
         await self._close_previous_version(version)
 
@@ -830,7 +877,11 @@ class IngestionPipeline:
                 previous.valid_to = version.valid_from
                 capped_now = True
                 changed = True
-            if close_belief:
+            # A revoked predecessor stays revoked: ingestion must never
+            # resurrect an operator withdrawal by overwriting its status
+            # (its belief may still be closed and its valid range capped,
+            # exactly like any other predecessor).
+            if close_belief and previous.status != VersionStatus.REVOGADA:
                 previous.status = VersionStatus.SUBSTITUIDA
                 changed = True
             if (

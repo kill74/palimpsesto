@@ -270,6 +270,7 @@ Base `http://localhost:8000`. `/docs`.
 | `GET` | `/documents`, `/documents/{id}` | listar/obter (`skip`,`limit`) |
 | `POST` | `/documents/{id}/versions` | adicionar `{version_no, valid_from, valid_to?, file_path}` |
 | `GET` | `/documents/{id}/versions`, `/documents/{id}/versions/{vid}` | listar/obter versões |
+| `POST` | `/documents/{id}/versions/{vid}/revoke`, `.../reactivate` | retirar (`revogada`, só estado) / reativar uma versão (editor) |
 | `DELETE` | `/documents/{id}` | eliminar em cascata |
 | `GET` | `/search` | temporal híbrido (`q`,`as_of`,`top_k`,`min_score`,`hybrid_alpha`) |
 | `POST` | `/ask` | `{question, as_of?, confidence_threshold?}` → resposta assente nas fontes |
@@ -289,6 +290,7 @@ palimpsesto ingest <path> --doc <title> --valid-from <YYYY-MM-DD> [--valid-to] [
 palimpsesto ask <question> [--as-of <YYYY-MM-DD>]
 palimpsesto search <query> [--as-of] [--top-k] [--min-score]
 palimpsesto diff <doc-title> --from <n> --to <n> [--verbose]
+palimpsesto versions {revoke,reactivate} <doc-title> --version <n>
 palimpsesto contradictions {list,confirm,reject} [--id] [--status] [--verbose]
 palimpsesto health
 ```

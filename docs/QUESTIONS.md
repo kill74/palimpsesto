@@ -3,7 +3,7 @@
 > Documentação-only; nada decidido aqui muda código. Ver `docs/hardening/FINDINGS.md`. 
 
 1. `PATCH /contradictions/{id}` (editor) vs **`POST /contradictions/{id}/review` (admin)** registado no meu WP1 — qual é o contrato pretendido? (código real: `PATCH`, editor + `DELETE` admin.)
-2. `VersionStatus.revogada` — deve haver transição/endpoint explícito? `revogada→vigente` reactivação? (código: nunca produzido.)
+2. `VersionStatus.revogada` — deve haver transição/endpoint explícito? `revogada→vigente` reactivação? **Resolvido:** transição explícita implementada (`POST .../revoke|reactivate`, editor; só-estado; reativação para o estado derivado pelas datas) — ver CHANGELOG [Unreleased].
 3. `contradiction_status` `resolve_if_inactive` semântica + `reviewed_by/at`. 
 4. `nli_score` calibração? `nli_status` prod? 
 5. `known_at` (tempo de conhecimento) — planeado? 

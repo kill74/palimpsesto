@@ -41,6 +41,7 @@ from palimpsesto.api.schemas import (
 from palimpsesto.db.models import Document, DocumentVersion
 from palimpsesto.db.session import get_db
 from palimpsesto.ingest.pipeline import IngestionError, IngestionPipeline, VersionConflictError
+from palimpsesto.ingest.states import InvalidVersionTransitionError
 from palimpsesto.notifications import VERSION_CREATED, notify
 
 logger = logging.getLogger(__name__)
@@ -321,6 +322,99 @@ async def get_version(
         raise HTTPException(status_code=404, detail="Version not found")
 
     return version
+
+
+async def _get_version_or_404(
+    db: AsyncSession, document_id: int, version_id: int
+) -> DocumentVersion:
+    """Fetch one version scoped to its owning document, or raise 404.
+
+    Args:
+        db: Tenant-scoped session.
+        document_id: Owning document id.
+        version_id: Version row id.
+
+    Returns:
+        The matching version row.
+
+    Raises:
+        HTTPException: 404 ``Version not found`` when no version matches
+            both ids in this tenant.
+    """
+    result = await db.execute(
+        select(DocumentVersion).where(
+            DocumentVersion.id == version_id,
+            DocumentVersion.document_id == document_id,
+        )
+    )
+    version = result.scalar_one_or_none()
+    if not version:
+        raise HTTPException(status_code=404, detail="Version not found")
+    return version
+
+
+@router.post("/{document_id}/versions/{version_id}/revoke", response_model=VersionResponse)
+async def revoke_version(
+    document_id: Annotated[int, APIPath(ge=1, le=I64_MAX)],
+    version_id: Annotated[int, APIPath(ge=1, le=I64_MAX)],
+    db: AsyncSession = Depends(get_db),
+) -> DocumentVersion:
+    """Withdraw a version so it never matches retrieval again (editor).
+
+    Status-only operator withdrawal: ``valid_to`` and the knowledge
+    interval are untouched, so reactivation is lossless. Only
+    ``agendada``/``vigente`` versions can be revoked; revoking an
+    already-revoked version is an idempotent no-op returning it as-is.
+
+    Args:
+        document_id: Owning document id.
+        version_id: Version row id.
+        db: Tenant-scoped session.
+
+    Returns:
+        The version, now ``revogada`` (projected by ``response_model``).
+
+    Raises:
+        HTTPException: 404 ``Version not found``; 409 naming the states
+            when the version is ``substituida`` (terminal).
+    """
+    version = await _get_version_or_404(db, document_id, version_id)
+    try:
+        return await IngestionPipeline(db).revoke_version(version)
+    except InvalidVersionTransitionError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+
+
+@router.post("/{document_id}/versions/{version_id}/reactivate", response_model=VersionResponse)
+async def reactivate_version(
+    document_id: Annotated[int, APIPath(ge=1, le=I64_MAX)],
+    version_id: Annotated[int, APIPath(ge=1, le=I64_MAX)],
+    db: AsyncSession = Depends(get_db),
+) -> DocumentVersion:
+    """Restore a revoked version to its date-derived status (editor).
+
+    The restored status is computed from the version's validity dates
+    exactly as ingestion derives it, so a version whose validity has
+    since ended comes back ``substituida``, not ``vigente``.
+
+    Args:
+        document_id: Owning document id.
+        version_id: Version row id.
+        db: Tenant-scoped session.
+
+    Returns:
+        The version with its derived status (projected by
+        ``response_model``).
+
+    Raises:
+        HTTPException: 404 ``Version not found``; 409 when the version
+            is not currently ``revogada``.
+    """
+    version = await _get_version_or_404(db, document_id, version_id)
+    try:
+        return await IngestionPipeline(db).reactivate_version(version)
+    except InvalidVersionTransitionError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
 
 
 @router.delete("/{document_id}", status_code=204)
