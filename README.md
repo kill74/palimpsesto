@@ -2,6 +2,8 @@
 
 **English** | [Português (PT-PT)](README.pt-PT.md)
 
+[![CI](https://github.com/kill74/palimpsesto/actions/workflows/ci.yml/badge.svg)](https://github.com/kill74/palimpsesto/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](pyproject.toml) [![Branch coverage gate: 100%](https://img.shields.io/badge/branch%20coverage%20gate-100%25-success.svg)](pyproject.toml)
+
 **A temporal-memory knowledge base for versioned documents.**
 
 Palimpsesto answers not only what documents say, but what they said on a specific date, what changed between versions, and where sources contradict each other. Every answer is grounded in document, version, section, page and validity date. When evidence is insufficient, Palimpsesto refuses to guess.

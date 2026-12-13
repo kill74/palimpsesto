@@ -2,6 +2,8 @@
 
 [English](README.md) | **Português (PT-PT)**
 
+[![CI](https://github.com/kill74/palimpsesto/actions/workflows/ci.yml/badge.svg)](https://github.com/kill74/palimpsesto/actions/workflows/ci.yml) [![Licença: MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-blue.svg)](LICENSE) [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](pyproject.toml) [![Gate de cobertura de branches: 100%](https://img.shields.io/badge/gate%20de%20cobertura%20de%20branches-100%25-success.svg)](pyproject.toml)
+
 **Uma base de conhecimento com memória temporal para documentos versionados.**
 
 O Palimpsesto responde não só ao que os documentos dizem, mas também ao que diziam numa determinada data, ao que mudou entre versões e em que pontos as fontes se contradizem. Cada resposta assenta em documento, versão, secção, página e data de validade. Quando a evidência é insuficiente, o Palimpsesto recusa-se a adivinhar.
