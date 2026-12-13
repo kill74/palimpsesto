@@ -1,5 +1,7 @@
 # Palimpsesto
 
+**English** | [Português (PT-PT)](README.pt-PT.md)
+
 **A temporal-memory knowledge base for versioned documents.**
 
 Palimpsesto answers not only what documents say, but what they said on a specific date, what changed between versions, and where sources contradict each other. Every answer is grounded in document, version, section, page and validity date. When evidence is insufficient, Palimpsesto refuses to guess.
@@ -129,7 +131,7 @@ SharePoint and Rust are future options, not current dependencies. `pdfplumber` i
 palimpsesto/
 ├── PALIMPSESTO.md              # Original specification
 ├── AGENTS.md                   # Coding-agent rules
-├── README.md / CHANGELOG.md / LICENSE
+├── README.md (EN) / README.pt-PT.md / CHANGELOG.md / LICENSE
 ├── Makefile                    # Setup, tests, lint, evaluation
 ├── Dockerfile / docker-compose.yml
 ├── pyproject.toml / alembic.ini / .env.example
