@@ -355,6 +355,15 @@
   .drop-zone strong { color: var(--ink); font-size: 0.98rem; }
   .drop-zone.dragover { border-color: var(--accent); background: var(--accent-soft); color: var(--ink); }
   .selected-file { margin: 0.45rem 0 0; font-size: 0.9rem; color: var(--ink-2); overflow-wrap: anywhere; }
+  .access-details summary {
+    cursor: pointer;
+    font-weight: 650;
+    font-size: 0.95rem;
+    color: var(--ink-2);
+    padding: 0.25rem 0;
+  }
+  .access-details summary:hover { color: var(--accent-strong); }
+  .access-details label { margin-top: 0.9rem; }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after {
       animation: none !important;
@@ -396,15 +405,21 @@
       <span class="section-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15.5" r="4.5"/><path d="m11.2 12.3 8.3-8.3"/><path d="m16.5 6.5 3 3"/></svg></span>
       <h2 id="acesso-titulo">Acesso</h2>
     </div>
-    <label for="api-key">Chave de API ou token de acesso (opcional)</label>
-    <input type="password" id="api-key" autocomplete="off"
-           placeholder="Deixe vazio se o servidor não exigir autenticação">
     <p class="hint">
-      A chave é guardada apenas neste navegador (localStorage) e é enviada,
-      quando preenchida, nos cabeçalhos <code>X-API-Key</code> e
-      <code>Authorization: Bearer</code>. Sem chave, os pedidos seguem sem
-      credenciais — útil apenas em ambiente local de desenvolvimento.
+      Não precisa de fazer nada aqui para usar esta página. Só preencha
+      se quem instalou o servidor lhe deu uma chave de acesso.
     </p>
+    <details class="access-details">
+      <summary>Chave de API ou token de acesso (opcional)</summary>
+      <label for="api-key">A sua chave</label>
+      <input type="password" id="api-key" autocomplete="off"
+             placeholder="Deixe vazio se não tiver uma chave">
+      <p class="hint">
+        A chave fica guardada apenas neste navegador e é enviada com os
+        pedidos a esta página. Sem chave, os pedidos seguem sem
+        credenciais — é o normal em ambiente local de desenvolvimento.
+      </p>
+    </details>
   </section>
 
   <section id="perguntar" aria-labelledby="perguntar-titulo">
@@ -416,11 +431,11 @@
       <label for="ask-question">A sua pergunta</label>
       <textarea id="ask-question" maxlength="4000"
                 placeholder="Por exemplo: Quantos dias úteis de férias são devidos por ano?"></textarea>
-      <label for="ask-as-of">Data de referência (opcional)</label>
+      <label for="ask-as-of">Perguntar sobre o passado (opcional)</label>
       <input type="date" id="ask-as-of">
       <p class="hint">
-        A data de referência define quais as versões em vigor nessa data.
-        Se ficar vazia, é considerada a data de hoje.
+        Exemplo: para saber quantos dias de férias havia em 2023, escolha
+        uma data de 2023. Deixe vazio para ver as regras de hoje.
       </p>
       <button type="submit" id="ask-submit">Perguntar</button>
     </form>
@@ -448,11 +463,11 @@
       <label for="search-query">Texto a pesquisar</label>
       <input type="text" id="search-query" maxlength="4000"
              placeholder="Palavras-chave da pesquisa">
-      <label for="search-as-of">Data de referência (opcional)</label>
+      <label for="search-as-of">Procurar em documentos antigos (opcional)</label>
       <input type="date" id="search-as-of">
       <p class="hint">
-        Só são devolvidos excertos das versões em vigor na data indicada
-        (ou hoje, se a data ficar vazia).
+        Procura nos documentos que estavam em vigor na data escolhida
+        (ou nos atuais, se deixar vazio).
       </p>
       <button type="submit" id="search-submit">Pesquisar</button>
     </form>
@@ -469,11 +484,11 @@
       <h2 id="documentos-titulo">Documentos e versões</h2>
     </div>
     <p class="hint">
-      Carregue a lista de documentos e escolha um documento para ver a
-      linha do tempo das suas versões.
+      Os seus documentos aparecem aqui automaticamente. Escolha um para
+      ver as suas versões e a sua história ao longo do tempo.
     </p>
     <div class="actions">
-      <button type="button" id="documents-load">Carregar documentos</button>
+      <button type="button" id="documents-load" class="secondary">Atualizar a lista</button>
     </div>
     <div id="documents-error" class="error" role="alert" hidden></div>
     <div id="documents-result" hidden>
@@ -515,43 +530,53 @@
       <h2 id="ingerir-titulo">Ingerir documento</h2>
     </div>
     <p class="hint">
-      Carrega um ficheiro novo como uma versão do documento indicado. Formatos
-      aceites: PDF, DOCX, Markdown, texto e HTML. A versão fica guardada com o
-      intervalo de vigência indicado e passa a estar disponível para pesquisa
-      e perguntas.
+      Adicione um ficheiro (PDF, DOCX, Markdown, texto ou página web) como
+      uma nova versão de um documento. A partir daí, pode fazer perguntas
+      e pesquisar nesse documento.
     </p>
     <form id="upload-form">
-      <label for="upload-document">Identificador do documento</label>
-      <input type="number" id="upload-document" min="1" step="1" required
-             placeholder="Id do documento (secção «Documentos e versões»)"
-             aria-describedby="upload-document-hint">
+      <label for="upload-document">Documento</label>
+      <select id="upload-document" required aria-describedby="upload-document-hint">
+        <option value="">— A carregar documentos… —</option>
+      </select>
       <p class="hint" id="upload-document-hint">
-        O número junto ao título na lista de documentos carregada acima.
+        Escolha o documento ao qual esta nova versão pertence. Se o
+        documento ainda não existir, escolha «Criar um documento novo…».
       </p>
-      <label for="upload-file">Ficheiro</label>
+      <div id="upload-new-document" hidden>
+        <label for="upload-new-title">Nome do documento novo</label>
+        <input type="text" id="upload-new-title" maxlength="500"
+               placeholder="Ex.: Regulamento de Férias">
+      </div>
+      <label for="upload-file">O seu ficheiro</label>
       <input type="file" id="upload-file"
              accept=".pdf,.docx,.md,.txt,.text,.html,.htm">
       <div id="upload-drop-zone" class="drop-zone" tabindex="0" role="button"
            aria-controls="upload-file"
            aria-label="Zona de depósito: arraste um ficheiro para aqui, ou prima Enter para escolher um ficheiro">
-        <strong>Arraste um ficheiro para aqui</strong><br>
-        ou prima Enter para escolher um ficheiro do dispositivo
+        <strong>Arraste o ficheiro para aqui</strong><br>
+        ou clique para escolher um ficheiro do seu dispositivo
       </div>
       <p class="selected-file" id="upload-file-name" aria-live="polite"></p>
       <div class="row">
         <div>
-          <label for="upload-version-no">Número da versão</label>
+          <label for="upload-version-no">Número desta versão</label>
           <input type="number" id="upload-version-no" min="1" step="1" required placeholder="1">
         </div>
         <div>
-          <label for="upload-valid-from">Vigente desde</label>
+          <label for="upload-valid-from">Válido a partir de</label>
           <input type="date" id="upload-valid-from" required>
         </div>
       </div>
-      <label for="upload-valid-to">Vigente até (opcional)</label>
+      <p class="hint">
+        Para um documento novo, o número é normalmente 1. Para um documento
+        que já existe, use o número seguinte ao da última versão.
+      </p>
+      <label for="upload-valid-to">Válido até (opcional)</label>
       <input type="date" id="upload-valid-to">
       <p class="hint">
-        Sem data de fim, a versão permanece em vigor até ser substituída.
+        Se não souber até quando é válido, deixe vazio: continua válido
+        até chegar uma versão nova.
       </p>
       <button type="submit" id="upload-submit">Ingerir documento</button>
     </form>
@@ -565,22 +590,26 @@
       <h2 id="comparar-titulo">Comparar versões</h2>
     </div>
     <p class="hint">
-      Escolha o documento (carregado na secção anterior) e indique os
-      números das duas versões a comparar.
+      Escolha um documento e duas versões. Mostramos o que mudou entre
+      elas, lado a lado.
     </p>
     <form id="diff-form">
       <label for="diff-document">Documento</label>
       <select id="diff-document">
-        <option value="">— Carregue primeiro a lista de documentos —</option>
+        <option value="">— A carregar documentos… —</option>
       </select>
       <div class="row">
         <div>
-          <label for="diff-from">Versão inicial</label>
-          <input type="number" id="diff-from" min="1" step="1" placeholder="1">
+          <label for="diff-from">Versão mais antiga</label>
+          <select id="diff-from">
+            <option value="">—</option>
+          </select>
         </div>
         <div>
-          <label for="diff-to">Versão final</label>
-          <input type="number" id="diff-to" min="1" step="1" placeholder="2">
+          <label for="diff-to">Versão mais recente</label>
+          <select id="diff-to">
+            <option value="">—</option>
+          </select>
         </div>
       </div>
       <button type="submit" id="diff-submit">Comparar</button>
@@ -601,12 +630,13 @@
       <h2 id="contradicoes-titulo">Caixa de entrada de contradições</h2>
     </div>
     <p class="hint">
-      Contradições detectadas e ainda por rever (<code>pendente</code>).
-      Ao confirmar ou rejeitar, o servidor regista quem reviu a partir
-      da conta autenticada — não é necessário indicar o nome do revisor.
+      Às vezes, dois documentos dizem coisas diferentes ao mesmo tempo
+      (por exemplo, um diz 22 dias de férias e outro diz 25). Estas são
+      as contradições que precisam da sua revisão: confirme se os
+      documentos realmente se contradizem, ou rejeite se não for o caso.
     </p>
     <div class="actions">
-      <button type="button" id="contradictions-load">Carregar contradições pendentes</button>
+      <button type="button" id="contradictions-load" class="secondary">Atualizar a lista</button>
     </div>
     <div id="contradictions-error" class="error" role="alert" hidden></div>
     <div id="contradictions-notice" class="notice" hidden></div>
@@ -626,6 +656,8 @@
 
 const STORAGE_KEY = "palimpsesto.apiKey";
 
+let knownDocuments = [];
+
 function $(id) {
   return document.getElementById(id);
 }
@@ -639,15 +671,41 @@ function esc(value) {
 }
 
 function fmtDate(value) {
-  return value ? String(value) : "—";
+  if (!value) return "—";
+  const parsed = bizDate(String(value).slice(0, 10));
+  if (!parsed) return String(value);
+  return parsed.toLocaleDateString("pt-PT", {
+    day: "numeric", month: "short", year: "numeric", timeZone: "UTC",
+  });
 }
 
 function fmtValidity(validFrom, validTo) {
   return fmtDate(validFrom) + " a " + (validTo ? String(validTo) : "presente");
 }
 
-function fmtScore(value) {
-  return typeof value === "number" ? value.toFixed(3) : "—";
+const STATUS_LABELS = {
+  agendada: "agendada (ainda não começou)",
+  vigente: "em vigor",
+  substituida: "substituída (já não está em vigor)",
+  revogada: "revogada (foi retirada)",
+};
+
+function statusLabel(status) {
+  const key = String(status || "").toLowerCase();
+  return STATUS_LABELS[key] || (key ? String(status) : "—");
+}
+
+const CHANGE_LABELS = {
+  inalterada: "Sem alteração de significado",
+  adicionada: "Texto novo",
+  removida: "Texto removido",
+  alterada_no_significado: "Mudou o significado",
+  reformulada_mesmo_significado: "Reescrito, com o mesmo significado",
+};
+
+function changeLabel(changeType) {
+  const key = String(changeType || "").toLowerCase();
+  return CHANGE_LABELS[key] || key.replaceAll("_", " ");
 }
 
 // A chave é enviada como X-API-Key (modo chave de API) e também como
@@ -726,9 +784,9 @@ function initApiKeyField() {
 // ---------------------------------------------------------------------------
 
 const CONFIDENCE_LABELS = {
-  high: "Confiança: alta",
-  low: "Confiança: baixa",
-  no_evidence: "Confiança: sem evidência suficiente",
+  high: "Confiança alta",
+  low: "Confiança baixa — confirme nas fontes abaixo",
+  no_evidence: "Não encontrei provas suficientes nos documentos",
 };
 
 function renderAskWarnings(warnings) {
@@ -763,7 +821,7 @@ function renderAskSources(sources) {
     meta.className = "meta";
     meta.textContent =
       "Secção: " + (source.section || "—") +
-      " · Vigência: " + fmtValidity(source.valid_from, source.valid_to) +
+      " · Válido: " + fmtValidity(source.valid_from, source.valid_to) +
       (source.page != null ? " · Página: " + source.page : "");
     div.appendChild(meta);
     if (source.excerpt) {
@@ -799,7 +857,7 @@ async function submitAsk(event) {
     $("ask-answer").textContent = data.answer || "";
     $("ask-confidence").textContent = CONFIDENCE_LABELS[data.confidence] || "";
     $("ask-as-of-result").textContent = data.as_of
-      ? "Data de referência: " + data.as_of
+      ? "Referente a " + fmtDate(data.as_of)
       : "";
     renderAskWarnings(data.warnings);
     renderAskSources(data.sources);
@@ -833,16 +891,12 @@ function renderSearchResults(data) {
     heading.textContent =
       (result.document_title || "Documento sem título") +
       ", versão " + result.version_no;
-    const badge = document.createElement("span");
-    badge.className = "badge";
-    badge.textContent = "Relevância: " + fmtScore(result.score);
-    heading.appendChild(badge);
     div.appendChild(heading);
     const meta = document.createElement("p");
     meta.className = "meta";
     meta.textContent =
       "Secção: " + (result.section || "—") +
-      " · Vigência: " + fmtValidity(result.valid_from, result.valid_to) +
+      " · Válido: " + fmtValidity(result.valid_from, result.valid_to) +
       (result.page != null ? " · Página: " + result.page : "");
     div.appendChild(meta);
     const text = document.createElement("pre");
@@ -876,7 +930,7 @@ async function submitSearch(event) {
     $("search-summary").textContent =
       (data.total != null ? data.total : (data.results || []).length) +
       " resultado(s) para «" + (data.query || query) + "»" +
-      (data.as_of ? " (referência: " + data.as_of + ")" : "");
+      (data.as_of ? " (referente a " + fmtDate(data.as_of) + ")" : "");
     renderSearchResults(data);
     $("search-result").hidden = false;
   } catch (error) {
@@ -910,13 +964,14 @@ function renderVersions(document_, versions) {
       const meta = document.createElement("p");
       meta.className = "meta";
       meta.textContent =
-        "Vigência: " + fmtValidity(version.valid_from, version.valid_to) +
-        " · Estado: " + (version.status || "—") +
-        (version.ingested_at ? " · Incorporado em: " + version.ingested_at : "");
+        "Válido: " + fmtValidity(version.valid_from, version.valid_to) +
+        " · " + statusLabel(version.status) +
+        (version.ingested_at ? " · Adicionado em: " + fmtDate(version.ingested_at) : "");
       div.appendChild(meta);
       box.appendChild(div);
     });
   }
+  fillDiffVersionOptions(versions || []);
   $("versions-panel").hidden = false;
 }
 
@@ -994,8 +1049,8 @@ function renderTimeline(document_, data) {
     state.className = "timeline-state";
     state.textContent =
       "Versão " + version.version_no +
-      " — Vigência: " + fmtValidity(version.valid_from, version.valid_to) +
-      " — Estado: " + (version.status || version.state || "—");
+      " — Válido: " + fmtValidity(version.valid_from, version.valid_to) +
+      " — " + statusLabel(version.status || version.state);
     item.appendChild(state);
     list.appendChild(item);
 
@@ -1069,10 +1124,66 @@ function fillDiffDocumentOptions(documents) {
   documents.forEach((document_) => {
     const option = document.createElement("option");
     option.value = String(document_.id);
-    option.textContent = (document_.title || "Documento sem título") +
-      " (#" + document_.id + ")";
+    option.textContent = document_.title || "Documento sem título";
     select.appendChild(option);
   });
+}
+
+function fillUploadDocumentOptions(documents) {
+  const select = $("upload-document");
+  const previous = select.value;
+  select.replaceChildren();
+  const placeholder = document.createElement("option");
+  placeholder.value = "";
+  placeholder.textContent = documents.length
+    ? "— Escolha um documento —"
+    : "— Nenhum documento encontrado —";
+  select.appendChild(placeholder);
+  documents.forEach((document_) => {
+    const option = document.createElement("option");
+    option.value = String(document_.id);
+    option.textContent = document_.title || "Documento sem título";
+    select.appendChild(option);
+  });
+  const createOption = document.createElement("option");
+  createOption.value = "__new__";
+  createOption.textContent = "Criar um documento novo…";
+  select.appendChild(createOption);
+  if (previous) select.value = previous;
+  $("upload-new-document").hidden = select.value !== "__new__";
+}
+
+function fillDiffVersionOptions(versions) {
+  ["diff-from", "diff-to"].forEach((id) => {
+    const select = $(id);
+    const previous = select.value;
+    select.replaceChildren();
+    const placeholder = document.createElement("option");
+    placeholder.value = "";
+    placeholder.textContent = versions.length ? "— Escolha —" : "— Sem versões —";
+    select.appendChild(placeholder);
+    versions.forEach((version) => {
+      const option = document.createElement("option");
+      option.value = String(version.version_no);
+      option.textContent = "Versão " + version.version_no;
+      select.appendChild(option);
+    });
+    if (previous && versions.some((v) => String(v.version_no) === previous)) {
+      select.value = previous;
+    }
+  });
+  if (versions.length > 0) {
+    const numbers = versions.map((v) => v.version_no).sort((a, b) => a - b);
+    if (!$("diff-from").value) $("diff-from").value = String(numbers[0]);
+    if (!$("diff-to").value) $("diff-to").value = String(numbers[numbers.length - 1]);
+  }
+}
+
+function selectDocument(document_) {
+  $("diff-document").value = String(document_.id);
+  $("upload-document").value = String(document_.id);
+  $("upload-new-document").hidden = true;
+  loadDocumentVersions(document_);
 }
 
 function renderDocuments(documents) {
@@ -1093,14 +1204,14 @@ function renderDocuments(documents) {
     div.appendChild(heading);
     const meta = document.createElement("p");
     meta.className = "meta";
-    meta.textContent =
-      "Identificador: " + document_.id +
-      (document_.source_uri ? " · Origem: " + document_.source_uri : "");
+    meta.textContent = document_.source_uri
+      ? "Origem: " + document_.source_uri
+      : "Toque em «Ver versões» para ver o histórico deste documento.";
     div.appendChild(meta);
     const button = document.createElement("button");
     button.type = "button";
-    button.textContent = "Ver versões";
-    button.addEventListener("click", () => loadDocumentVersions(document_));
+    button.textContent = "Ver versões e história";
+    button.addEventListener("click", () => selectDocument(document_));
     div.appendChild(button);
     box.appendChild(div);
   });
@@ -1110,17 +1221,27 @@ async function loadDocuments() {
   const errorBox = $("documents-error");
   hideError(errorBox);
   const button = $("documents-load");
+  const previousId = $("diff-document").value;
   setBusy(button, true);
   try {
     const documents = await apiFetch("/documents", {
       method: "GET",
       headers: authHeaders(),
-    });
+    }) || [];
+    knownDocuments = documents;
     renderDocuments(documents);
-    fillDiffDocumentOptions(documents || []);
+    fillDiffDocumentOptions(documents);
+    fillUploadDocumentOptions(documents);
     $("documents-result").hidden = false;
+    if (documents.length > 0) {
+      const chosen =
+        documents.find((entry) => String(entry.id) === previousId) || documents[0];
+      selectDocument(chosen);
+    }
+    return documents;
   } catch (error) {
     showError(errorBox, "Não foi possível carregar os documentos: " + error.message);
+    return [];
   } finally {
     setBusy(button, false);
   }
@@ -1147,16 +1268,13 @@ function renderDiffChanges(changes) {
     heading.textContent = "Tipo de alteração:";
     const chip = document.createElement("span");
     chip.className = "chip";
-    chip.textContent = change.change_type || "—";
+    chip.textContent = changeLabel(change.change_type);
     heading.appendChild(chip);
     div.appendChild(heading);
     const meta = document.createElement("p");
     meta.className = "meta";
-    const sections =
-      (change.section_a || "—") + " → " + (change.section_b || "—");
-    meta.textContent =
-      "Secções: " + sections +
-      " · Semelhança: " + fmtScore(change.similarity);
+    const sectionName = change.section_b || change.section_a;
+    meta.textContent = sectionName ? "Onde mudou: " + sectionName : "";
     div.appendChild(meta);
     const summary = change.summary || change.description || "";
     if (summary) {
@@ -1197,11 +1315,11 @@ async function submitDiff(event) {
   const fromVersion = $("diff-from").value.trim();
   const toVersion = $("diff-to").value.trim();
   if (!documentId) {
-    showError(errorBox, "Escolha um documento. Carregue primeiro a lista de documentos.");
+    showError(errorBox, "Escolha um documento na lista acima.");
     return;
   }
   if (!fromVersion || !toVersion) {
-    showError(errorBox, "Indique os números das duas versões a comparar.");
+    showError(errorBox, "Escolha as duas versões a comparar.");
     return;
   }
   const params = new URLSearchParams();
@@ -1217,10 +1335,10 @@ async function submitDiff(event) {
     });
     $("diff-summary").textContent = data.summary || "Sem resumo.";
     $("diff-mode").textContent =
-      "Modo de alinhamento: " + (data.alignment_mode || "—") +
-      " · Versões: " +
-      (data.version_a ? data.version_a.version_no : "—") + " → " +
-      (data.version_b ? data.version_b.version_no : "—");
+      "A comparar a versão " +
+      (data.version_a ? data.version_a.version_no : "—") +
+      " com a versão " +
+      (data.version_b ? data.version_b.version_no : "—") + ".";
     renderDiffChanges(data.changes);
     $("diff-result").hidden = false;
   } catch (error) {
@@ -1270,6 +1388,7 @@ function initUploadDropZone() {
       showSelectedUploadFile();
     }
   });
+  zone.addEventListener("click", () => input.click());
   zone.addEventListener("keydown", (event) => {
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
@@ -1285,36 +1404,47 @@ async function submitUpload(event) {
   hideError(errorBox);
   notice.hidden = true;
   notice.textContent = "";
-  const documentId = $("upload-document").value.trim();
+  const documentChoice = $("upload-document").value;
+  const isNewDocument = documentChoice === "__new__";
+  const newTitle = $("upload-new-title").value.trim();
   const file = selectedUploadFile();
   const versionNo = $("upload-version-no").value.trim();
   const validFrom = $("upload-valid-from").value;
   const validTo = $("upload-valid-to").value;
-  if (!documentId) {
-    showError(errorBox, "Indique o identificador do documento.");
+  if (!documentChoice) {
+    showError(errorBox, "Escolha o documento, ou «Criar um documento novo».");
     $("upload-document").focus();
     return;
   }
+  if (isNewDocument && !newTitle) {
+    showError(errorBox, "Dê um nome ao documento novo.");
+    $("upload-new-title").focus();
+    return;
+  }
   if (!file) {
-    showError(errorBox, "Escolha um ficheiro para ingerir.");
+    showError(errorBox, "Escolha um ficheiro para adicionar.");
     $("upload-file").focus();
     return;
   }
   if (!versionNo) {
-    showError(errorBox, "Indique o número da versão.");
+    showError(errorBox, "Indique o número desta versão (é 1 para um documento novo).");
     $("upload-version-no").focus();
     return;
   }
   if (!validFrom) {
-    showError(errorBox, "Indique a data de início de vigência («vigente desde»).");
+    showError(errorBox, "Indique a partir de que data o documento é válido.");
     $("upload-valid-from").focus();
     return;
   }
   if (validTo && validTo <= validFrom) {
-    showError(errorBox, "A data «vigente até» tem de ser posterior a «vigente desde».");
+    showError(errorBox, "A data «válido até» tem de ser depois da data «válido a partir de».");
     $("upload-valid-to").focus();
     return;
   }
+  const selectedOption = $("upload-document").selectedOptions[0];
+  const documentLabel = isNewDocument
+    ? newTitle
+    : (selectedOption ? selectedOption.textContent : "documento escolhido");
   const formData = new FormData();
   formData.append("file", file);
   formData.append("version_no", versionNo);
@@ -1323,6 +1453,15 @@ async function submitUpload(event) {
   const button = $("upload-submit");
   setBusy(button, true);
   try {
+    let documentId = documentChoice;
+    if (isNewDocument) {
+      const created = await apiFetch("/documents", {
+        method: "POST",
+        headers: authHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ title: newTitle }),
+      });
+      documentId = String(created.id);
+    }
     // Sem cabeçalho Content-Type manual: o navegador adiciona o boundary
     // do multipart ao corpo FormData.
     const data = await apiFetch(
@@ -1330,13 +1469,16 @@ async function submitUpload(event) {
       { method: "POST", headers: authHeaders(), body: formData },
     );
     notice.textContent =
-      "Versão " + (data && data.version_no != null ? data.version_no : versionNo) +
-      " do documento " + documentId + " ingerida com sucesso.";
+      "Pronto! A versão " + (data && data.version_no != null ? data.version_no : versionNo) +
+      " de «" + documentLabel + "» foi adicionada com sucesso.";
     notice.hidden = false;
     $("upload-file").value = "";
     showSelectedUploadFile();
+    const documents = await loadDocuments();
+    const added = (documents || []).find((entry) => String(entry.id) === documentId);
+    if (added) selectDocument(added);
   } catch (error) {
-    showError(errorBox, "Não foi possível ingerir o documento: " + error.message);
+    showError(errorBox, "Não foi possível adicionar o documento: " + error.message);
   } finally {
     setBusy(button, false);
   }
@@ -1360,9 +1502,9 @@ async function reviewContradiction(id, status, button) {
       headers: authHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify({ status: status }),
     });
-    notice.textContent =
-      "Contradição n.º " + id +
-      (status === "confirmada" ? " confirmada." : " rejeitada.");
+    notice.textContent = status === "confirmada"
+      ? "Obrigado! Marcou esta contradição como confirmada."
+      : "Obrigado! Marcou esta contradição como rejeitada (não era uma contradição real).";
     notice.hidden = false;
     await loadContradictions();
   } catch (error) {
@@ -1378,7 +1520,7 @@ function renderContradictions(data) {
   const items = data.contradictions || [];
   $("contradictions-summary").textContent =
     (data.total != null ? data.total : items.length) +
-    " contradição(ões) pendente(s).";
+    " contradição(ões) por rever.";
   if (items.length === 0) {
     const empty = document.createElement("p");
     empty.className = "empty";
@@ -1390,32 +1532,30 @@ function renderContradictions(data) {
     const div = document.createElement("div");
     div.className = "item";
     const heading = document.createElement("h3");
-    heading.textContent = "Contradição n.º " + item.id;
+    heading.textContent = "Possível contradição";
     const badge = document.createElement("span");
     badge.className = "badge";
-    badge.textContent = "Estado: " + (item.status || "—");
+    badge.textContent = "Por rever";
     heading.appendChild(badge);
     div.appendChild(heading);
     const meta = document.createElement("p");
     meta.className = "meta";
-    meta.textContent =
-      "Excertos: " + item.chunk_a_id + " ↔ " + item.chunk_b_id +
-      " · Pontuação de contradição: " + fmtScore(item.nli_score) +
-      (item.nli_label ? " · Classificação: " + item.nli_label : "") +
-      (item.as_of ? " · Data de referência: " + item.as_of : "") +
-      (item.created_at ? " · Detectada em: " + item.created_at : "");
+    const parts = [];
+    if (item.as_of) parts.push("Refere-se a " + fmtDate(item.as_of));
+    if (item.created_at) parts.push("detetada em " + fmtDate(item.created_at));
+    meta.textContent = parts.length > 0 ? parts.join(" · ") + "." : "Por rever.";
     div.appendChild(meta);
     const actions = document.createElement("div");
     actions.className = "actions";
     const confirmButton = document.createElement("button");
     confirmButton.type = "button";
-    confirmButton.textContent = "Confirmar";
+    confirmButton.textContent = "Sim, contradizem-se";
     confirmButton.addEventListener("click", () =>
       reviewContradiction(item.id, "confirmada", confirmButton));
     const rejectButton = document.createElement("button");
     rejectButton.type = "button";
     rejectButton.className = "secondary";
-    rejectButton.textContent = "Rejeitar";
+    rejectButton.textContent = "Não é contradição";
     rejectButton.addEventListener("click", () =>
       reviewContradiction(item.id, "rejeitada", rejectButton));
     actions.appendChild(confirmButton);
@@ -1450,12 +1590,23 @@ async function loadContradictions() {
 
 initApiKeyField();
 initUploadDropZone();
+$("upload-document").addEventListener("change", () => {
+  $("upload-new-document").hidden = $("upload-document").value !== "__new__";
+});
+$("diff-document").addEventListener("change", () => {
+  const found = knownDocuments.find(
+    (entry) => String(entry.id) === $("diff-document").value,
+  );
+  if (found) selectDocument(found);
+});
 $("upload-form").addEventListener("submit", submitUpload);
 $("ask-form").addEventListener("submit", submitAsk);
 $("search-form").addEventListener("submit", submitSearch);
 $("diff-form").addEventListener("submit", submitDiff);
 $("documents-load").addEventListener("click", loadDocuments);
 $("contradictions-load").addEventListener("click", loadContradictions);
+loadDocuments();
+loadContradictions();
 </script>
 </body>
 </html>
