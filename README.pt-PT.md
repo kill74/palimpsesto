@@ -48,8 +48,8 @@ O estado reflete `main` e o estado atual da CI.
 
 | Área | Capacidades | Estado |
 |---|---|---|
-| **Ingestão versionada** | Hashes de conteúdo SHA-256, snapshots imutáveis, números de versão, intervalos de validade, `--version-no` opcional, `supersedes_id`, timestamps de ingestão, embeddings por chunk. PDF, DOCX, Markdown, texto. Conector de pasta local. | Implementado |
-| **Recuperação temporal** | BM25 híbrido em português (`tsvector`/`ts_rank`) e cosseno pgvector, filtrados por `as_of`; `hybrid_alpha`, `min_score`, `top_k`, modo de alinhamento; fallbacks BM25/posicionais. | Implementado |
+| **Ingestão versionada** | Hashes de conteúdo SHA-256, snapshots imutáveis, números de versão, intervalos de validade, `--version-no` opcional, `supersedes_id`, timestamps de ingestão, embeddings por chunk. PDF, DOCX, Markdown, texto, HTML. Endpoint de upload multipart; conector de pasta local. | Implementado |
+| **Recuperação temporal** | BM25 híbrido em português (`tsvector`/`ts_rank`) e cosseno pgvector, filtrados por `as_of`+`known_as_of` (search/ask/diff/contradictions/supersedes, ADR 0003); `hybrid_alpha`, `min_score`, `top_k`, modo de alinhamento; fallbacks BM25/posicionais. | Implementado |
 | **Q&A assente nas fontes** | LLM Ollama, excertos delimitados, citações com fonte/versão/secção/página/data, `confidence`, avisos para múltiplas versões e contradições, salvaguardas contra prompt injection, fallback para excertos. | Implementado |
 | **Diff semântico** | Alinhamento de secções (cosseno + `linear_sum_assignment`, fallback posicional); `inalterada`, `adicionada`, `removida`, `alterada_no_significado`, `reformulada_mesmo_significado`; SHA-256; regras numéricas/de data/de negação; NLI simétrico; resumos assentes nas fontes. | Implementado |
 | **Substituição** | Deteção de candidatos a `supersedes` (título, similaridade, datas, `revoga`/`altera`/`substitui`/`em vez de`); sugestões pontuadas, nunca aplicadas automaticamente. | Implementado |
@@ -103,7 +103,7 @@ A aplicação é em camadas, tipada, assíncrona (FastAPI, asyncpg, SQLAlchemy 2
 
 Uma versão é válida na data `d` quando `valid_from <= d AND (valid_to IS NULL OR d < valid_to)`. Versões revogadas são excluídas. O limite superior de `as_of` é exclusivo.
 
-> A filtragem por `as_of` está implementada. `ingested_at` é guardado. `known_at` ("o que o sistema sabia numa determinada data") está implementado como o filtro `known_as_of` em `/search` e `/ask` (ADR 0002); os endpoints de diff/contradições não o expõem, e um `valid_to` explícito definido na criação é reconstruído como aberto para tempos anteriores a uma substituição posterior (aproximação documentada).
+> A filtragem por `as_of` está implementada. `ingested_at` é guardado. `known_at` ("o que o sistema sabia numa determinada data") está implementado como o filtro `known_as_of` em `/search`, `/ask`, `/diff`, na lista `/contradictions` e em `/supersedes/suggestions` (ADR 0002/0003; omiti-lo mantém a resolução de diff por conteúdo legado). Um `valid_to` explícito definido na criação é reconstruído como aberto para tempos anteriores a uma substituição posterior (aproximação documentada).
 
 ### Máquinas de estado
 
@@ -269,14 +269,16 @@ Base `http://localhost:8000`. `/docs`.
 | `POST` | `/documents` | criar `{title, source_uri?}` |
 | `GET` | `/documents`, `/documents/{id}` | listar/obter (`skip`,`limit`) |
 | `POST` | `/documents/{id}/versions` | adicionar `{version_no, valid_from, valid_to?, file_path}` |
+| `POST` | `/documents/{id}/versions/upload` | upload multipart (`file`, `version_no`, `valid_from`, `valid_to?`) para a raiz incoming do tenant → mesmo pipeline (editor) |
 | `GET` | `/documents/{id}/versions`, `/documents/{id}/versions/{vid}` | listar/obter versões |
+| `GET` | `/documents/{id}/timeline` | versões com intervalos válido+conhecido, estado, substituição |
 | `POST` | `/documents/{id}/versions/{vid}/revoke`, `.../reactivate` | retirar (`revogada`, só estado) / reativar uma versão (editor) |
 | `DELETE` | `/documents/{id}` | eliminar em cascata |
 | `GET` | `/search` | temporal híbrido (`q`,`as_of`,`top_k`,`min_score`,`hybrid_alpha`) |
 | `POST` | `/ask` | `{question, as_of?, confidence_threshold?}` → resposta assente nas fontes |
-| `GET`, `POST` | `/diff` | diff semântico `doc`,`from`,`to` |
-| `GET` | `/supersedes/suggestions` | candidatos a substituição |
-| `GET` | `/contradictions` | `status`,`as_of`,`skip`,`limit` |
+| `GET`, `POST` | `/diff` | diff semântico `doc`,`from`,`to` (`known_as_of?` limita por crença, ADR 0003) |
+| `GET` | `/supersedes/suggestions` | candidatos a substituição (`known_as_of?`) |
+| `GET` | `/contradictions` | `status`,`as_of`,`known_as_of`,`skip`,`limit` |
 | `GET` | `/contradictions/{id}` | obter |
 | `PATCH` | `/contradictions/{id}` | `{status, reviewed_by?}`; inválido→409 |
 | `DELETE` | `/contradictions/{id}` | eliminar |
@@ -291,6 +293,7 @@ palimpsesto ask <question> [--as-of <YYYY-MM-DD>]
 palimpsesto search <query> [--as-of] [--top-k] [--min-score]
 palimpsesto diff <doc-title> --from <n> --to <n> [--verbose]
 palimpsesto versions {revoke,reactivate} <doc-title> --version <n>
+palimpsesto documents {list,show,timeline} [<doc-title>]
 palimpsesto contradictions {list,confirm,reject} [--id] [--status] [--verbose]
 palimpsesto health
 ```
@@ -334,7 +337,7 @@ erDiagram
 
 **Autenticação/autorização (WP1, opt-in):** `PALIMPSESTO_AUTH_MODE=none|api_key|oidc` (predefinição `none`, retrocompatível; `none` recusado em `PALIMPSESTO_ENVIRONMENT=production`). `api_key` exige `PALIMPSESTO_API_KEY`; `oidc` valida JWT contra JWKS (`iss`/`aud`/`exp`, allow-list de algoritmos — `none` nunca aceite, cache TTL + refresh limitado + serve-stale). RBAC fail-closed: `admin>editor>reader`, registry explícito endpoint→role; só `/` e `/health` são públicos. `PALIMPSESTO_REQUIRE_AUTH` legado → `api_key`. **Não expor API/`/docs` publicamente sem auth + restrição de rede.** CORS `*` por predefinição; configurar. Sem certificação de compliance. Ver `docs/adr/` e `.env.example`.
 
-**Isolamento multi-tenant (3 camadas, WP1):** `tenant_id` em documents/document_versions/chunks/contradictions (migração `003`, backfill `default`); camada 1 filtro ORM `tenant_id` injectado; camada 2 `tenant_id` preenchido nos inserts + cláusula estática em SQL raw; **camada 3 PostgreSQL row-level security** (migração `004_rls`, `tenant_isolation` + FORCE, GUC transacional `app.tenant_id`). `eval_runs` global. **Produção:** usar role PostgreSQL **não-superuser** (RLS inerte para superusers/BYPASSRLS) + `PALIMPSESTO_REQUIRE_RLS=true` (fail-fast). `PALIMPSESTO_DEFAULT_TENANT=default`.
+**Isolamento multi-tenant (3 camadas, WP1):** `tenant_id` em documents/document_versions/chunks/contradictions (migração `003`, backfill `default`) e eval_runs (migração `013`); camada 1 filtro ORM `tenant_id` injectado; camada 2 `tenant_id` preenchido nos inserts + cláusula estática em SQL raw; **camada 3 PostgreSQL row-level security** (migração `004_rls`, `tenant_isolation` + FORCE, GUC transacional `app.tenant_id`). **Produção:** usar role PostgreSQL **não-superuser** (RLS inerte para superusers/BYPASSRLS) + `PALIMPSESTO_REQUIRE_RLS=true` (fail-fast). `PALIMPSESTO_DEFAULT_TENANT=default`.
 
 ### Limitações conhecidas
 

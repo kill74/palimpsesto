@@ -16,14 +16,15 @@
 | `src/palimpsesto/api/routes/admin_sharepoint.py` | Admin-only SharePoint delta-sync trigger (admin role, audited, idempotent). | 2 | 4/4 | — |
 | `src/palimpsesto/api/routes/ask.py` | Question answering with grounded sources (``POST /ask``, reader role). | 1 | 3/3 | — |
 | `src/palimpsesto/api/routes/contradictions.py` | Contradiction review queue: list/read (reader), transition (editor), delete (admin). | 4 | 5/5 | — |
-| `src/palimpsesto/api/routes/diff.py` | Version-to-version diff endpoint (``GET``/``POST /diff``, reader role). | 2 | 3/3 | — |
-| `src/palimpsesto/api/routes/documents.py` | Document and version CRUD plus ingestion (editor/admin by RBAC). | 9 | 13/13 | — |
+| `src/palimpsesto/api/routes/diff.py` | Version-to-version diff endpoint (``GET``/``POST /diff``, reader role). | 2 | 4/4 | — |
+| `src/palimpsesto/api/routes/documents.py` | Document and version CRUD plus ingestion (editor/admin by RBAC). | 10 | 18/18 | — |
 | `src/palimpsesto/api/routes/search.py` | Temporal hybrid search endpoint (``GET /search``, reader role). | 1 | 2/2 | — |
-| `src/palimpsesto/api/routes/supersedes.py` | Supersedes *suggestions* endpoint (``GET /supersedes/suggestions``, reader). | 1 | 2/2 | — |
+| `src/palimpsesto/api/routes/supersedes.py` | Supersedes *suggestions* endpoint (``GET /supersedes/suggestions``, reader). | 1 | 5/5 | — |
+| `src/palimpsesto/api/routes/timeline.py` | Document timeline endpoint (``GET /documents/{id}/timeline``, reader). | 1 | 2/2 | — |
 | `src/palimpsesto/api/routes/ui.py` | Static single-page web interface (``GET /ui``, unauthenticated shell). | 1 | 2/2 | — |
-| `src/palimpsesto/api/schemas.py` | Pydantic request/response schemas for the HTTP API boundary. | 20 | 28/28 | — |
+| `src/palimpsesto/api/schemas.py` | Pydantic request/response schemas for the HTTP API boundary. | 22 | 31/31 | — |
 | `src/palimpsesto/cli/__init__.py` | CLI package: re-exports the Typer `app` from `palimpsesto.cli.main`. | 0 | 1/1 | — |
-| `src/palimpsesto/cli/main.py` | Main CLI entry point for Palimpsesto (`palimpsesto` Typer app). | 16 | 34/34 | — |
+| `src/palimpsesto/cli/main.py` | Main CLI entry point for Palimpsesto (`palimpsesto` Typer app). | 19 | 41/41 | — |
 | `src/palimpsesto/config.py` | Application configuration (pydantic-settings), validated fail-fast. | 4 | 16/16 | — |
 | `src/palimpsesto/connectors/__init__.py` | Document source connectors: currently SharePoint via Microsoft Graph only. | 0 | 1/1 | — |
 | `src/palimpsesto/connectors/graph.py` | Microsoft Graph client with an SSRF allow-list and polite retries. | 7 | 12/12 | — |
@@ -41,7 +42,7 @@
 | `src/palimpsesto/ingest/chunking.py` | Split parsed documents into indexable chunks, preserving provenance. | 5 | 8/8 | — |
 | `src/palimpsesto/ingest/hash.py` | Content hashing for document versioning and deduplication. | 3 | 4/4 | — |
 | `src/palimpsesto/ingest/ocr.py` | Opt-in OCR for scanned pages (requires the ``[ocr]`` extra). | 9 | 11/11 | — |
-| `src/palimpsesto/ingest/parsing.py` | Parse supported files (PDF, DOCX, Markdown, TXT) into text plus sections. | 9 | 14/14 | — |
+| `src/palimpsesto/ingest/parsing.py` | Parse supported files (PDF, DOCX, Markdown, HTML, TXT) into text plus sections. | 10 | 25/25 | — |
 | `src/palimpsesto/ingest/pipeline.py` | Ingestion pipeline: one source file in, one versioned, embedded DB version out. | 8 | 24/24 | — |
 | `src/palimpsesto/ingest/sharepoint_sync.py` | Drive one SharePoint delta sync into the normal ingestion pipeline. | 4 | 5/5 | — |
 | `src/palimpsesto/ingest/snapshot.py` | On-disk raw-file snapshots, one per ingested document version. | 7 | 12/12 | — |
@@ -81,6 +82,7 @@
 | `tests/test_classify.py` | Fase 2 tests: change classification. | 81 | 9/83 | — |
 | `tests/test_cli.py` | Tests for CLI commands. | 19 | 21/24 | — |
 | `tests/test_cli_commands.py` | Tests for CLI command bodies and display paths (fake DB/endpoints). | 30 | 1/81 | — |
+| `tests/test_cli_documents.py` | Tests for the `documents` CLI sub-typer (list/show/timeline). | 7 | 3/26 | — |
 | `tests/test_concurrency.py` | Concurrency regression: parallel ingests of one document stay consistent. | 2 | 2/5 | — |
 | `tests/test_config.py` | Tests for configuration. | 36 | 29/40 | — |
 | `tests/test_constructed_questions.py` | Tests for the constructed QA pipeline (DA3). Synthetic fixtures only. | 5 | 4/7 | — |
@@ -100,9 +102,11 @@
 | `tests/test_edge_branches.py` | Targeted branch/edge tests for modules with partial branches. | 15 | 1/17 | — |
 | `tests/test_embedding_pooling.py` | Embedding waits must not pin pooled DB connections (routes/search+ask). | 5 | 5/19 | — |
 | `tests/test_eval_contradictions.py` | Tests for eval_contradictions (tooling, synthetic; no real gold; B8 still blocked). | 8 | 2/10 | — |
+| `tests/test_eval_runs_tenant.py` | EvalRun tenant scoping (migration 013): model defaults, isolation, DDL. | 15 | 4/17 | — |
 | `tests/test_external_nli.py` | Tests for external NLI proxy evaluation (DA4). Synthetic stand-in only. | 5 | 6/7 | — |
 | `tests/test_forbidden_wording.py` | Forbidden-wording guard (LS8.4). | 1 | 2/2 | — |
 | `tests/test_hash.py` | Tests for content hashing. | 17 | 18/18 | — |
+| `tests/test_known_as_of_reads.py` | `known_as_of` on temporal reads: diff, contradictions list, supersedes. | 40 | 4/56 | — |
 | `tests/test_known_time.py` | Bitemporal knowledge-time tests (ADR 0002). Integration: real Postgres. | 6 | 8/11 | — |
 | `tests/test_llm.py` | Tests for LLM client. | 32 | 24/35 | — |
 | `tests/test_log_config.py` | Tests for structured logging configuration. | 4 | 2/6 | — |
@@ -114,10 +118,12 @@
 | `tests/test_nli_ollama_unit.py` | Unit tests for the Ollama NLI backend and JSON parsing (no network). | 4 | 1/8 | — |
 | `tests/test_nli_transformers.py` | Tests for the transformers NLI backend without downloading models. | 5 | 6/28 | — |
 | `tests/test_notifications.py` | Tests for best-effort webhook notifications (no real network; respx). | 9 | 11/11 | — |
+| `tests/test_notifications_lifecycle.py` | Lifecycle webhooks + audit for version revoke/reactivate (pipeline). | 10 | 7/20 | — |
 | `tests/test_observability.py` | Tests for tracing configuration and the observability assets. | 7 | 8/9 | — |
 | `tests/test_ocr.py` | OCR module tests with a fake engine (real OCR needs external binaries). | 11 | 3/27 | — |
 | `tests/test_parsing.py` | Tests for document parsing. | 21 | 22/22 | — |
 | `tests/test_parsing_formats.py` | Coverage tests for PDF/DOCX parsing (real file formats, no network). | 6 | 4/8 | — |
+| `tests/test_parsing_html.py` | Tests for the HTML parser (stdlib ``html.parser``, headings as sections). | 19 | 2/21 | — |
 | `tests/test_phase3_contradictions.py` | Phase 3 contradiction tests (no real Ollama; synthetic pairs marked synthetic). | 35 | 3/39 | — |
 | `tests/test_pipeline.py` | Tests for ingestion pipeline. | 25 | 41/41 | — |
 | `tests/test_properties.py` | Property-based tests (hypothesis) for parsers, sanitizers and helpers. | 8 | 4/11 | — |
@@ -138,10 +144,12 @@
 | `tests/test_supersedes_route.py` | Supersedes route behaviour (DB-free, analyzer mocked). | 5 | 3/23 | — |
 | `tests/test_swarm_regressions.py` | Regression tests for the 2026-12-12 swarm bug audit. | 57 | 58/82 | — |
 | `tests/test_temporal.py` | Tests for temporal analyzer. | 24 | 20/25 | — |
-| `tests/test_tenant_scoping.py` | WP1: tenant scoping in the session layer (data layer, not routes). | 21 | 8/27 | — |
+| `tests/test_tenant_scoping.py` | WP1: tenant scoping in the session layer (data layer, not routes). | 21 | 9/27 | — |
+| `tests/test_timeline.py` | Document timeline endpoint (`GET /documents/{id}/timeline`). | 4 | 2/6 | — |
 | `tests/test_ui.py` | Tests for the static web interface (``GET /ui`` and ``GET /ui/``). | 5 | 2/6 | — |
+| `tests/test_upload.py` | Tests for the multipart version-upload endpoint and its staging helpers. | 18 | 5/42 | — |
 | `tests/test_verify_gate.py` | Tests for the human-gate verifiers (scripts/verify_gate.py). | 11 | 1/16 | — |
-| `tests/test_version_revocation.py` | Tests for the operator-driven version lifecycle (revogada). | 40 | 5/69 | — |
+| `tests/test_version_revocation.py` | Tests for the operator-driven version lifecycle (revogada). | 45 | 7/75 | — |
 | `tests/test_wikipedia_fetch.py` | Tests for the Wikipedia dump fetcher (DA1). Synthetic XML only; no network. | 6 | 7/9 | — |
 | `alembic/env.py` | Alembic environment configuration. | 3 | 4/4 | — |
 | `alembic/versions/001_initial_schema.py` | Initial schema. | 2 | 3/3 | — |
@@ -156,6 +164,7 @@
 | `alembic/versions/010_contradiction_indexes.py` | Indexes for contradiction lookups (ask warnings, list, FK cascades). | 2 | 3/3 | — |
 | `alembic/versions/011_tenant_known_index.py` | Tenant+knowledge index for the retrieval belief CTE. | 2 | 3/3 | — |
 | `alembic/versions/012_tenant_fk_privileges.py` | Tenant-consistency FKs, privilege tightening, uniqueness backstops. | 2 | 5/7 | — |
+| `alembic/versions/013_eval_runs_tenant.py` | Tenant-scope ``eval_runs`` (benchmark runs become per-tenant). | 2 | 5/7 | — |
 | `scripts/__init__.py` | Repository scripts (fetchers, validators, generators). | 0 | 1/1 | — |
 | `scripts/annotation_mutants.py` | Prove which surviving mutants fall only inside type-annotation AST nodes. | 6 | 9/9 | — |
 | `scripts/bench.py` | Reproducible micro-benchmarks (median + IQR, fixed seed, real environment). | 3 | 5/6 | — |

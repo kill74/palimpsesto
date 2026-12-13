@@ -301,12 +301,15 @@ async def run_eval(
         try:
             from sqlalchemy import text
 
+            from palimpsesto.config import settings
+
             async with db.session() as session:
                 await session.execute(
                     text(
-                        "INSERT INTO eval_runs (config_json, metrics_json, git_sha, created_at) VALUES (:c, :m, :g, now())"
+                        "INSERT INTO eval_runs (tenant_id, config_json, metrics_json, git_sha, created_at) VALUES (:t, :c, :m, :g, now())"
                     ),
                     {
+                        "t": settings.default_tenant,
                         "c": json.dumps({"k": k, "seeds": SEEDS, "gold": gold_path}),
                         "m": json.dumps(report, default=str),
                         "g": None,

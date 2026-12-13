@@ -322,12 +322,33 @@ class DiffRequest(BaseModel):
 
     The route resolves numbers to version rows within the caller's
     tenant (404 when either is absent); the GET form takes the same
-    triple as query parameters.
+    triple as query parameters. Omitting ``known_as_of`` preserves the
+    legacy resolution (by document + version number alone); supplying
+    it additionally requires both versions to have been believed at
+    that instant (see ADR-0003).
     """
 
     document_id: int = Field(..., ge=1, le=I64_MAX)
     from_version: int = Field(..., ge=1, le=2_147_483_647)
     to_version: int = Field(..., ge=1, le=2_147_483_647)
+    known_as_of: datetime | None = Field(
+        None, description="Knowledge-time instant (UTC): what the system believed then"
+    )
+
+    @field_validator("known_as_of")
+    @classmethod
+    def _check_known_as_of(cls, value: datetime | None) -> datetime | None:
+        """Validate ``known_as_of`` via the shared knowledge-time rule.
+
+        Args:
+            value: Supplied knowledge-time instant, or None.
+
+        Returns:
+            The validated instant (see ``_validate_known_as_of`` for the
+            rule). Raises ``ValueError`` on naive/future instants, which
+            Pydantic surfaces as a 422.
+        """
+        return _validate_known_as_of(value)
 
 
 class ChangeResponse(BaseModel):
@@ -382,6 +403,39 @@ class DiffResponse(BaseModel):
     changes: list[ChangeResponse]
     summary: str
     alignment_mode: str = "semantic"
+
+
+# Timeline schemas
+class TimelineVersion(BaseModel):
+    """One version row on a document timeline, in version-number order.
+
+    Carries both temporal axes verbatim from the row: the valid-time
+    interval ``[valid_from, valid_to)`` (``valid_to=None`` = open-ended)
+    and the knowledge-time interval ``[known_from, known_to)``
+    (``known_to=None`` = current belief). ``status`` is the row's
+    current lifecycle value (e.g. ``vigente``/``substituida``/
+    ``revogada``), not a knowledge-time reconstruction -- see ADR-0003.
+    ``supersedes_id`` points at the version this one replaces when a
+    link has been recorded, else None.
+    """
+
+    version_id: int
+    version_no: int
+    status: str
+    valid_from: date
+    valid_to: date | None
+    known_from: datetime
+    known_to: datetime | None
+    supersedes_id: int | None
+    content_hash: str
+
+
+class TimelineResponse(BaseModel):
+    """Document timeline envelope: identity plus its versions by ``version_no``."""
+
+    document_id: int
+    title: str
+    versions: list[TimelineVersion]
 
 
 # Contradiction schemas

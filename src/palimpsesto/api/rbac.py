@@ -42,8 +42,10 @@ ENDPOINT_ROLES: dict[tuple[str, str], Role] = {
     ("GET", "/documents"): Role.READER,
     ("GET", "/documents/{document_id}"): Role.READER,
     ("POST", "/documents/{document_id}/versions"): Role.EDITOR,
+    ("POST", "/documents/{document_id}/versions/upload"): Role.EDITOR,
     ("GET", "/documents/{document_id}/versions"): Role.READER,
     ("GET", "/documents/{document_id}/versions/{version_id}"): Role.READER,
+    ("GET", "/documents/{document_id}/timeline"): Role.READER,
     # version lifecycle: revoke/reactivate mutate retrieval-visible state
     ("POST", "/documents/{document_id}/versions/{version_id}/revoke"): Role.EDITOR,
     ("POST", "/documents/{document_id}/versions/{version_id}/reactivate"): Role.EDITOR,

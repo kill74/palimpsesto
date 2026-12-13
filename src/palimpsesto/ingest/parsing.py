@@ -1,4 +1,4 @@
-"""Parse supported files (PDF, DOCX, Markdown, TXT) into text plus sections.
+"""Parse supported files (PDF, DOCX, Markdown, HTML, TXT) into text plus sections.
 
 Every parser returns a ``ParsedDocument``: flat ``text`` for search,
 ``metadata``, and ``sections`` that carry structure plus *provenance*
@@ -31,8 +31,12 @@ Format notes and failure modes:
   extracted characters, DOCX packages on total decompressed size, and
   OCR renders on estimated pixel count — compressed/source size alone
   does not bound any of these (zip bombs, giant MediaBoxes).
-* Text/Markdown files decode as UTF-8 (BOM tolerated), falling back to
+* Text/Markdown/HTML files decode as UTF-8 (BOM tolerated), falling back to
   cp1252 for legacy Portuguese files instead of failing the ingest.
+* HTML is parsed with the standard-library ``html.parser`` only: ``script``,
+  ``style`` and ``title`` subtrees are skipped, ``h1``-``h6`` open new
+  sections (with their level recorded, like Markdown), and malformed markup
+  is tolerated rather than rejected.
 """
 
 from __future__ import annotations
@@ -40,6 +44,7 @@ from __future__ import annotations
 import math
 import re
 from dataclasses import dataclass, field
+from html.parser import HTMLParser
 from io import BytesIO
 from pathlib import Path
 from typing import Any
@@ -235,8 +240,9 @@ def parse_document(file_path: Path) -> ParsedDocument:
 
     Args:
         file_path: Path to an existing ``.pdf``, ``.docx``, ``.md``,
-            ``.txt`` or ``.text`` file. Read-only: parsing never modifies
-            the source (snapshot copying is the pipeline's separate step).
+            ``.html``/``.htm``, ``.txt`` or ``.text`` file. Read-only:
+            parsing never modifies the source (snapshot copying is the
+            pipeline's separate step).
 
     Returns:
         ``ParsedDocument`` with flat text, format metadata, and sections
@@ -257,6 +263,8 @@ def parse_document(file_path: Path) -> ParsedDocument:
         return parse_docx(file_path)
     if suffix == ".md":
         return parse_markdown(file_path)
+    if suffix in (".html", ".htm"):
+        return parse_html(file_path)
     if suffix in (".txt", ".text"):
         return parse_text(file_path)
     raise ParseError(f"Unsupported file format: {suffix}")
@@ -693,6 +701,231 @@ def parse_markdown(file_path: Path) -> ParsedDocument:
         )
     except Exception as e:
         raise ParseError(f"Failed to parse Markdown: {e}") from e
+
+
+_HTML_HEADING_LEVELS: dict[str, int] = {
+    "h1": 1,
+    "h2": 2,
+    "h3": 3,
+    "h4": 4,
+    "h5": 5,
+    "h6": 6,
+}
+_HTML_SKIP_TAGS = frozenset({"script", "style", "title"})
+_HTML_BLOCK_TAGS = frozenset(
+    {
+        "address",
+        "article",
+        "blockquote",
+        "dd",
+        "div",
+        "dt",
+        "figcaption",
+        "figure",
+        "footer",
+        "header",
+        "li",
+        "main",
+        "p",
+        "pre",
+        "section",
+        "td",
+        "th",
+        "tr",
+    }
+)
+
+
+class _HTMLSectionParser(HTMLParser):
+    """Collect HTML text into flat blocks and heading-led sections.
+
+    Standard-library ``html.parser`` drives the walk (``convert_charrefs``
+    on, so entities such as ``&amp;`` arrive decoded). ``script``/``style``/
+    ``title`` subtrees are skipped entirely; ``h1``-``h6`` open a new
+    section, mirroring :func:`parse_markdown` (pre-heading text is kept as
+    an untitled leading section). Block-level tags flush the pending text
+    block and inline tags contribute their text to the enclosing block, so
+    malformed markup (unclosed or mismatched tags) degrades to plain text
+    instead of failing the parse.
+    """
+
+    def __init__(self) -> None:
+        """Initialise an empty collector (no heading open, nothing skipped)."""
+        super().__init__(convert_charrefs=True)
+        self.full_text: list[str] = []
+        self.sections: list[Section] = []
+        self._skip_depth = 0
+        self._heading_level: int | None = None
+        self._heading_parts: list[str] = []
+        self._block_parts: list[str] = []
+        self._current_title: str | None = None
+        self._current_level = 1
+        self._current_content: list[str] = []
+
+    def _append(self, text: str) -> None:
+        """Append raw text to the heading buffer or the current block.
+
+        Args:
+            text: Character data (already entity-decoded by the parser).
+        """
+        if self._heading_level is not None:
+            self._heading_parts.append(text)
+        else:
+            self._block_parts.append(text)
+
+    def _flush_block(self) -> None:
+        """Flush pending block text as one whitespace-collapsed content line.
+
+        Empty/whitespace-only buffers flush nothing, so consecutive block
+        boundaries (e.g. ``<div><p>``) never emit blank lines.
+        """
+        text = " ".join("".join(self._block_parts).split())
+        self._block_parts = []
+        if text:
+            self._current_content.append(text)
+            self.full_text.append(text)
+
+    def _flush_section(self) -> None:
+        """Append the open section (titled or untitled preamble), if any.
+
+        Mirrors the Markdown flush: a titled section is kept even with
+        empty content, an untitled preamble is kept when it has content,
+        and nothing is emitted when neither applies.
+        """
+        if self._current_title:
+            self.sections.append(
+                Section(
+                    title=self._current_title,
+                    content="\n".join(self._current_content),
+                    level=self._current_level,
+                )
+            )
+        elif self._current_content:
+            self.sections.append(
+                Section(
+                    title="", content="\n".join(self._current_content), level=self._current_level
+                )
+            )
+        self._current_title = None
+        self._current_level = 1
+        self._current_content = []
+
+    def _close_heading(self) -> None:
+        """Close the open heading, starting a new section with its title.
+
+        A stray heading end tag with no open heading is ignored. The
+        heading text joins the flat text only when non-empty (an empty
+        heading still opens a section, like an empty Markdown heading).
+        """
+        if self._heading_level is None:
+            return
+        title = " ".join("".join(self._heading_parts).split())
+        level = self._heading_level
+        self._heading_parts = []
+        self._heading_level = None
+        self._flush_section()
+        self._current_title = title
+        self._current_level = level
+        if title:
+            self.full_text.append(title)
+
+    def finish(self) -> None:
+        """Flush any heading/block still open at end of input.
+
+        Tolerates documents that end inside a heading or a block element:
+        the pending heading is closed first, then the pending block, then
+        the trailing section is flushed like in the Markdown parser.
+        """
+        if self._heading_level is not None:
+            self._close_heading()
+        self._flush_block()
+        self._flush_section()
+
+    def handle_starttag(self, tag: str, _attrs: list[tuple[str, str | None]]) -> None:
+        """Track skip subtrees, headings, line breaks, and block flushes.
+
+        Args:
+            tag: Lower-cased tag name supplied by ``HTMLParser``.
+            _attrs: Tag attributes (unused: structure comes from tags only).
+        """
+        if tag in _HTML_SKIP_TAGS:
+            self._skip_depth += 1
+            return
+        heading_level = _HTML_HEADING_LEVELS.get(tag)
+        if heading_level is not None:
+            self._flush_block()
+            if self._heading_level is not None:
+                self._close_heading()
+            self._heading_level = heading_level
+            return
+        if tag == "br":
+            self._append(" ")
+            return
+        if tag in _HTML_BLOCK_TAGS:
+            self._flush_block()
+
+    def handle_endtag(self, tag: str) -> None:
+        """Leave skip subtrees; close headings and flush blocks.
+
+        Args:
+            tag: Lower-cased tag name supplied by ``HTMLParser``.
+        """
+        if tag in _HTML_SKIP_TAGS:
+            if self._skip_depth:
+                self._skip_depth -= 1
+            return
+        if tag in _HTML_HEADING_LEVELS:
+            self._close_heading()
+            return
+        if tag in _HTML_BLOCK_TAGS:
+            self._flush_block()
+
+    def handle_data(self, data: str) -> None:
+        """Append character data unless inside a skipped subtree.
+
+        Args:
+            data: Entity-decoded text chunk from the parser.
+        """
+        if self._skip_depth:
+            return
+        self._append(data)
+
+
+def parse_html(file_path: Path) -> ParsedDocument:
+    """Parse HTML with the standard-library parser into text and sections.
+
+    The file decodes like Markdown/plain text (UTF-8 with BOM tolerance,
+    cp1252 fallback), so legacy Portuguese pages ingest instead of failing.
+    ``h1``-``h6`` headings open new sections carrying their level (the
+    preamble before the first heading becomes an untitled section, and a
+    headingless page yields one untitled section when it has content);
+    ``script``/``style``/``title`` subtrees are excluded and malformed
+    markup is tolerated. Block text is whitespace-collapsed per block.
+
+    Args:
+        file_path: Path to the ``.html``/``.htm`` file.
+
+    Returns:
+        ``ParsedDocument`` with blank-line-joined blocks (headings
+        included), metadata recording the detected ``encoding``, and the
+        heading-led sections.
+
+    Raises:
+        ParseError: Wrapping any read/parse failure.
+    """
+    try:
+        content, encoding = _read_text_fallback(file_path)
+        parser = _HTMLSectionParser()
+        parser.feed(content)
+        parser.close()
+        parser.finish()
+        return ParsedDocument(
+            text="\n\n".join(parser.full_text),
+            metadata={"encoding": encoding},
+            sections=parser.sections,
+        )
+    except Exception as e:
+        raise ParseError(f"Failed to parse HTML: {e}") from e
 
 
 def parse_text(file_path: Path) -> ParsedDocument:

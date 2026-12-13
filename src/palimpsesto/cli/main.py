@@ -1,13 +1,14 @@
 """Main CLI entry point for Palimpsesto (`palimpsesto` Typer app).
 
 Commands: `ingest`, `ask`, `search`, `diff`, `contradictions`,
-`health`, plus sub-apps `versions` (revoke/reactivate), `data`
+`health`, plus sub-apps `versions` (revoke/reactivate), `documents`
+(list/show/timeline), `data`
 (export/erase/retention) and `sync` (SharePoint/Graph). Most commands call the API route functions
 directly with a shared async session — no HTTP round-trip — and print
 Rich tables via the `display_*` helpers.
 
 Tenant/session usage: `ingest`/`ask`/`search`/`diff`/`contradictions`/
-`health` open `db.session()` with no explicit tenant, i.e. the
+`documents`/`health` open `db.session()` with no explicit tenant, i.e. the
 configured default tenant (and the session commits on success,
 rolls back and re-raises on error). The mutating maintenance commands
 — `data export|erase|retention` and `sync sharepoint` — open
@@ -305,6 +306,7 @@ def diff(
                     doc=document.id,
                     from_version=from_version,
                     to_version=to_version,
+                    known_as_of=None,
                     db=session,
                 )
                 display_diff_response(response, verbose=verbose)
@@ -353,6 +355,7 @@ def contradictions(
                     response = await list_contradictions(
                         status=status,
                         as_of=None,
+                        known_as_of=None,
                         skip=0,
                         limit=100,
                         db=session,
@@ -650,8 +653,8 @@ def _version_transition(doc_title: str, version_no: int, action: str) -> None:
                 raise ValueError(f"Version {version_no} not found for document: {doc_title}")
             pipeline = IngestionPipeline(session)
             if action == "revoke":
-                return await pipeline.revoke_version(version)
-            return await pipeline.reactivate_version(version)
+                return await pipeline.revoke_version(version, actor="cli")
+            return await pipeline.reactivate_version(version, actor="cli")
 
     from palimpsesto.ingest.states import InvalidVersionTransitionError
 
@@ -700,6 +703,193 @@ def versions_reactivate(
         version_no: Version number within the document.
     """
     _version_transition(doc, version_no, "reactivate")
+
+
+# --- Documents (list / show / timeline) -----------------------------------
+documents_app = typer.Typer(help="Documentos: listar, mostrar, linha do tempo")
+app.add_typer(documents_app, name="documents")
+
+
+def _fmt_temporal(value: Any) -> str:
+    """Render an optional date/datetime cell (``—`` when unset/open-ended).
+
+    Args:
+        value: Date or datetime value from a version row, or ``None``.
+
+    Returns:
+        ``str(value)`` for set values, ``"—"`` for ``None``.
+    """
+    return str(value) if value is not None else "—"
+
+
+async def _resolve_document(session: Any, title: str) -> Any:
+    """Resolve one document by exact title in ``session``'s tenant scope.
+
+    Args:
+        session: Session to query (the default-tenant CLI session, like
+            the `diff` command's lookup).
+        title: Exact document title.
+
+    Returns:
+        The matching ``Document`` row.
+
+    Raises:
+        typer.Exit: Code 1 when no document carries ``title`` (the
+            not-found message is printed first).
+    """
+    from sqlalchemy import select
+
+    from palimpsesto.db.models import Document
+
+    result = await session.execute(select(Document).where(Document.title == title))
+    document = result.scalar_one_or_none()
+    if document is None:
+        console.print(f"[red]✗[/red] Document not found: {escape(title)}")
+        raise typer.Exit(1) from None
+    return document
+
+
+@documents_app.command("list")
+def documents_list_cmd() -> None:
+    """List documents with their version counts (default tenant).
+
+    Prints ``No documents found.`` when the tenant has no documents.
+    """
+    rows = asyncio.run(_documents_list())
+
+    if not rows:
+        console.print("[yellow]No documents found.[/yellow]")
+        return
+
+    table = Table(show_header=True, header_style="bold blue")
+    table.add_column("ID", justify="right")
+    table.add_column("Title")
+    table.add_column("Versions", justify="right")
+    for document, count in rows:
+        table.add_row(str(document.id), escape(str(document.title)), str(count))
+    console.print(table)
+
+
+async def _documents_list() -> list[tuple[Any, int]]:
+    """Fetch ``(document, version_count)`` pairs ordered by document id."""
+    async with db.session() as session:
+        from sqlalchemy import func, select
+
+        from palimpsesto.db.models import Document, DocumentVersion
+
+        stmt = (
+            select(Document, func.count(DocumentVersion.id))
+            .outerjoin(DocumentVersion, DocumentVersion.document_id == Document.id)
+            .group_by(Document.id)
+            .order_by(Document.id)
+        )
+        result = await session.execute(stmt)
+        return [(row[0], int(row[1])) for row in result.all()]
+
+
+@documents_app.command("show")
+def documents_show_cmd(
+    title: str = typer.Argument(..., help="Document title"),
+) -> None:
+    """Show one document (by exact title) with its versions table.
+
+    The table carries each version's number, status, and both temporal
+    ranges (valid and known). A missing title prints the error and
+    exits 1.
+
+    Args:
+        title: Exact document title.
+    """
+    document, versions = asyncio.run(_document_versions(title, timeline=False))
+    console.print(f"[bold]Document:[/bold] {escape(str(document.title))}")
+    console.print(f"[bold]ID:[/bold] {document.id}")
+
+    table = Table(show_header=True, header_style="bold blue")
+    table.add_column("No.", justify="right")
+    table.add_column("Status")
+    table.add_column("Valid from")
+    table.add_column("Valid to")
+    table.add_column("Known from")
+    table.add_column("Known to")
+    for version in versions:
+        status = str(getattr(version.status, "value", version.status))
+        table.add_row(
+            str(version.version_no),
+            escape(status),
+            _fmt_temporal(version.valid_from),
+            _fmt_temporal(version.valid_to),
+            _fmt_temporal(version.known_from),
+            _fmt_temporal(version.known_to),
+        )
+    console.print(table)
+
+
+@documents_app.command("timeline")
+def documents_timeline_cmd(
+    title: str = typer.Argument(..., help="Document title"),
+) -> None:
+    """Show one document's bitemporal timeline events (built from DB rows).
+
+    One row per version, ordered by knowledge time: ``known_from``,
+    ``valid_from``, ``known_to``, ``valid_to`` — read directly from the
+    stored rows. A missing title prints the error and exits 1.
+
+    Args:
+        title: Exact document title.
+    """
+    document, versions = asyncio.run(_document_versions(title, timeline=True))
+    console.print(f"[bold]Timeline:[/bold] {escape(str(document.title))}")
+
+    table = Table(show_header=True, header_style="bold blue")
+    table.add_column("Version", justify="right")
+    table.add_column("Known from")
+    table.add_column("Valid from")
+    table.add_column("Known to")
+    table.add_column("Valid to")
+    for version in versions:
+        table.add_row(
+            str(version.version_no),
+            _fmt_temporal(version.known_from),
+            _fmt_temporal(version.valid_from),
+            _fmt_temporal(version.known_to),
+            _fmt_temporal(version.valid_to),
+        )
+    console.print(table)
+
+
+async def _document_versions(title: str, *, timeline: bool) -> tuple[Any, list[Any]]:
+    """Resolve ``title`` and load its versions in the default-tenant session.
+
+    Args:
+        title: Exact document title.
+        timeline: When True order by knowledge time (events view);
+            otherwise by version number (show view).
+
+    Returns:
+        ``(document, versions)`` with versions as a list of rows.
+        ``typer.Exit`` code 1 propagates from :func:`_resolve_document`
+        when the document is not found.
+    """
+    async with db.session() as session:
+        from sqlalchemy import select
+
+        from palimpsesto.db.models import DocumentVersion
+
+        document = await _resolve_document(session, title)
+        if timeline:
+            stmt = (
+                select(DocumentVersion)
+                .where(DocumentVersion.document_id == document.id)
+                .order_by(DocumentVersion.known_from, DocumentVersion.version_no)
+            )
+        else:
+            stmt = (
+                select(DocumentVersion)
+                .where(DocumentVersion.document_id == document.id)
+                .order_by(DocumentVersion.version_no)
+            )
+        result = await session.execute(stmt)
+        return document, list(result.scalars().all())
 
 
 # --- Data lifecycle (export / erase / retention) -------------------------

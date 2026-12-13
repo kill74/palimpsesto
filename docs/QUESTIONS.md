@@ -8,7 +8,7 @@
 4. `nli_score` calibração? `nli_status` prod? 
 5. `known_at` (tempo de conhecimento) — planeado? 
 6. Alinhamento N↔M? 
-7. `eval_runs`... global vs tenant? 
+7. `eval_runs`... global vs tenant? **Resolvido:** tenant-scoped desde a migração `013` (RLS incluída; export/erase por tenant cobrem eval_runs). 
 8. `alignment_mode` prod? 
 9. `auth_mode=none` +... humano §4 secrets/IdP. 
 10. `PALIMPSESTO_REQUIRE_RLS` prod + role não-superuser + restauro-RLS (humano). 

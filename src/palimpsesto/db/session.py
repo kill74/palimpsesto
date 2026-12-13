@@ -48,7 +48,7 @@ Failure modes / bypasses, deliberately:
 from __future__ import annotations
 
 import logging
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Iterable
 from contextlib import asynccontextmanager
 from typing import Any, cast
 
@@ -88,6 +88,42 @@ def _session_tenant(session: Session) -> str | None:
     """
     value = session.info.get("tenant_id")
     return value if isinstance(value, str) else None
+
+
+def _tenant_tables_by_name(mappers: Iterable[Any]) -> dict[str, Any]:
+    """Map table name -> mapped class for mappers whose table carries a tenant.
+
+    Extracted from the SELECT listener so the tenant-less-mapper guard
+    stays unit-testable with fakes: every current product table carries
+    ``tenant_id`` (migration 013 made ``eval_runs`` the last one), so no
+    real mapper exercises the skip branch anymore.
+
+    Args:
+        mappers: Mapper-like objects exposing ``local_table`` and ``class_``.
+
+    Returns:
+        ``{table_name: mapped_class}`` for tenant-carrying tables only,
+        keyed by the table's ``name`` (falling back to ``str(table)``).
+    """
+    tenant_tables: dict[str, Any] = {}
+    for mapper in mappers:
+        if "tenant_id" in mapper.local_table.columns:
+            table_name: Any = getattr(mapper.local_table, "name", None) or str(mapper.local_table)
+            tenant_tables[str(table_name)] = mapper.class_
+    return tenant_tables
+
+
+def _add_tenant_entity(entities: dict[Any, None], entity: Any) -> None:
+    """Add ``entity`` to the criteria set when it carries a tenant column.
+
+    Args:
+        entities: Ordered-set dict collecting tenant-carrying entities.
+        entity: Candidate entity (may be None or a non-mapped object).
+    """
+    if entity is None or not hasattr(entity, "__table__"):
+        return
+    if "tenant_id" in entity.__table__.columns:
+        entities[entity] = None
 
 
 def _tenant_scope_selects(execute_state: ORMExecuteState) -> None:
@@ -146,23 +182,12 @@ def _tenant_scope_selects(execute_state: ORMExecuteState) -> None:
     from sqlalchemy.sql.visitors import iterate
 
     entities: dict[Any, None] = {}
-    tenant_tables: dict[str, Any] = {}
-    for mapper in Base.registry.mappers:
-        if "tenant_id" in mapper.local_table.columns:
-            table_name: Any = getattr(mapper.local_table, "name", None) or str(mapper.local_table)
-            tenant_tables[str(table_name)] = mapper.class_
-
-    def _maybe_add(entity: Any) -> None:
-        """Add ``entity`` to the criteria set when it carries a tenant."""
-        if entity is None or not hasattr(entity, "__table__"):
-            return
-        if "tenant_id" in entity.__table__.columns:
-            entities[entity] = None
+    tenant_tables = _tenant_tables_by_name(Base.registry.mappers)
 
     for element in iterate(statement):
         if isinstance(element, Select):
             for description in element.column_descriptions:
-                _maybe_add(description.get("entity"))
+                _add_tenant_entity(entities, description.get("entity"))
         name = getattr(element, "name", None)
         try:
             columns = getattr(element, "columns", None)
@@ -175,7 +200,7 @@ def _tenant_scope_selects(execute_state: ORMExecuteState) -> None:
             and "tenant_id" in columns
             and hasattr(element, "c")
         ):
-            _maybe_add(tenant_tables[name])
+            _add_tenant_entity(entities, tenant_tables[name])
 
     if not entities:
         return
@@ -199,7 +224,8 @@ def _tenant_fill_inserts(session: Session, _flush_context: Any, _instances: Any)
     session tenant is authoritative for its own transaction, and RLS
     ``WITH CHECK`` remains the PostgreSQL backstop for unscoped
     sessions. Unscoped sessions and tables without a tenant column
-    (e.g. global ``eval_runs``) are skipped.
+    are skipped (every product table carries one since migration
+    013; the guard stays for plain-text/future tables).
 
     Args:
         session: Session being flushed; its ``info`` carries the tenant.
@@ -213,7 +239,7 @@ def _tenant_fill_inserts(session: Session, _flush_context: Any, _instances: Any)
     for obj in session.new:
         table = getattr(obj, "__table__", None)
         if table is None or "tenant_id" not in table.columns:
-            continue  # e.g. eval_runs (global) has no tenant column
+            continue  # table has no tenant_id column (defensive; see docstring)
         current = getattr(obj, "tenant_id", None)
         if current is None:
             obj.tenant_id = tenant

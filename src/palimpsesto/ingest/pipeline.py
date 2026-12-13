@@ -69,6 +69,7 @@ from palimpsesto.ingest.parsing import parse_document
 from palimpsesto.ingest.snapshot import Snapshot
 from palimpsesto.ingest.states import derive_version_status, reactivate_status, revoke_status
 from palimpsesto.llm.client import OllamaClient
+from palimpsesto.notifications import VERSION_REACTIVATED, VERSION_REVOKED, notify
 
 logger = logging.getLogger(__name__)
 
@@ -694,7 +695,9 @@ class IngestionPipeline:
             await self.session.execute(delete(Document).where(Document.id == document.id))
         return bool(documents)
 
-    async def revoke_version(self, version: DocumentVersion) -> DocumentVersion:
+    async def revoke_version(
+        self, version: DocumentVersion, *, actor: str = "pipeline"
+    ) -> DocumentVersion:
         """Withdraw a version so it never matches retrieval again.
 
         Operator-driven (``ingest/states.py``): only ``agendada`` and
@@ -707,8 +710,15 @@ class IngestionPipeline:
         this version as a predecessor never overwrites the status
         (see ``_close_previous_version``).
 
+        After the status flush, an audit row is appended (compliance:
+        following ``data_lifecycle``, an audit failure propagates so
+        the caller's transaction rolls the transition back together
+        with its audit record) and a best-effort ``version.revoked``
+        webhook is sent (``notify`` never raises by design).
+
         Args:
             version: The version to withdraw (mutated in place).
+            actor: Identity recorded in the audit row.
 
         Returns:
             The same version, now ``REVOGADA`` (flushed, not committed --
@@ -716,11 +726,35 @@ class IngestionPipeline:
             ``InvalidVersionTransitionError`` propagates from
             ``ingest/states.py`` for a ``substituida`` version.
         """
+        from_status = version.status
         version.status = revoke_status(version.status)
         await self.session.flush()
+        # Lazy import: data_lifecycle sits above the ingest layer.
+        from palimpsesto.data_lifecycle import write_audit
+
+        await write_audit(
+            self.session,
+            tenant=version.tenant_id or "default",
+            actor=actor,
+            action="version.revoked",
+            scope=f"document:{version.document_id}/version:{version.id}",
+            counts={"versions": 1},
+        )
+        await notify(
+            VERSION_REVOKED,
+            {
+                "version_id": version.id,
+                "document_id": version.document_id,
+                "version_no": version.version_no,
+                "status": str(getattr(version.status, "value", version.status)),
+                "from_status": str(getattr(from_status, "value", from_status)),
+            },
+        )
         return version
 
-    async def reactivate_version(self, version: DocumentVersion) -> DocumentVersion:
+    async def reactivate_version(
+        self, version: DocumentVersion, *, actor: str = "pipeline"
+    ) -> DocumentVersion:
         """Restore a revoked version to its date-derived status.
 
         Only ``revogada`` versions can be reactivated; the restored
@@ -729,8 +763,16 @@ class IngestionPipeline:
         so reactivation can never fabricate a status the dates do not
         support.
 
+        After the status flush, an audit row is appended (compliance:
+        following ``data_lifecycle``, an audit failure propagates so
+        the caller's transaction rolls the transition back together
+        with its audit record) and a best-effort
+        ``version.reactivated`` webhook is sent (``notify`` never
+        raises by design).
+
         Args:
             version: The revoked version to restore (mutated in place).
+            actor: Identity recorded in the audit row.
 
         Returns:
             The same version with its derived status (flushed, not
@@ -738,10 +780,32 @@ class IngestionPipeline:
             ``InvalidVersionTransitionError`` propagates from
             ``ingest/states.py`` when the version is not ``revogada``.
         """
+        from_status = version.status
         version.status = reactivate_status(
             version.status, version.valid_from, version.valid_to, date.today()
         )
         await self.session.flush()
+        # Lazy import: data_lifecycle sits above the ingest layer.
+        from palimpsesto.data_lifecycle import write_audit
+
+        await write_audit(
+            self.session,
+            tenant=version.tenant_id or "default",
+            actor=actor,
+            action="version.reactivated",
+            scope=f"document:{version.document_id}/version:{version.id}",
+            counts={"versions": 1},
+        )
+        await notify(
+            VERSION_REACTIVATED,
+            {
+                "version_id": version.id,
+                "document_id": version.document_id,
+                "version_no": version.version_no,
+                "status": str(getattr(version.status, "value", version.status)),
+                "from_status": str(getattr(from_status, "value", from_status)),
+            },
+        )
         return version
 
     async def _update_version_status(self, version: DocumentVersion) -> None:

@@ -5,6 +5,12 @@ All notable changes. Conventional Commits. Semantic Versioning.
 ## [Unreleased]
 
 ### Added
+- **Migration `013_eval_runs_tenant` is included: run `alembic upgrade head` when deploying.** `eval_runs` gains `tenant_id` (backfilled `default`, RLS `tenant_isolation` policy, `(tenant_id, created_at)` index — resolves `docs/QUESTIONS.md` Q7); tenant export/erasure now cover eval runs.
+- `known_as_of` on the remaining temporal reads (ADR 0003): `/diff` GET+POST (belief-scoped version resolution; omitted = legacy), `/contradictions` list (`created_at <= T`), `/supersedes/suggestions` (both-rows-believed post-filter). All validate like `/search` (422 naive/future).
+- `GET /documents/{id}/timeline` (reader): versions with valid+known intervals, status and supersession — projection behind the UI timeline view.
+- Multipart upload `POST /documents/{id}/versions/upload` (editor): streamed to the tenant incoming root under the existing size cap, then the normal pipeline; UI gains drag-and-drop ingest, a timeline visualization and a side-by-side diff viewer.
+- HTML ingestion (`.html`/`.htm`) via a stdlib `html.parser` extractor (headings → sections; script/style/title skipped); no new dependency.
+- CLI `palimpsesto documents list|show|timeline`; lifecycle audit rows (`version.revoked`/`version.reactivated`, actor = principal/`cli`) and matching webhook events in the pipeline transitions.
 - Operator-driven `revogada` lifecycle (resolves `docs/QUESTIONS.md` Q2): `POST /documents/{id}/versions/{vid}/revoke` and `.../reactivate` (editor role, 409 on invalid transitions, revoke idempotent) plus `palimpsesto versions revoke|reactivate <title> --version <n>`. Revocation is status-only (`valid_to`/knowledge interval untouched, so reactivation is lossless); only `agendada`/`vigente` can be revoked, `substituida` is terminal, and reactivation restores the date-derived status via the shared `ingest/states.py` derivation. Ingestion closing a revoked predecessor no longer overwrites `revogada` with `substituida`.
 
 ## [0.5.0] — 2026-12-12
