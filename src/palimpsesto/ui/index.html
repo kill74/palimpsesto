@@ -355,6 +355,7 @@
   .drop-zone strong { color: var(--ink); font-size: 0.98rem; }
   .drop-zone.dragover { border-color: var(--accent); background: var(--accent-soft); color: var(--ink); }
   .selected-file { margin: 0.45rem 0 0; font-size: 0.9rem; color: var(--ink-2); overflow-wrap: anywhere; }
+  .freshness { margin-top: 0.55rem; }
   .access-details summary {
     cursor: pointer;
     font-weight: 650;
@@ -490,6 +491,7 @@
     <div class="actions">
       <button type="button" id="documents-load" class="secondary">Atualizar a lista</button>
     </div>
+    <p class="hint freshness" id="documents-updated" aria-live="polite"></p>
     <div id="documents-error" class="error" role="alert" hidden></div>
     <div id="documents-result" hidden>
       <div id="documents-list"></div>
@@ -638,6 +640,7 @@
     <div class="actions">
       <button type="button" id="contradictions-load" class="secondary">Atualizar a lista</button>
     </div>
+    <p class="hint freshness" id="contradictions-updated" aria-live="polite"></p>
     <div id="contradictions-error" class="error" role="alert" hidden></div>
     <div id="contradictions-notice" class="notice" hidden></div>
     <div id="contradictions-result" hidden>
@@ -706,6 +709,37 @@ const CHANGE_LABELS = {
 function changeLabel(changeType) {
   const key = String(changeType || "").toLowerCase();
   return CHANGE_LABELS[key] || key.replaceAll("_", " ");
+}
+
+// Frescura: a página volta a confirmar documentos e contradições a cada
+// 30 segundos enquanto estiver visível (arranque no fim do ficheiro), e
+// cada painel mostra há quanto tempo os seus dados estão atualizados.
+const lastLoadedAt = { documents: null, contradictions: null };
+let documentsInFlight = false;
+let contradictionsInFlight = false;
+
+function fmtAge(date) {
+  const seconds = Math.max(0, Math.floor((Date.now() - date.getTime()) / 1000));
+  if (seconds < 10) return "agora mesmo";
+  if (seconds < 60) return "há " + seconds + " segundos";
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return minutes === 1 ? "há 1 minuto" : "há " + minutes + " minutos";
+  const hours = Math.floor(minutes / 60);
+  return hours === 1 ? "há 1 hora" : "há " + hours + " horas";
+}
+
+function updateFreshnessLabels() {
+  const entries = [
+    ["documents", $("documents-updated")],
+    ["contradictions", $("contradictions-updated")],
+  ];
+  entries.forEach(([key, element]) => {
+    if (element) {
+      element.textContent = lastLoadedAt[key]
+        ? "Atualizado " + fmtAge(lastLoadedAt[key])
+        : "A atualizar…";
+    }
+  });
 }
 
 // A chave é enviada como X-API-Key (modo chave de API) e também como
@@ -1218,6 +1252,7 @@ function renderDocuments(documents) {
 }
 
 async function loadDocuments() {
+  documentsInFlight = true;
   const errorBox = $("documents-error");
   hideError(errorBox);
   const button = $("documents-load");
@@ -1229,6 +1264,8 @@ async function loadDocuments() {
       headers: authHeaders(),
     }) || [];
     knownDocuments = documents;
+    lastLoadedAt.documents = new Date();
+    updateFreshnessLabels();
     renderDocuments(documents);
     fillDiffDocumentOptions(documents);
     fillUploadDocumentOptions(documents);
@@ -1243,6 +1280,7 @@ async function loadDocuments() {
     showError(errorBox, "Não foi possível carregar os documentos: " + error.message);
     return [];
   } finally {
+    documentsInFlight = false;
     setBusy(button, false);
   }
 }
@@ -1566,6 +1604,7 @@ function renderContradictions(data) {
 }
 
 async function loadContradictions() {
+  contradictionsInFlight = true;
   const errorBox = $("contradictions-error");
   hideError(errorBox);
   const button = $("contradictions-load");
@@ -1575,11 +1614,14 @@ async function loadContradictions() {
       method: "GET",
       headers: authHeaders(),
     });
+    lastLoadedAt.contradictions = new Date();
+    updateFreshnessLabels();
     renderContradictions(data);
     $("contradictions-result").hidden = false;
   } catch (error) {
     showError(errorBox, "Não foi possível carregar as contradições: " + error.message);
   } finally {
+    contradictionsInFlight = false;
     setBusy(button, false);
   }
 }
@@ -1605,8 +1647,22 @@ $("search-form").addEventListener("submit", submitSearch);
 $("diff-form").addEventListener("submit", submitDiff);
 $("documents-load").addEventListener("click", loadDocuments);
 $("contradictions-load").addEventListener("click", loadContradictions);
+const REFRESH_INTERVAL_MS = 30000;
+
+function refreshAll() {
+  if (document.visibilityState === "hidden") return;
+  if (!documentsInFlight) loadDocuments();
+  if (!contradictionsInFlight) loadContradictions();
+}
+
+updateFreshnessLabels();
 loadDocuments();
 loadContradictions();
+setInterval(refreshAll, REFRESH_INTERVAL_MS);
+setInterval(updateFreshnessLabels, 10000);
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") refreshAll();
+});
 </script>
 </body>
 </html>

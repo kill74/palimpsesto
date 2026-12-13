@@ -45,6 +45,8 @@ def test_ui_serves_html_with_pt_pt_panels(client: TestClient, path: str) -> None
     assert 'id="upload-drop-zone"' in response.text
     assert "/versions/upload" in response.text
     assert "/timeline" in response.text
+    assert 'id="documents-updated"' in response.text
+    assert 'id="contradictions-updated"' in response.text
 
 
 def test_ui_and_ui_slash_serve_identical_content(client: TestClient) -> None:

@@ -1,0 +1,11 @@
+[Unit]
+Description=Hourly Palimpsesto SharePoint delta sync
+
+[Timer]
+OnCalendar=hourly
+RandomizedDelaySec=5min
+Persistent=true
+Unit=palimpsesto-sharepoint-sync.service
+
+[Install]
+WantedBy=timers.target
