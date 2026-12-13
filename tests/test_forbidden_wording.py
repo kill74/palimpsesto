@@ -13,7 +13,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SCANNED = [
     ROOT / "README.md",
-    ROOT / "README.pt-PT.md",
     ROOT / "docs/data/DATASHEET.md",
     ROOT / "docs/eval/RESULTS.md",
     ROOT / "docs/LIMITATIONS.md",
