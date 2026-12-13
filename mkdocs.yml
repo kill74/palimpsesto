@@ -72,6 +72,7 @@ nav:
       - Regulamento de Férias v3: examples/ferias-v3.md
       - Manual do Colaborador v4: examples/manual-colaborador-v4.md
   - Guias:
+      - Demo (2 minutos): guides/demo.md
       - Primeiros passos: guides/getting-started.md
       - Desenvolvimento local: guides/local-development.md
       - Testes: guides/testing.md
